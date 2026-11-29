@@ -557,10 +557,10 @@ const isPerson: <Input>(input: Input) => input is Input & {
 
 ### Type guards and decoders
 
-`Schema.is` only checks whether a value already has the decoded type `T`. It never decodes. A decoder accepts the encoded input and returns a new value, so a successful decode does not narrow the original input.
+`Schema.is` only checks whether a value already has the decoded type `T`, and narrows that same value. It never decodes. A decoder accepts the encoded input and may transform it, so a successful decode leaves the type of the original input unchanged.
 
 - Use `Schema.is` to narrow a value that should already have the decoded type, for example in an `if` branch or with `Array.filter`.
-- Use a decoder for external input such as JSON, form data or query parameters, and continue with the returned value. `decodeUnknownOption` only reports whether decoding succeeded. `decodeUnknownResult` also returns the `SchemaError` when it fails.
+- Use a decoder for external input such as JSON, form data or query parameters, and continue with the decoded value. Both decoders return the decoded value on success. On failure, `decodeUnknownOption` returns `None`, while `decodeUnknownResult` returns a failure containing a `SchemaError`.
 
 **Example** (Checking a Value vs Decoding It)
 
@@ -569,13 +569,20 @@ import { Option, Result, Schema } from "effect"
 
 // Encoded type: string, decoded type: number
 const schema = Schema.FiniteFromString
+
+// The guard narrows `value` itself, but only accepts a number
+const increment = (value: unknown) => {
+  if (Schema.is(schema)(value)) {
+    return value + 1
+  }
+  return undefined
+}
+
+increment(42) // => 43
+increment("42") // => undefined
+
+// Decoders accept the string and wrap the decoded number
 const input: unknown = "42"
-
-// The guard checks the decoded type, so the string fails
-Schema.is(schema)(input) // => false
-Schema.is(schema)(42) // => true
-
-// Decoders accept the string and return a number
 Schema.decodeUnknownOption(schema)(input) // => Option.some(42)
 
 const result = Schema.decodeUnknownResult(schema)(input)
