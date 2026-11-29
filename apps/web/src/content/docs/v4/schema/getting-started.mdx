@@ -555,6 +555,38 @@ const isPerson: <Input>(input: Input) => input is Input & {
 }
 ```
 
+### Type guards and decoders
+
+`Schema.is` checks whether a value already has the decoded type `T`. It never decodes. `Schema.FiniteFromString` has the encoded type `string` and the decoded type `number`, so its guard rejects the string `"42"` and accepts the number `42`.
+
+A decoder accepts the encoded input, transforms it, and returns a new value. A successful decode does not narrow the original input, which keeps its original type. Use the value the decoder returns.
+
+- Use `Schema.is` when a value should already have the decoded type and you want to narrow that value in place, for example in an `if` branch or with `Array.filter`.
+- Use a decoder for external input such as JSON, form data or query parameters, and continue with the decoded value. `decodeUnknownOption` only reports whether decoding succeeded. `decodeUnknownResult` also returns the `SchemaError` when it fails.
+
+**Example** (Checking a Value vs Decoding It)
+
+```ts twoslash import.meta.vitest name="type-guards-2"
+import { Option, Result, Schema } from "effect"
+
+const schema = Schema.FiniteFromString
+const input: unknown = "42"
+
+// The guard checks the decoded type (number), so the string fails
+Schema.is(schema)(input) // => false
+Schema.is(schema)(42) // => true
+
+// Decoders accept the encoded string and return a number
+Schema.decodeUnknownOption(schema)(input) // => Option.some(42)
+Schema.decodeUnknownResult(schema)(input) // => Result.succeed(42)
+
+const result = Schema.decodeUnknownResult(schema)(input)
+if (Result.isSuccess(result)) {
+  // `result.success` is a number, while `input` is still `unknown`
+  result.success + 1 // => 43
+}
+```
+
 ## Assertions
 
 While type guards verify whether a value conforms to a specific type, the `Schema.asserts` function goes further by asserting that an input matches the decoded type `T` described by the schema.
