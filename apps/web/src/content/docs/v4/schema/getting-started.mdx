@@ -570,7 +570,6 @@ import { Option, Result, Schema } from "effect"
 // Encoded type: string, decoded type: number
 const schema = Schema.FiniteFromString
 
-// The guard narrows `value` itself, but only accepts a number
 const increment = (value: unknown) => {
   if (Schema.is(schema)(value)) {
     return value + 1
@@ -581,13 +580,12 @@ const increment = (value: unknown) => {
 increment(42) // => 43
 increment("42") // => undefined
 
-// Decoders accept the string and wrap the decoded number
 const input: unknown = "42"
 Schema.decodeUnknownOption(schema)(input) // => Option.some(42)
 
 const result = Schema.decodeUnknownResult(schema)(input)
 if (Result.isSuccess(result)) {
-  // `result.success` is a number, while `input` is still `unknown`
+  // `input` is still `unknown`
   result.success + 1 // => 43
 }
 ```
