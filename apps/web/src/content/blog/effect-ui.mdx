@@ -29,7 +29,7 @@ Effect UI continues the work of [Foldkit](https://foldkit.dev/), following our [
 
 Frontend complexity often comes from the way state, side effects, and rendering interact. Logic gets spread across components, event handlers, hooks, and subscriptions, and a single user action can trigger a chain of updates. When those connections are implicit, it's hard to follow what caused a change or test the logic on its own.
 
-Effect UI makes that flow explicit. State changes go through pure functions, side effects are declared as Commands, and their results come back as Messages. State and Messages are typed with Schema, a log records every Message, and tests run against in-memory services. That makes the code easier to trace, test, and review, for humans and the coding agents that increasingly write and refactor it.
+Effect UI makes that flow explicit. State changes go through pure functions, and Components can use Commands to request work and handle the results as Messages. State and Messages are typed with Schema, a log records every Message, and tests run against in-memory services. That makes the code easier to trace, test, and review, for humans and the coding agents that increasingly write and refactor it.
 
 And if you also use Effect on the server, Effect UI lets your whole stack follow one programming model. You get the same schemas, error handling, dependency injection, and structured concurrency from database to browser.
 
@@ -88,7 +88,7 @@ export const Counter = Html.component({
 
 As in the [Elm Architecture](https://guide.elm-lang.org/architecture/), a Component's `init`, `update`, and `view` are pure. Your Model and Messages are Effect `Schema`s, `update` takes the current Model and a Message and returns the next Model, and `view` renders that Model without running side effects.
 
-Side effects are values, not imperative calls. When you click reset in the counter above, `update` doesn't start a timer. It returns a `Command` alongside the Model, the Effect runtime runs it, and the result comes back into `update` as another Message. Every side effect in an Effect UI app follows that rule.
+In the counter above, the delayed reset is represented by a `Command`. Clicking reset makes `update` return that Command alongside the Model. The Effect runtime runs it, and its result comes back into `update` as another Message.
 
 You build an app by composing Components like this into a tree. You can write, test, and lazy-load any Component on its own, and if one fails, the rest of the app keeps running.
 
