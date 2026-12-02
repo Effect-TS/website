@@ -1,7 +1,7 @@
 ---
 pagefind: false
 title: "Effect UI: Bringing Effect to the Frontend"
-excerpt: "Effect UI is now in public preview, bringing Effect's programming model to web, terminal, and native apps."
+excerpt: "Effect 4.2 includes Effect UI, bringing Effect's programming model to web, terminal, and native apps."
 date: 2026-11-27
 authors:
   - devin_jameson
@@ -15,7 +15,7 @@ import TweetImage from "@/components/blog/TweetImage.astro"
 
 export const tweetComponents = { MediaImg: TweetImage }
 
-[Effect UI](https://github.com/Effect-TS/ui) is now in public preview. It's a UI library for web, terminal, and native apps, and the first major step toward a full-stack Effect framework.
+Effect 4.2 includes [Effect UI](https://github.com/Effect-TS/effect/tree/main/packages/effect/src/ui). It's a UI library for web, terminal, and native apps, and the first major step toward a full-stack Effect framework.
 
 Like Effect itself, Effect UI and its UI kit have zero third-party runtime dependencies. A typed router, query cache, server rendering, DevTools, testing harnesses, and over 45 headless UI components all come built in. You don't have to assemble a frontend stack out of half a dozen packages.
 
@@ -38,9 +38,9 @@ And if you also use Effect on the server, Effect UI lets your whole stack follow
 A Component is a self-contained piece of UI. It holds its own state, called its **Model**, and declares the **Messages** it handles, such as a button click or a finished timer. Here is a small counter with buttons to decrement, increment, and reset after a delay:
 
 ```ts
-import { Command, UiSchema } from "@effect/ui"
-import { Button } from "@effect/ui-kit"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Button } from "effect/ui/kit"
+import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 
 const CounterMessage = UiSchema.TaggedEnum({
@@ -109,8 +109,6 @@ Effect has long felt more like a toolkit than an application framework. You get 
 
 Effect UI starts to change that. Our goal is a full-stack Effect framework that brings database access, HTTP and RPC APIs, auth, background work, observability, and UI together under one coherent programming model. Server rendering and prerendering with a shared [`HttpApi`](/blog/module-of-the-week/http-api) already work today.
 
-Right now Effect UI lives in [its own repository](https://github.com/Effect-TS/ui) so we can iterate quickly while the APIs settle. Once it's ready, we plan to bring it into the main [Effect monorepo](https://github.com/Effect-TS/effect), versioning and releasing it in lockstep with the rest of Effect.
-
 ## What people are saying on X
 
 Since the public preview went live, developers have been porting apps, testing it with coding agents, and sharing what they built:
@@ -143,6 +141,10 @@ Since the public preview went live, developers have been porting apps, testing i
 
 Head to [ui.effect.website](https://ui.effect.website/) to try the live examples. Click the Effect UI button in the bottom-right corner to see every Message and Command as you interact with the page.
 
-Effect UI is experimental, so expect breaking changes before the first release. It isn't on npm yet, but every commit to `main` publishes snapshot builds to [pkg.pr.new](https://pkg.pr.new/~/Effect-TS/ui). Follow the [setup guide](https://github.com/Effect-TS/ui#start-a-new-app) to install one, or browse runnable apps in [`Effect-TS/ui/examples`](https://github.com/Effect-TS/ui/tree/main/examples), including [auth](https://github.com/Effect-TS/ui/tree/main/examples/auth), [SSR with `HttpApi`](https://github.com/Effect-TS/ui/tree/main/examples/domains), [a terminal Snake game](https://github.com/Effect-TS/ui/tree/main/examples/snake-tui), and [an Expo native app](https://github.com/Effect-TS/ui/tree/main/examples/native).
+To use the counter above, install [Effect 4.2](https://www.npmjs.com/package/effect/v/4.2.0):
 
-Effect UI also ships an `AGENTS.md` guide inside the package that you can point your coding agent at. Open an issue or PR in [Effect-TS/ui](https://github.com/Effect-TS/ui), and tell us what you build in the [Effect Discord](https://discord.gg/effect-ts).
+```sh
+npm install effect@^4.2.0
+```
+
+The core UI library, HTML renderer, and headless UI kit are all in the `effect` package. Their APIs are still experimental. If you run into a problem, open an issue in [Effect-TS/effect](https://github.com/Effect-TS/effect/issues), or share what you build in the [Effect Discord](https://discord.gg/effect-ts).
