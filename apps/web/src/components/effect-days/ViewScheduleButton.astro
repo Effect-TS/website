@@ -1,0 +1,38 @@
+---
+import { CalendarClock } from "@lucide/astro"
+import { cn } from "@/lib/utils"
+
+/**
+ * The event's primary call to action now that tickets are sold out. The nav,
+ * hero, pass cards and closing CTA all use it, so they stay in step.
+ */
+interface Props {
+  readonly size?: "sm" | "lg" | undefined
+  readonly class?: string | undefined
+}
+
+const { size = "lg", class: className } = Astro.props
+---
+
+<a
+  href="/effect-days/schedule"
+  class={cn(
+    "inline-flex items-center justify-center gap-2 rounded-md bg-primary font-medium whitespace-nowrap text-primary-foreground transition-all hover:bg-primary/90 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
+    size === "sm" ? "px-3 py-2 text-sm max-[23rem]:px-2.5 sm:px-4" : "px-6 py-3.5 text-sm",
+    className,
+  )}
+>
+  <CalendarClock size={size === "sm" ? 16 : 18} aria-hidden="true" />
+  {
+    size === "sm" ? (
+      /* The nav shares a phone's width with the logo, so it says "Schedule",
+         and on the narrowest phones only the icon shows. */
+      <span class="max-[23rem]:sr-only">
+        <span class="sm:hidden">Schedule</span>
+        <span class="hidden sm:inline">View schedule</span>
+      </span>
+    ) : (
+      "View schedule"
+    )
+  }
+</a>

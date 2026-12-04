@@ -1,6 +1,6 @@
 ---
 import { Image } from "astro:assets"
-import { ArrowUp, ArrowUpRight, Check, ChevronDown, ListVideo, Ticket } from "@lucide/astro"
+import { ArrowUp, ArrowUpRight, Check, ChevronDown, ListVideo } from "@lucide/astro"
 import EffectDaysLayout from "@/layouts/EffectDaysLayout.astro"
 import SectionDivider from "@/components/layout/SectionDivider.astro"
 import Section from "@/components/effect-days/Section.astro"
@@ -9,6 +9,7 @@ import Card from "@/components/effect-days/Card.astro"
 import PurchaseRow from "@/components/effect-days/PurchaseRow.astro"
 import EnjoyEffectDaysCTA from "@/components/effect-days/EnjoyEffectDaysCTA.astro"
 import SaveToCalendar from "@/components/effect-days/SaveToCalendar.astro"
+import ViewScheduleButton from "@/components/effect-days/ViewScheduleButton.astro"
 import SpeakerCard from "@/components/effect-days/SpeakerCard.astro"
 
 import ed242 from "@/assets/effect-days/ed-24-2.png"
@@ -425,13 +426,7 @@ const FAQ_COLUMNS = [
           </p>
 
           <div class="mt-8 flex flex-col gap-4 sm:flex-row sm:items-start">
-            <a
-              href="#tickets"
-              class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 text-base font-medium text-primary-foreground transition-all hover:bg-primary/90 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground sm:w-auto"
-            >
-              <Ticket size={18} aria-hidden="true" />
-              Sold out
-            </a>
+            <ViewScheduleButton class="w-full sm:w-auto" />
             <SaveToCalendar />
           </div>
         </div>
@@ -699,9 +694,7 @@ const FAQ_COLUMNS = [
             <div class="mt-6 border-t border-dashed border-border-strong" />
 
             {pass.soldOut ? (
-              <div class="mt-6 flex flex-1 items-center justify-center border border-dashed border-border-strong px-6 py-8">
-                <span class="text-muted-foreground">Sold out</span>
-              </div>
+              <ViewScheduleButton class="mt-6 w-full flex-1" />
             ) : (
               <div class="mt-6 space-y-3">
                 <PurchaseRow
