@@ -2,8 +2,9 @@
 import { COMPANY_LOGOS } from "./schedule"
 
 /**
- * A company's mark in one ink, or its name when there is no mark. `small`
- * zooms the mark to three quarters so the sponsor tag still fits beside it.
+ * A company's mark, in one ink unless it has full-colour artwork for each
+ * theme, or its name when there is no mark. `small` zooms the mark to three
+ * quarters so the sponsor tag still fits beside it.
  */
 interface Props {
   readonly company: string
@@ -12,21 +13,39 @@ interface Props {
 
 const { company, small = false } = Astro.props
 const logo = COMPANY_LOGOS[company]
+const mark = "w-auto max-w-36 object-contain object-left"
+const zoom = small ? "zoom: 0.75" : undefined
 ---
 
 <div class:list={["flex flex-wrap items-center gap-x-3 gap-y-2", small && "mt-2"]}>
   {
-    logo ? (
+    logo?.light ? (
+      <>
+        <img
+          src={logo.light.src}
+          width={logo.light.width}
+          height={logo.light.height}
+          alt={company}
+          class:list={[mark, logo.height, "dark:hidden"]}
+          style={zoom}
+        />
+        <img
+          src={logo.src.src}
+          width={logo.src.width}
+          height={logo.src.height}
+          alt={company}
+          class:list={[mark, logo.height, "hidden dark:block"]}
+          style={zoom}
+        />
+      </>
+    ) : logo ? (
       <img
         src={logo.src.src}
         width={logo.src.width}
         height={logo.src.height}
         alt={company}
-        class:list={[
-          "w-auto max-w-36 object-contain object-left brightness-0 dark:invert",
-          logo.height,
-        ]}
-        style={small ? "zoom: 0.75" : undefined}
+        class:list={[mark, logo.height, "brightness-0 dark:invert"]}
+        style={zoom}
       />
     ) : (
       <span class:list={["text-prose-foreground", small ? "text-sm" : "text-base"]}>{company}</span>

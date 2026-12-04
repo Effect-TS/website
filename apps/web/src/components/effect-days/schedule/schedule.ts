@@ -37,6 +37,7 @@ import t3Code from "@/assets/effect-days/t3-code.svg"
 import warp from "@/assets/effect-days/warp.svg"
 import ziverge from "@/assets/effect-days/ziverge.svg"
 import cloudflare from "@/assets/logos/cloudflare/cloudflare-dark-mode.svg"
+import cloudflareLight from "@/assets/logos/cloudflare/cloudflare-light-mode.svg"
 
 import beans from "@/assets/effect-days/food/beans.svg"
 import bread from "@/assets/effect-days/food/bread.svg"
@@ -91,6 +92,9 @@ export interface CompanyLogo {
   readonly height: string
   /** Shows a "Main sponsor" tag beside the mark. */
   readonly mainSponsor?: boolean
+  /** Full-colour light-mode artwork, with `src` as the dark-mode one. Marks
+   *  without it are shown in one ink that follows the theme. */
+  readonly light?: ImageMetadata
 }
 
 export const COMPANY_LOGOS: Record<string, CompanyLogo> = {
@@ -102,7 +106,7 @@ export const COMPANY_LOGOS: Record<string, CompanyLogo> = {
   "Rat Stack": { src: ratstack, height: "h-3.5" },
   Factory: { src: factory, height: "h-3.5" },
   Ziverge: { src: ziverge, height: "h-3.5", mainSponsor: true },
-  Cloudflare: { src: cloudflare, height: "h-8" },
+  Cloudflare: { src: cloudflare, light: cloudflareLight, height: "h-8" },
   Alchemy: { src: alchemy, height: "h-5" },
   Academind: { src: academind, height: "h-10" },
   "T3 Code": { src: t3Code, height: "h-4" },
@@ -189,7 +193,7 @@ export const DAYS: ReadonlyArray<Day> = [
     id: "workshop",
     label: "Workshop Day",
     weekday: "Wednesday",
-    date: "December 9",
+    date: "Dec 9",
     iso: "2026-12-09",
     slots: [
       doorsOpen("08:30"),
@@ -235,7 +239,7 @@ export const DAYS: ReadonlyArray<Day> = [
     id: "conference",
     label: "Conference Day",
     weekday: "Thursday",
-    date: "December 10",
+    date: "Dec 10",
     iso: "2026-12-10",
     slots: [
       doorsOpen("08:00"),
@@ -348,7 +352,7 @@ export const DAYS: ReadonlyArray<Day> = [
     id: "community",
     label: "Community Day",
     weekday: "Friday",
-    date: "December 11",
+    date: "Dec 11",
     iso: "2026-12-11",
     provisional: true,
     slots: [
