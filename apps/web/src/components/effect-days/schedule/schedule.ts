@@ -121,8 +121,9 @@ export interface Dish {
   readonly name: string
 }
 
-/* The venue's buffet and coffee-break menus. Water, coffee with lunch and the
-   trofie served every day aren't pictured separately: the pasta plate leads. */
+/* Drawings from the venue's buffet and coffee-break menus. Each break shows
+   the three the reference shows; Conference and Community Day lunches trade
+   pictures there, so they do here too. */
 const dish = {
   pasta: { src: penne, name: "Fresh trofie with pumpkin, sage & Parmigiano" },
   salad: { src: salad, name: "Radicchio, apple & balsamic salad" },
@@ -136,37 +137,6 @@ const dish = {
   bread: { src: bread, name: "Artisan bread" },
   dessert: { src: dessert, name: "Dessert of the day" },
   wine: { src: wine, name: "Tuscan red & white wines" },
-} satisfies Record<string, Dish>
-
-const LUNCH = {
-  workshop: [
-    dish.pasta,
-    dish.salad,
-    dish.quiche,
-    dish.bread,
-    dish.dessert,
-    dish.wine,
-  ],
-  conference: [
-    dish.pasta,
-    dish.salad,
-    dish.quiche,
-    dish.girella,
-    dish.bread,
-    dish.dessert,
-    dish.wine,
-  ],
-  community: [
-    dish.pasta,
-    dish.pork,
-    dish.beans,
-    dish.bread,
-    dish.dessert,
-    dish.wine,
-  ],
-} satisfies Record<string, ReadonlyArray<Dish>>
-
-const coffeeDish = {
   coffee: { src: coffee, name: "Lavazza espresso, cappuccino & tea" },
   croissant: { src: croissant, name: "Mini butter croissants" },
   chocolateMuffin: { src: muffinChocolate, name: "Mini chocolate muffins" },
@@ -180,27 +150,6 @@ const coffeeDish = {
   frolla: { src: frolla, name: "Shortbread tea biscuits" },
 } satisfies Record<string, Dish>
 
-const COFFEE = {
-  morning: [
-    coffeeDish.coffee,
-    coffeeDish.croissant,
-    coffeeDish.chocolateMuffin,
-    coffeeDish.cookies,
-    coffeeDish.pizzetta,
-    coffeeDish.sfogliatine,
-    coffeeDish.juice,
-  ],
-  afternoon: [
-    coffeeDish.coffee,
-    coffeeDish.plumcake,
-    coffeeDish.brownie,
-    coffeeDish.frolla,
-    coffeeDish.vanillaMuffin,
-    coffeeDish.pizzetta,
-    coffeeDish.juice,
-  ],
-} satisfies Record<string, ReadonlyArray<Dish>>
-
 export interface Slot {
   readonly time: string
   readonly end?: string
@@ -212,7 +161,7 @@ export interface Slot {
   readonly detail?: string
   /** A small picture in the portrait slot. */
   readonly emoji?: string
-  /** What's served, as a strip of drawings. */
+  /** What's served, as three drawings. */
   readonly menu?: ReadonlyArray<Dish>
 }
 
@@ -236,6 +185,12 @@ const doorsOpen = (time: string): Slot => ({
   emoji: "🥐",
 })
 
+const meal = (
+  time: string,
+  title: "Coffee break" | "Lunch",
+  menu: ReadonlyArray<Dish>,
+): Slot => ({ time, kind: "break", title, menu })
+
 export const DAYS: ReadonlyArray<Day> = [
   {
     id: "workshop",
@@ -252,12 +207,11 @@ export const DAYS: ReadonlyArray<Day> = [
         person: "John A. De Goes",
         detail: "Morning session 1",
       },
-      {
-        time: "11:00",
-        kind: "break",
-        title: "Coffee break",
-        menu: COFFEE.morning,
-      },
+      meal("11:00", "Coffee break", [
+        dish.chocolateMuffin,
+        dish.cookies,
+        dish.juice,
+      ]),
       {
         time: "11:30",
         kind: "session",
@@ -265,7 +219,7 @@ export const DAYS: ReadonlyArray<Day> = [
         person: "John A. De Goes",
         detail: "Morning session 2",
       },
-      { time: "12:45", kind: "break", title: "Lunch", menu: LUNCH.workshop },
+      meal("12:45", "Lunch", [dish.salad, dish.bread, dish.dessert]),
       {
         time: "14:15",
         kind: "session",
@@ -273,12 +227,7 @@ export const DAYS: ReadonlyArray<Day> = [
         person: "Maxwell Brown",
         detail: "Afternoon session 1",
       },
-      {
-        time: "15:45",
-        kind: "break",
-        title: "Coffee break",
-        menu: COFFEE.afternoon,
-      },
+      meal("15:45", "Coffee break", [dish.brownie, dish.frolla, dish.pizzetta]),
       {
         time: "16:15",
         kind: "session",
@@ -321,12 +270,11 @@ export const DAYS: ReadonlyArray<Day> = [
         title: "Building an Apps Framework on Effect",
         person: "Rhys Sullivan",
       },
-      {
-        time: "11:00",
-        kind: "break",
-        title: "Coffee break",
-        menu: COFFEE.morning,
-      },
+      meal("11:00", "Coffee break", [
+        dish.coffee,
+        dish.croissant,
+        dish.sfogliatine,
+      ]),
       {
         time: "11:30",
         kind: "session",
@@ -345,7 +293,7 @@ export const DAYS: ReadonlyArray<Day> = [
         title: "Introducing Shem: Principled Agents & Beyond",
         person: "John A. De Goes",
       },
-      { time: "13:00", kind: "break", title: "Lunch", menu: LUNCH.conference },
+      meal("13:00", "Lunch", [dish.pasta, dish.pork, dish.beans]),
       {
         time: "14:30",
         kind: "session",
@@ -370,12 +318,11 @@ export const DAYS: ReadonlyArray<Day> = [
         title: "Your Next Million Users Will Ask Their Agent First",
         person: "Joel Hooks",
       },
-      {
-        time: "16:30",
-        kind: "break",
-        title: "Coffee break",
-        menu: COFFEE.afternoon,
-      },
+      meal("16:30", "Coffee break", [
+        dish.plumcake,
+        dish.vanillaMuffin,
+        dish.pizzetta,
+      ]),
       {
         time: "17:00",
         kind: "session",
@@ -414,25 +361,19 @@ export const DAYS: ReadonlyArray<Day> = [
     slots: [
       doorsOpen("09:00"),
       { time: "09:45", kind: "session", title: "Project showcase" },
-      {
-        time: "11:00",
-        kind: "break",
-        title: "Coffee break",
-        menu: COFFEE.morning,
-      },
+      meal("11:00", "Coffee break", [
+        dish.croissant,
+        dish.chocolateMuffin,
+        dish.cookies,
+      ]),
       {
         time: "11:30",
         kind: "session",
         title: "Unconference table discussions",
       },
-      { time: "13:00", kind: "break", title: "Lunch", menu: LUNCH.community },
+      meal("13:00", "Lunch", [dish.quiche, dish.girella, dish.wine]),
       { time: "14:30", kind: "session", title: "Table takeaways" },
-      {
-        time: "15:45",
-        kind: "break",
-        title: "Coffee break",
-        menu: COFFEE.afternoon,
-      },
+      meal("15:45", "Coffee break", [dish.plumcake, dish.brownie, dish.frolla]),
       { time: "16:15", kind: "session", title: "Open discussion & networking" },
       { time: "16:45", end: "17:30", kind: "session", title: "Wrap-up" },
     ],
@@ -449,67 +390,3 @@ export const slotEnd = (slots: ReadonlyArray<Slot>, index: number): string => {
   const slot = slots[index]!
   return slots[index + 1]?.time ?? slot.end ?? slot.time
 }
-
-/* Which three pictures each break shows, as in the reference: every menu is
-   dealt out like a fixed shuffled deck, so breaks sharing a menu show
-   different dishes and no dish shows twice in a day. */
-const breakPicks = (): Map<string, ReadonlyArray<Dish>> => {
-  const shuffle = (menu: ReadonlyArray<Dish>, seed: number) => {
-    const order = menu.map((_, index) => index)
-    for (let i = order.length - 1; i > 0; i--) {
-      seed = (seed * 1103515245 + 12345) % 2147483648
-      const j = seed % (i + 1)
-      ;[order[i], order[j]] = [order[j]!, order[i]!]
-    }
-    return order
-  }
-  const dealt = new Map<ReadonlyArray<Dish>, number>()
-  const picks = new Map<string, ReadonlyArray<Dish>>()
-  const shownEver = new Set<string>()
-  for (const day of DAYS) {
-    const shownToday = new Set<string>()
-    for (const slot of day.slots) {
-      const menu = slot.menu
-      if (!menu) continue
-      const deck = shuffle(menu, menu.length * 7 + 3)
-      const cursor = dealt.get(menu) ?? 0
-      /* First pass also skips dishes another day already showed; the second
-         fills any gap. */
-      const hand: Array<number> = []
-      for (const avoidOtherDays of [true, false]) {
-        for (let k = 0; hand.length < 3 && k < deck.length; k++) {
-          const index = deck[(cursor + k) % deck.length]!
-          const { name } = menu[index]!
-          if (hand.includes(index) || shownToday.has(name)) continue
-          if (avoidOtherDays && shownEver.has(name)) continue
-          hand.push(index)
-        }
-      }
-      dealt.set(menu, cursor + 3)
-      hand.sort((x, y) => x - y)
-      for (const index of hand) {
-        shownToday.add(menu[index]!.name)
-        shownEver.add(menu[index]!.name)
-      }
-      picks.set(
-        `${day.id}-${slot.time}`,
-        hand.map((index) => menu[index]!),
-      )
-    }
-  }
-  /* Editorial swap from the reference: Conference and Community Day trade
-     lunch pictures. */
-  const conferenceLunch = picks.get("conference-13:00")
-  const communityLunch = picks.get("community-13:00")
-  if (conferenceLunch && communityLunch) {
-    picks.set("conference-13:00", communityLunch)
-    picks.set("community-13:00", conferenceLunch)
-  }
-  return picks
-}
-
-const BREAK_PICKS = breakPicks()
-
-/** The three drawings a break row shows. */
-export const breakPictures = (day: Day, slot: Slot): ReadonlyArray<Dish> =>
-  BREAK_PICKS.get(`${day.id}-${slot.time}`) ?? slot.menu?.slice(0, 3) ?? []

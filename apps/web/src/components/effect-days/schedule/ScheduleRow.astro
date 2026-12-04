@@ -53,16 +53,16 @@ const muted = slot.kind !== "session"
     </span>
   </div>
 
-  {/* Phones: the title leads, the speaker and their company under it. */}
-  <div class="min-w-0 md:hidden">
-    {
-      slot.person && person ? (
-        <div class="flex items-start gap-3">
+  {
+    person ? (
+      <>
+        {/* Phones: the title leads, the speaker and their company under it. */}
+        <div class="flex min-w-0 items-start gap-3 md:hidden">
           <Image
             src={person.photo}
             alt=""
-            width={80}
-            height={80}
+            width={96}
+            height={96}
             class="h-10 w-10 shrink-0 object-cover"
           />
           <div class="min-w-0">
@@ -74,17 +74,8 @@ const muted = slot.kind !== "session"
             <CompanyMark company={person.company} small />
           </div>
         </div>
-      ) : (
-        <SlotTitle day={day} entry={slot} />
-      )
-    }
-  </div>
-
-  {
-    slot.person && person ? (
-      <>
         <div class="hidden min-w-0 md:block">
-          <SlotTitle day={day} entry={slot} lead />
+          <SlotTitle entry={slot} lead />
         </div>
         <div class="hidden min-w-0 items-center gap-3 md:flex">
           <Image
@@ -101,8 +92,8 @@ const muted = slot.kind !== "session"
         </div>
       </>
     ) : (
-      <div class:list={["hidden min-w-0 md:block", hasPeople && "md:col-span-3"]}>
-        <SlotTitle day={day} entry={slot} />
+      <div class:list={["min-w-0", hasPeople && "md:col-span-3"]}>
+        <SlotTitle entry={slot} />
       </div>
     )
   }
