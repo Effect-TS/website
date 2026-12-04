@@ -1,0 +1,67 @@
+---
+import { breakPictures, type Day, type Slot } from "./schedule"
+
+/**
+ * A row's title and its note underneath. Talk titles (`lead`) are set a size
+ * up so they outrank the speaker beside them. Breaks with a menu show three
+ * drawings of what's served, on dark tiles since the drawings are pale.
+ */
+interface Props {
+  readonly day: Day
+  readonly entry: Slot
+  readonly lead?: boolean | undefined
+}
+
+const { day, entry: slot, lead = false } = Astro.props
+const muted = slot.kind !== "session"
+const pictures = breakPictures(day, slot)
+---
+
+{
+  slot.menu ? (
+    <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <p class="text-base text-prose-foreground">{slot.title}</p>
+      <ul aria-label="On the menu" class="flex items-center gap-1.5">
+        {pictures.map((dish) => (
+          <li
+            title={dish.name}
+            class="flex h-6 items-center justify-center bg-primary px-1 md:h-7 dark:bg-muted"
+          >
+            <img
+              src={dish.src.src}
+              width={dish.src.width}
+              height={dish.src.height}
+              alt={dish.name}
+              class="h-4 w-auto md:h-5"
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : (
+    <div class="flex min-w-0 items-center gap-3">
+      {slot.emoji && (
+        <span
+          aria-hidden="true"
+          class="flex h-10 w-10 shrink-0 items-center justify-center bg-muted text-xl leading-none md:h-12 md:w-12 md:text-2xl"
+        >
+          {slot.emoji}
+        </span>
+      )}
+      <div class="min-w-0">
+        <p
+          class:list={[
+            muted
+              ? "text-base text-prose-foreground"
+              : lead
+                ? "text-lg font-semibold text-foreground"
+                : "text-base font-semibold text-foreground",
+          ]}
+        >
+          {slot.title}
+        </p>
+        {slot.detail && <p class="mt-0.5 text-sm text-muted-foreground">{slot.detail}</p>}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,44 @@
+---
+import { COMPANY_LOGOS } from "./schedule"
+
+/**
+ * A company's mark in one ink (black in light mode, white in dark) with the
+ * "Main sponsor" tag beside it, or the company name where there is no mark.
+ * `small` is the phone size: three quarters, zoomed so its footprint shrinks
+ * too and the tag still fits beside it.
+ */
+interface Props {
+  readonly company: string
+  readonly small?: boolean | undefined
+}
+
+const { company, small = false } = Astro.props
+const logo = COMPANY_LOGOS[company]
+---
+
+<div class:list={["flex flex-wrap items-center gap-x-3 gap-y-2", small && "mt-2"]}>
+  {
+    logo ? (
+      <img
+        src={logo.src.src}
+        width={logo.src.width}
+        height={logo.src.height}
+        alt={company}
+        class:list={[
+          "w-auto max-w-36 object-contain object-left brightness-0 dark:invert",
+          logo.height,
+        ]}
+        style={small ? "zoom: 0.75" : undefined}
+      />
+    ) : (
+      <span class:list={["text-prose-foreground", small ? "text-sm" : "text-base"]}>{company}</span>
+    )
+  }
+  {
+    logo?.mainSponsor && (
+      <span class="border border-border-strong px-1.5 py-px font-mono text-[0.625rem] leading-4 font-medium tracking-wider whitespace-nowrap text-muted-foreground uppercase">
+        Main sponsor
+      </span>
+    )
+  }
+</div>
