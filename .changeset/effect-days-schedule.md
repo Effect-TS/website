@@ -2,4 +2,4 @@
 "web": patch
 ---
 
-Add the Effect Days 2026 schedule page at `/effect-days/schedule`, linked from the event navigation and FAQ.
+Attendees can see the full Effect Days 2026 schedule at `/effect-days/schedule`, with talks, speakers and breaks for all three days.

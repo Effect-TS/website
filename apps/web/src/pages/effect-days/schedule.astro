@@ -7,8 +7,8 @@ import ScheduleRow from "@/components/effect-days/schedule/ScheduleRow.astro"
 import Eyebrow from "@/components/ui/Eyebrow.astro"
 import { DAYS } from "@/components/effect-days/schedule/schedule"
 
-/* start · session · speaker · company on days with speakers, start · session
-   otherwise. Phones: start · one stacked cell. */
+/* md and up: start · session · speaker · company, or start · session on days
+   without speakers. Phones: start · one stacked cell. */
 const COLUMNS = {
   people:
     "grid-cols-[4.5rem_1fr] md:grid-cols-[6rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.9fr)]",
@@ -37,9 +37,8 @@ const columnLabel = "font-mono text-xs font-medium tracking-wider text-muted-for
 
   <effect-days-schedule class="block">
     {
-      /* Day switcher: sticky under the header so the other days stay one tap away.
-         Served as plain links to each day with all three days shown, so the page
-         works without the script; the script turns them into tabs. */
+      /* Without the script these are links to all three visible days; the
+         script turns them into tabs. */
     }
     <div
       class="sticky top-[var(--sticky-header-height)] z-40 border-y border-border bg-background/90 backdrop-blur-sm"

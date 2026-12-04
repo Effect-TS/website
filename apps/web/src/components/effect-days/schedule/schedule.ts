@@ -1,13 +1,11 @@
 /**
- * Effect Days 2026 schedule, ported from Mirela Prifti's reference
- * (mirelaprifti/landing@20f2831, EffectDaysSchedulePage.tsx).
+ * Effect Days 2026 schedule, ported from mirelaprifti/landing@20f2831
+ * (EffectDaysSchedulePage.tsx). A slot runs until the next one starts; only a
+ * day's last slot sets `end`.
  *
- * One entry per slot, start time only: a slot runs until the next one starts.
- * `end` is only set on a day's last slot, to bound the "Now" marker.
- *
- * - session: a talk, a workshop block or a community activity
- * - break: coffee, lunch and the afterparty, set on a tinted row
- * - logistics: doors, closing and venue changes, muted and untinted
+ * - session: a talk, workshop block or community activity
+ * - break: coffee, lunch or the afterparty, on a tinted row
+ * - logistics: doors, closing and venue changes, muted
  */
 
 import adamRankin from "@/assets/effect-days/adam-rankin.png"
@@ -66,7 +64,6 @@ export interface Person {
   readonly photo: ImageMetadata
 }
 
-/* Affiliations as on the reference schedule. */
 export const PEOPLE: Record<string, Person> = {
   "Kit Langton": { company: "Anomaly", photo: kitLangton },
   "Adam Rankin": { company: "Warp", photo: adamRankin },
@@ -92,7 +89,7 @@ export interface CompanyLogo {
   readonly src: ImageMetadata
   /** Set by eye so wordmarks, lockups and short marks read at one size. */
   readonly height: string
-  /** Tagged "Main sponsor" under the mark. */
+  /** Shows a "Main sponsor" tag beside the mark. */
   readonly mainSponsor?: boolean
 }
 
@@ -121,9 +118,8 @@ export interface Dish {
   readonly name: string
 }
 
-/* Drawings from the venue's buffet and coffee-break menus. Each break shows
-   the three the reference shows; Conference and Community Day lunches trade
-   pictures there, so they do here too. */
+/* Drawings from the venue's menus, three per break as on the reference,
+   including its swapped Conference and Community Day lunch pictures. */
 const dish = {
   pasta: { src: penne, name: "Fresh trofie with pumpkin, sage & Parmigiano" },
   salad: { src: salad, name: "Radicchio, apple & balsamic salad" },
@@ -155,13 +151,11 @@ export interface Slot {
   readonly end?: string
   readonly kind: "session" | "break" | "logistics"
   readonly title: string
-  /** Speaker or host, looked up in `PEOPLE`. */
+  /** Key into `PEOPLE`. */
   readonly person?: string
-  /** Short secondary line under the title. */
   readonly detail?: string
-  /** A small picture in the portrait slot. */
+  /** Shown in the portrait slot. */
   readonly emoji?: string
-  /** What's served, as three drawings. */
   readonly menu?: ReadonlyArray<Dish>
 }
 
@@ -170,9 +164,8 @@ export interface Day {
   readonly label: string
   readonly weekday: string
   readonly date: string
-  /** ISO date in Livorno, used to light up "today" and "now". */
+  /** Livorno date, used to pick today's tab and the "Now" slot. */
   readonly iso: string
-  /** The program may still change. */
   readonly provisional?: boolean
   readonly slots: ReadonlyArray<Slot>
 }
@@ -385,7 +378,6 @@ export const toMinutes = (time: string): number => {
   return hours * 60 + minutes
 }
 
-/** Where a slot ends: the next one's start, or its own `end`. */
 export const slotEnd = (slots: ReadonlyArray<Slot>, index: number): string => {
   const slot = slots[index]!
   return slots[index + 1]?.time ?? slot.end ?? slot.time
