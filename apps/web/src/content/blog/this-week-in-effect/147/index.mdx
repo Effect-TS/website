@@ -1,0 +1,173 @@
+---
+pagefind: false
+title: This Week in Effect - 147
+excerpt: "Effect 4.2 is out 🚀. Plus, a deep dive into Effect UI, OAuth coming to Effect, and Effect Days speakers Leonie Gräßel & Eric Clemmons."
+date: 2026-12-07
+authors:
+  - davide_scognamiglio
+  - mirela_prifti
+tags:
+  - this-week-in-effect
+---
+
+import { YouTube } from "@astro-community/astro-embed-youtube"
+import Tweet from "astro-tweet"
+import TwitchPlayerNonInteractive from "@/components/TwitchPlayerNonInteractive.astro"
+
+Hi Effecters! Welcome back to This Week in Effect, your weekly roundup of news from the Effect community and ecosystem.
+
+**Recent major announcements:**
+
+- [Effect v4 Stable Release](https://effect.website/blog/releases/effect/40) 🚀
+- [Effect UI Release](https://ui.effect.website/)🔥
+- [Effect Days 2026](https://www.effect.website/effect-days) ✨
+
+## Technology
+
+[Effect 4.2 has been released](https://effect.website/blog/releases/effect/42)!
+
+<Tweet id="2128041039533424697" />
+
+Read more about introducing Effect UI in the Effect ecosystem in Devin's deep dive: [Effect UI: Bringing Effect to the Frontend](https://effect.website/blog/effect-ui).
+
+<Tweet id="2128136358744957253" />
+
+<Tweet id="2128253836431405486" />
+
+OAuth is coming to Effect!🎉
+
+<Tweet id="2127849112271995029" />
+
+### Effect v4 updates.
+
+[Effect 4.2](https://effect.website/blog/releases/effect/42) went out on Wednesday, and `main` kept moving right after it, with a lot of work on `effect/ui` and its native companion. Here are the most notable changes that landed after the release.
+
+- **Effect UI**: All `effect/ui` modules are now marked `@stability experimental` (the 4.2 notes call the API unstable), so they may receive breaking changes in patch releases, and development checks and the hot-reload runtime turn off when `NODE_ENV` is `production`. Added `Query.reconnecting` so stream queries can keep the last value visible with `waiting: true` while retrying a connection, `Query.Result` with the `Args`, `Success` and `Error` types moved to the top of the `Query` module, an `onPropsChange` option for component `make`, and `p.part(base, decorate)` to decorate an existing part of a headless component. Shared-state providers can now be listed in `Component.provide`, `SortableList` rows can be dragged with touch, pen or mouse, `SortableGroup` moves rows between lists, and `ToastProvider` gained `swipeLock`, `swipeVelocityType` and `swipeResistance`. `Router.prefetch` exposes completion of declared walks, `MarkdownVite` can choose frontmatter schemas by path, and inline Markdown islands work in prose and table cells.
+
+- **Effect UI fixes**: Markdown parsing is now linear on long inputs and handles deeply nested content without stack overflows, nested `Dialog` and `Drawer` counts stay correct when a subtree moves, and focus is kept in a modal `Dialog` and when a bound child moves out of an emptied container. Also fixed SVG and MathML server rendering losing text and element boundaries, SVG URL attribute names being matched case-sensitively, `VirtualList` `ResizeObserver` loop errors on mount, invalid inline CSS property names in `Html.style()`, and own `__proto__` fields in UI copies.
+
+- **Native UI**: `@effect/ui-native` gained native macOS and iOS kit controls, a macOS `EffectUIWindow` Swift helper, and `EffectUI.register` with `Native.hostedView` to render app-defined UIKit, AppKit and SwiftUI views from JS with typed props and events. Also fixed gradients, reserved events, sticky header props and scroll prop types on React Native 0.83.
+
+- **Additions**: Added `Replier.withParentSpan` so `Entity.toLayerQueue` handlers can run work under a dequeued request's RPC server span, `AtomRegistry.has` to check for a staged or initialized value without evaluating the atom, and `Xml.attribute` and `Xml.resolveQName` along with inherited namespace bindings in `Xml.elements`. Cluster RPC trace methods are now qualified with the entity type, `PgPool` suppresses connection spans for untraced checkouts, and `Equal.equals` and `Hash.hash` compare DOM nodes and ranges by reference. Safari and WebKit also get faster scheduler yields through a `MessageChannel` fallback.
+
+- **Core fixes**: The audit continued with fixes for `Sink.fromWritableStream` hanging when the destination errors during an upstream read, `Iterable.map` not closing the source iterator when it stops early, completed policies restarting in `Schedule.min`, `DateTime` calendar ends across time zone gaps, and finalized `HashMap` snapshots seeing later batch updates. Also fixed SQLite writes being accepted after the database ends a transaction, worker messages buffered for a run that exits before it is ready, `Number.round` on integers at positive precision, `Record` predicates not returning the accepted values, and Anthropic unknown refusal categories. Email and permissive URL validation now run in linear time.
+
+You can follow the full changelog in the [effect repository](https://github.com/Effect-TS/effect/commits/main).
+
+## Community Highlights
+
+- The excitement around Effect UI is contagious!
+
+<Tweet id="2127364380623048759" />
+
+<Tweet id="2127482426146611480" />
+
+<Tweet id="2127937121742983427" />
+
+- Devin joined **devtools-fm** to talk about Effect schemas and commands, rendering performance, full-stack Effect apps, testing with Story and Scene, building a framework with today's AI tools.
+
+<YouTube
+  id="https://www.youtube.com/embed/3jsxa5S91HE?si=teBvnYWfDJq5qc7b"
+  title="Devin Jameson - Foldkit"
+/>
+
+- 🤝
+
+<Tweet id="2127513690681311296" />
+
+- 👴🏻
+
+<Tweet id="2127259692686770583" />
+
+- "Once you go Effect, you never go back".
+
+<Tweet id="2128201717800198415" />
+
+- Thank you [Lloyd](https://www.lloydrichards.dev/about) for this gem.
+
+<Tweet id="2128190011463918080" />
+
+- 📈
+
+<Tweet id="2128430727331217607" />
+
+- **These Effect features make building with TS so pleasant** by [backpine labs](https://www.youtube.com/@backpine).
+
+<YouTube
+  id="https://www.youtube.com/embed/Q--UzyuNuFY?si=elzILu2Sjm-d-sci"
+  title="These Effect features make building with TS so pleasant"
+/>
+
+- You called it!
+
+<Tweet id="2128293121012498496" />
+
+- 🪄
+
+<Tweet id="2128510287598789112" />
+
+- 🚀
+
+<Tweet id="2128641690965512601" />
+
+- 💊
+
+<Tweet id="2128609608541569097" />
+
+- Welcome, Tamery!
+
+<Tweet id="2127421303959208082" />
+
+- [Bafle](https://github.com/5h1rU/bafle) - a web music player built to show loading done well, running on Effect UI, Effect and Cloudflare Workers. By 5h1rU.
+
+- [effect-starter](https://github.com/yuyays/effect-starter) - an Effect v4 starter kit with architectural guardrails that keep coding agents on track. By yuyays.
+
+- [lintEffect](https://github.com/Tradedal/biome-effect-linting-rules) - Biome rules that catch Effect composition anti-patterns, such as nested `Effect.gen` blocks. By Tradedal.
+
+- [shadcn-effect](https://github.com/shadcn-labs/shadcn-effect) - an unofficial, community-led port of shadcn/ui to Effect UI. By shadcn-labs.
+
+<Tweet id="2128247752165646786" />
+
+## Community Events
+
+- [Effect Days](https://effect.website/effect-days) speakers announced: Leonie Gräßel & Eric Clemmons.
+
+<Tweet id="2127743819042935010" />
+
+<Tweet id="2128470508450783670" />
+
+- [Effect Berlin 🇩🇪](https://luma.com/wk09nldi) is happening on Dec 16th.
+
+Effect Office Hours 🔥 every Wednesday at 10:00 AM ET / 16:00 CET on our [YouTube channel](https://www.youtube.com/@effect-ts).
+
+Visit our [Effect Community Events calendar](https://luma.com/effect-community) and subscribe for updates on upcoming Effect events.
+
+## Effect Team Content
+
+<YouTube
+  id="https://www.youtube.com/embed/X07KNePoPZw?si=ETYCihWf-7lP4Ri6"
+  title="Effect UI | Effect Office Hours 57 🔥"
+/>
+
+## Cause & Effect Podcast
+
+Don't forget to listen to our **Cause & Effect** podcast hosted by Johannes Schickling and available on [YouTube](https://www.youtube.com/@effect-ts), [X(Twitter)](https://x.com/EffectTS_/status/2085682364315783506), and audio platforms like [Spotify](https://open.spotify.com/episode/12L2neeIte6LUYQpzTh9n6) and [Apple Podcast](https://podcasts.apple.com/us/podcast/software-engineering-in-the-age-of-ai-10/id1781879869?i=1000780438320).
+
+John A. De Goes, the creator of [ZIO](https://zio.dev/), as well as CEO of [Ziverge](https://www.ziverge.com/) and [Golem Cloud](https://golem.cloud/), joins Johannes Schickling and Michael Arnaldi to discuss how AI is reshaping software engineering, what developers should still learn, and why Effect’s primitives are especially valuable for coding agents.
+
+<YouTube
+  id="https://www.youtube.com/embed/irmz5X3c7Do?si=qhdWaobFA3fPWyrX"
+  title="Software Engineering in the Age of AI || John De Goes || Cause & Effect 10"
+/>
+
+## Effect Adoption Partner
+
+We’re thrilled to announce Ziverge as the first Effect Adoption Partner!
+
+<Tweet id="2082073993096417680" />
+
+## New to Effect?
+
+Effect is a TypeScript library for building reliable applications, with built-in concurrency, cancellation, and safe resource management. Explore the [documentation](/docs/getting-started/introduction/) and [installation](/docs/getting-started/installation/) guide below to get started.
+
+_Effect Community Team_
