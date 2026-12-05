@@ -1,0 +1,276 @@
+---
+import EffectDaysLayout from "@/layouts/EffectDaysLayout.astro"
+import SectionDivider from "@/components/layout/SectionDivider.astro"
+import BackToEffectDays from "@/components/effect-days/BackToEffectDays.astro"
+import EnjoyEffectDaysCTA from "@/components/effect-days/EnjoyEffectDaysCTA.astro"
+import ScheduleRow from "@/components/effect-days/schedule/ScheduleRow.astro"
+import Eyebrow from "@/components/ui/Eyebrow.astro"
+import { DAYS } from "@/components/effect-days/schedule/schedule"
+
+/* md and up: start · session · speaker · company, or start · session on days
+   without speakers. Phones: start · one stacked cell. */
+const COLUMNS = {
+  people:
+    "grid-cols-[4.5rem_1fr] md:grid-cols-[6rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.9fr)]",
+  plain: "grid-cols-[4.5rem_1fr] md:grid-cols-[6rem_minmax(0,1fr)]",
+}
+
+const columnLabel = "font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase"
+---
+
+<EffectDaysLayout
+  title="Schedule - Effect Days"
+  description="The Effect Days 2026 schedule: Workshop Day, Conference Day and Community Day at Palazzo Pancaldi, Livorno, December 9-11."
+  activePath="/effect-days/schedule"
+>
+  <section class="pt-16 pb-12 md:pt-24 md:pb-16">
+    <div class="mx-auto w-full max-w-295 px-4">
+      <BackToEffectDays iconSize={12} class="gap-1.5" />
+      <h1 class="mt-6 leading-[1.1] text-3xl font-bold tracking-tight text-foreground md:text-4xl">
+        Schedule
+      </h1>
+      <p class="mt-4 text-lg text-muted-foreground">
+        Three days at Palazzo Pancaldi, Livorno. All times are local (CET).
+      </p>
+    </div>
+  </section>
+
+  <effect-days-schedule class="block">
+    {
+      /* Without the script these are links to all three visible days; the
+         script turns them into tabs. */
+    }
+    <div
+      class="sticky top-[var(--sticky-header-height)] z-40 border-y border-border bg-background/90 backdrop-blur-sm"
+    >
+      <div class="mx-auto w-full max-w-295 px-4">
+        <div data-tablist aria-label="Event day" class="flex gap-4 sm:gap-10">
+          {
+            DAYS.map((day) => (
+              <a
+                href={`#${day.id}`}
+                id={`tab-${day.id}`}
+                data-tab
+                aria-controls={day.id}
+                class="group relative flex flex-1 cursor-pointer flex-col items-start gap-0.5 py-3.5 text-left font-mono text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:text-foreground sm:flex-none sm:flex-row sm:items-baseline sm:gap-2"
+              >
+                {/* Phones break before "Day" so all three tabs stack the same way. */}
+                <span class="font-medium">
+                  {day.label.replace(/ Day$/, "")}
+                  <br class="sm:hidden" />
+                  <span class="hidden sm:inline"> </span>
+                  Day
+                </span>
+                <span class="text-sm text-muted-foreground">
+                  {day.weekday.slice(0, 3)} {day.date.split(" ")[1]}
+                </span>
+                <span
+                  aria-hidden="true"
+                  class="absolute right-0 -bottom-px left-0 hidden h-0.5 bg-foreground group-aria-selected:block"
+                />
+              </a>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+
+    {
+      DAYS.map((day) => {
+        const hasPeople = day.slots.some((slot) => slot.person)
+        const columns = hasPeople ? COLUMNS.people : COLUMNS.plain
+        return (
+          <section
+            id={day.id}
+            aria-labelledby={`tab-${day.id}`}
+            data-panel
+            data-iso={day.iso}
+            class="scroll-mt-[calc(var(--sticky-header-height)+3rem)] pt-12 pb-16 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground md:pt-16 md:pb-24"
+          >
+            <div class="mx-auto w-full max-w-295 px-4">
+              <div class="mb-8 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+                <h2 class="leading-tighter text-2xl font-bold text-foreground md:text-3xl">
+                  {day.label}
+                </h2>
+                <Eyebrow class="text-xs">
+                  {day.weekday}, {day.date}, 2026
+                  <span data-today hidden>
+                    {" "}
+                    · Today
+                  </span>
+                </Eyebrow>
+              </div>
+
+              {day.provisional && (
+                <p class="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+                  <span class="border border-border-strong px-2 py-0.5 font-mono text-xs font-medium tracking-wider text-foreground uppercase">
+                    Provisional
+                  </span>
+                  The program for this day isn't final yet, so times and sessions may change.
+                </p>
+              )}
+
+              <ol class="border-t border-border lg:border-x">
+                <li
+                  aria-hidden="true"
+                  class:list={[
+                    "hidden items-center gap-4 border-b border-border bg-card px-4 py-3 sm:px-6 md:grid md:gap-x-8 lg:gap-x-12",
+                    columns,
+                  ]}
+                >
+                  <span class={columnLabel}>Start</span>
+                  <span class={columnLabel}>Session</span>
+                  {hasPeople && <span class={columnLabel}>Speaker</span>}
+                  {hasPeople && <span class={columnLabel}>Company</span>}
+                </li>
+                {day.slots.map((_, slotIndex) => (
+                  <ScheduleRow
+                    day={day}
+                    index={slotIndex}
+                    columns={columns}
+                    hasPeople={hasPeople}
+                  />
+                ))}
+              </ol>
+            </div>
+          </section>
+        )
+      })
+    }
+  </effect-days-schedule>
+
+  <SectionDivider />
+
+  <EnjoyEffectDaysCTA showScheduleLink={false} />
+</EffectDaysLayout>
+
+<script>
+  const livornoClock = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Rome",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+
+  /** Current date and minute of the day in Livorno, whatever the visitor's zone. */
+  const livornoNow = () => {
+    const parts = livornoClock.formatToParts(new Date())
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((part) => part.type === type)?.value ?? ""
+    return {
+      iso: `${get("year")}-${get("month")}-${get("day")}`,
+      minutes: Number(get("hour")) * 60 + Number(get("minute")),
+    }
+  }
+
+  /**
+   * Turns the day links into tabs and keeps the "Now" marker current. Opening
+   * the page shows the day named in the hash (#workshop, #conference,
+   * #community), else today during the event, else the first day.
+   */
+  class EffectDaysScheduleElement extends HTMLElement {
+    #tabs: Array<HTMLAnchorElement> = []
+    #timer: number | undefined
+
+    connectedCallback() {
+      this.querySelector("[data-tablist]")?.setAttribute("role", "tablist")
+      this.#tabs = Array.from(this.querySelectorAll<HTMLAnchorElement>("[data-tab]"))
+      for (const panel of this.querySelectorAll<HTMLElement>("[data-panel]")) {
+        panel.setAttribute("role", "tabpanel")
+        // Lets Tab move from the selected tab into its schedule.
+        panel.tabIndex = 0
+      }
+      this.#tabs.forEach((tab) => {
+        tab.setAttribute("role", "tab")
+        tab.addEventListener("click", this.#onClick)
+        tab.addEventListener("keydown", this.#onKeyDown)
+      })
+      window.addEventListener("hashchange", this.#onHashChange)
+
+      const now = livornoNow()
+      const todayTab = this.#tabs.find((tab) => this.#panel(tab)?.dataset.iso === now.iso)
+      const initial = this.#tabFromHash() ?? todayTab ?? this.#tabs[0]
+      if (initial) this.#select(initial)
+
+      this.#markNow(now)
+      this.#timer = window.setInterval(() => this.#markNow(livornoNow()), 60_000)
+    }
+
+    disconnectedCallback() {
+      this.#tabs.forEach((tab) => {
+        tab.removeEventListener("click", this.#onClick)
+        tab.removeEventListener("keydown", this.#onKeyDown)
+      })
+      window.removeEventListener("hashchange", this.#onHashChange)
+      window.clearInterval(this.#timer)
+    }
+
+    #panel = (tab: HTMLAnchorElement) => {
+      const id = tab.getAttribute("aria-controls")
+      return id ? document.getElementById(id) : null
+    }
+
+    #tabFromHash = () => this.#tabs.find((tab) => tab.hash === window.location.hash)
+
+    #select = (selected: HTMLAnchorElement) => {
+      for (const tab of this.#tabs) {
+        const active = tab === selected
+        tab.setAttribute("aria-selected", String(active))
+        tab.tabIndex = active ? 0 : -1
+        const panel = this.#panel(tab)
+        if (panel) panel.hidden = !active
+      }
+    }
+
+    #onClick = (event: MouseEvent) => {
+      const tab = event.currentTarget as HTMLAnchorElement
+      // Switch in place instead of jumping to the day.
+      event.preventDefault()
+      this.#select(tab)
+      window.history.replaceState(null, "", tab.hash)
+    }
+
+    #onKeyDown = (event: KeyboardEvent) => {
+      const index = this.#tabs.indexOf(event.currentTarget as HTMLAnchorElement)
+      const count = this.#tabs.length
+      const next: Record<string, number> = {
+        ArrowRight: (index + 1) % count,
+        ArrowLeft: (index - 1 + count) % count,
+        Home: 0,
+        End: count - 1,
+      }
+      const tab = this.#tabs[next[event.key] ?? -1]
+      if (!tab) return
+      event.preventDefault()
+      tab.focus()
+      tab.click()
+    }
+
+    #onHashChange = () => {
+      const tab = this.#tabFromHash()
+      if (tab) this.#select(tab)
+    }
+
+    #markNow = (now: ReturnType<typeof livornoNow>) => {
+      for (const panel of this.querySelectorAll<HTMLElement>("[data-panel]")) {
+        const isToday = panel.dataset.iso === now.iso
+        const todayLabel = panel.querySelector<HTMLElement>("[data-today]")
+        if (todayLabel) todayLabel.hidden = !isToday
+        for (const row of panel.querySelectorAll<HTMLElement>("[data-start]")) {
+          const isNow =
+            isToday &&
+            now.minutes >= Number(row.dataset.start) &&
+            now.minutes < Number(row.dataset.end)
+          row.toggleAttribute("data-now", isNow)
+        }
+      }
+    }
+  }
+
+  if (!customElements.get("effect-days-schedule")) {
+    customElements.define("effect-days-schedule", EffectDaysScheduleElement)
+  }
+</script>

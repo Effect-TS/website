@@ -1,0 +1,61 @@
+---
+import type { Slot } from "./schedule"
+
+/**
+ * A slot's title and note. `lead` sets talk titles a size up so they outrank
+ * the speaker.
+ */
+interface Props {
+  readonly entry: Slot
+  readonly lead?: boolean | undefined
+}
+
+const { entry: slot, lead = false } = Astro.props
+const muted = slot.kind !== "session"
+---
+
+{
+  slot.menu ? (
+    <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <p class="text-base text-prose-foreground">{slot.title}</p>
+      <ul aria-label="On the menu" class="flex items-center gap-1.5">
+        {slot.menu.map((dish) => (
+          <li title={dish.name} class="flex items-center">
+            <img
+              src={dish.src.src}
+              width={dish.src.width}
+              height={dish.src.height}
+              alt={dish.name}
+              class="h-4 w-auto md:h-5"
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : (
+    <div class="flex min-w-0 items-center gap-3">
+      {slot.emoji && (
+        <span
+          aria-hidden="true"
+          class="flex h-10 w-10 shrink-0 items-center justify-center bg-muted text-xl leading-none md:h-12 md:w-12 md:text-2xl"
+        >
+          {slot.emoji}
+        </span>
+      )}
+      <div class="min-w-0">
+        <p
+          class:list={[
+            muted
+              ? "text-base text-prose-foreground"
+              : lead
+                ? "text-lg font-semibold text-foreground"
+                : "text-base font-semibold text-foreground",
+          ]}
+        >
+          {slot.title}
+        </p>
+        {slot.detail && <p class="mt-0.5 text-sm text-muted-foreground">{slot.detail}</p>}
+      </div>
+    </div>
+  )
+}

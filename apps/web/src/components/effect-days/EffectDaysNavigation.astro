@@ -1,16 +1,16 @@
 ---
-import { Ticket } from "@lucide/astro"
 import AnnouncementBanner from "@/components/AnnouncementBanner.astro"
 import NavigationLogo from "@/components/navigation/NavigationLogo.astro"
 import SocialLink from "@/components/SocialLink.astro"
 import ThemeToggle from "@/components/ui/ThemeToggle"
 import EffectDaysMobileMenu from "@/components/effect-days/EffectDaysMobileMenu.astro"
+import ViewScheduleButton from "@/components/effect-days/ViewScheduleButton.astro"
 import { cn } from "@/lib/utils"
 
 /**
  * Navbar for the Effect Days sub-site. Same chrome as the main site nav (the
  * `Navigation.astro` sticky bar), but with event-scoped links and a single
- * ticket CTA. The bar is a plain static wrapper; the only interactive part —
+ * schedule CTA. The bar is a plain static wrapper; the only interactive part —
  * the mobile menu — is its own component.
  */
 interface Props {
@@ -23,7 +23,7 @@ const { activePath } = Astro.props
 const EVENT_HOME = { href: "/effect-days", label: "Effect Days" }
 
 const EVENT_LINKS = [
-  { href: "/effect-days#program", label: "Program" },
+  { href: "/effect-days/schedule", label: "Schedule" },
   { href: "/effect-days#speakers", label: "Speakers" },
   { href: "/effect-days#venue", label: "Venue" },
   { href: "/effect-days/about-livorno", label: "About Livorno" },
@@ -84,14 +84,8 @@ const navItemClass = (href: string) =>
           }
         </div>
 
-        <div class="ml-auto flex items-center gap-4">
-          <a
-            href="/effect-days#tickets"
-            class="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-all hover:bg-primary/90 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
-          >
-            <Ticket size={16} aria-hidden="true" />
-            Sold out
-          </a>
+        <div class="ml-auto flex items-center gap-2 sm:gap-4">
+          <ViewScheduleButton size="sm" />
           <div class="hidden h-4.5 w-px bg-border-strong sm:block" aria-hidden="true"></div>
           <div class="hidden items-center gap-4 sm:flex">
             <SocialLink variant="github" />

@@ -1,27 +1,22 @@
 ---
-import { ArrowRight, ArrowUp } from "@lucide/astro"
 import CornerBrackets from "@/components/effect-days/CornerBrackets.astro"
 import SaveToCalendar from "@/components/effect-days/SaveToCalendar.astro"
+import ViewScheduleButton from "@/components/effect-days/ViewScheduleButton.astro"
 
 /**
  * The "Enjoy Effect Days" closing CTA.
  *
- * Rendered on both the Effect Days page and About Livorno. It is one component
- * so a change lands on both — the pages differ only in where the ticket button
- * points.
+ * Rendered on the Effect Days, About Livorno and schedule pages. The schedule
+ * page leaves out the schedule button, which would only link back to itself.
  *
  * Callers still place their own section divider above it.
  */
 
 interface Props {
-  readonly ticketsHref?: string | undefined
-  /** Arrow points up when the tickets are further up the same page, right when
-   *  the button leaves for another one. */
-  readonly arrow?: "up" | "right" | undefined
+  readonly showScheduleLink?: boolean | undefined
 }
 
-const { ticketsHref = "#tickets", arrow = "up" } = Astro.props
-const ArrowIcon = arrow === "up" ? ArrowUp : ArrowRight
+const { showScheduleLink = true } = Astro.props
 ---
 
 <section class="relative overflow-hidden py-24 md:py-32">
@@ -63,17 +58,7 @@ const ArrowIcon = arrow === "up" ? ArrowUp : ArrowRight
         >
           <CornerBrackets />
 
-          <a
-            href={ticketsHref}
-            class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 text-base font-medium text-primary-foreground transition-all hover:bg-primary/90 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
-          >
-            Sold out
-            <ArrowIcon size={16} aria-hidden="true" />
-          </a>
-          {
-            /* Fallback for anyone who reached the end without buying — the date
-              is the next best thing to take away. */
-          }
+          {showScheduleLink && <ViewScheduleButton class="w-full" />}
           <SaveToCalendar fullWidth />
         </div>
       </div>
