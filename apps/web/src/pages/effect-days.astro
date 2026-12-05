@@ -25,7 +25,6 @@ import EffectfulWhite from "@/assets/effect-days/Effectful-white.svg"
 import ziverge from "@/assets/effect-days/ziverge.svg"
 import zivergeLight from "@/assets/effect-days/ziverge-light.svg"
 import ericClemmons from "@/assets/effect-days/eric-clemmons.jpg"
-import kitLangton from "@/assets/effect-days/kit-langton.png"
 import rhysSullivan from "@/assets/effect-days/rhys-sullivan.png"
 import leonie from "@/assets/effect-days/leonie.jpg"
 import juliusMarminge from "@/assets/effect-days/julius-marminge.jpg"
@@ -81,15 +80,7 @@ const PROGRAM = [
   },
 ]
 
-const HOST = {
-  name: "Kit Langton",
-  company: "OpenCode",
-  photo: kitLangton,
-  x: "kitlangton",
-  bio: "Built Visual Effect to watch fibers misbehave and the Effect Institute to explain why. Then moved OpenCode to Effect, and hasn't typed a line of code since.",
-}
-
-const GUESTS = [
+const SPEAKERS = [
   { name: "Adam Rankin", company: "Warp", photo: adamRankin, x: "rankintweets" },
   { name: "Rhys Sullivan", company: "Executor", photo: rhysSullivan, x: "RhysSullivan" },
   { name: "Julia Ortiz", company: "silklang.org", photo: juliaOrtiz, x: "JuliaScript" },
@@ -110,8 +101,7 @@ const GUESTS = [
   { name: "Julius Marminge", company: "T3 Code", photo: juliusMarminge, x: "jullerino" },
 ]
 
-/* The zero-width centre track adds a second gap between the two pairs.
-   Kit occupies the first pair; the last row naturally leaves one slot empty. */
+/* The zero-width centre track adds a second gap between the two pairs. */
 const SPEAKER_COLUMNS = ["md:col-start-1", "md:col-start-2", "md:col-start-4", "md:col-start-5"]
 
 const PASSES = [
@@ -493,10 +483,9 @@ const FAQ_COLUMNS = [
     <div
       class="mt-12 grid grid-cols-2 gap-4 md:grid-cols-[repeat(2,minmax(0,1fr))_0px_repeat(2,minmax(0,1fr))]"
     >
-      <SpeakerCard speaker={HOST} />
       {
-        GUESTS.map((speaker, index) => (
-          <SpeakerCard speaker={speaker} class={SPEAKER_COLUMNS[(index + 2) % 4]} />
+        SPEAKERS.map((speaker, index) => (
+          <SpeakerCard speaker={speaker} class={SPEAKER_COLUMNS[index % 4]} />
         ))
       }
     </div>
