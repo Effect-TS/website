@@ -1,5 +1,5 @@
 /**
- * Effect Days 2026 schedule, ported from mirelaprifti/landing@20f2831
+ * Effect Days 2026 schedule, ported from mirelaprifti/landing@6f4ea6b
  * (EffectDaysSchedulePage.tsx). A slot runs until the next one starts; only a
  * day's last slot sets `end`.
  *
@@ -246,8 +246,8 @@ export const DAYS: ReadonlyArray<Day> = [
       {
         time: "09:00",
         kind: "session",
-        title: "Opening keynote",
-        person: "Kit Langton",
+        title: "Your Next Million Users Will Ask Their Agent First",
+        person: "Joel Hooks",
       },
       {
         time: "09:30",
@@ -300,7 +300,7 @@ export const DAYS: ReadonlyArray<Day> = [
       {
         time: "15:00",
         kind: "session",
-        title: "Building Alchemy with Effect",
+        title: "The Effectful Constructor",
         person: "Sam Goodwin",
       },
       {
@@ -309,41 +309,40 @@ export const DAYS: ReadonlyArray<Day> = [
         title: "How We Built With CA(F)E: Shipping Fast Without Losing Sleep",
         person: "Maximilian Schwarzmüller",
       },
-      {
-        time: "16:00",
-        kind: "session",
-        title: "Your Next Million Users Will Ask Their Agent First",
-        person: "Joel Hooks",
-      },
-      meal("16:30", "Coffee break", [
+      meal("16:00", "Coffee break", [
         dish.plumcake,
         dish.vanillaMuffin,
         dish.pizzetta,
       ]),
       {
-        time: "17:00",
+        time: "16:30",
         kind: "session",
         title: "Code Is Cheap, Attention Isn’t",
         person: "Julius Marminge",
       },
       {
-        time: "17:30",
+        time: "17:00",
         kind: "session",
         title: "What Remains When AI Changes Everything?",
         person: "Julia Ortiz",
       },
       {
-        time: "18:00",
+        time: "17:30",
         kind: "session",
         title: "Closing remarks",
         person: "Michael Arnaldi",
       },
-      { time: "18:30", kind: "logistics", title: "Venue closes" },
+      {
+        time: "18:30",
+        kind: "logistics",
+        title: "Empty the venue for the afterparty",
+      },
       {
         time: "19:30",
         end: "23:00",
         kind: "break",
         title: "Afterparty",
+        detail: "Drinks & socialising",
         emoji: "🎉",
       },
     ],
