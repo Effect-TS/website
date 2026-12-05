@@ -1,6 +1,7 @@
 ---
 import EffectDaysLayout from "@/layouts/EffectDaysLayout.astro"
 import SectionDivider from "@/components/layout/SectionDivider.astro"
+import { CalendarClock } from "@lucide/astro"
 import BackToEffectDays from "@/components/effect-days/BackToEffectDays.astro"
 import EnjoyEffectDaysCTA from "@/components/effect-days/EnjoyEffectDaysCTA.astro"
 import ScheduleRow from "@/components/effect-days/schedule/ScheduleRow.astro"
@@ -16,6 +17,9 @@ const COLUMNS = {
 }
 
 const columnLabel = "font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase"
+
+/* Faded title and detail bars for each placeholder row on a coming-soon day. */
+const PLACEHOLDER_BARS = [["w-28"], ["w-56", "w-36"], ["w-24"], ["w-64", "w-28"], ["w-20"]]
 ---
 
 <EffectDaysLayout
@@ -101,37 +105,74 @@ const columnLabel = "font-mono text-xs font-medium tracking-wider text-muted-for
                 </Eyebrow>
               </div>
 
-              {day.provisional && (
-                <p class="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-                  <span class="border border-border-strong px-2 py-0.5 font-mono text-xs font-medium tracking-wider text-foreground uppercase">
-                    Provisional
-                  </span>
-                  The program for this day isn't final yet, so times and sessions may change.
-                </p>
-              )}
+              <div class="relative border-t border-border lg:border-x">
+                <ol aria-hidden={day.comingSoon ? "true" : undefined}>
+                  <li
+                    aria-hidden="true"
+                    class:list={[
+                      "hidden items-center gap-4 border-b border-border bg-card px-4 py-3 sm:px-6 md:grid md:gap-x-8 lg:gap-x-12",
+                      columns,
+                    ]}
+                  >
+                    <span class={columnLabel}>Start</span>
+                    <span class={columnLabel}>Session</span>
+                    {hasPeople && <span class={columnLabel}>Speaker</span>}
+                    {hasPeople && <span class={columnLabel}>Company</span>}
+                  </li>
+                  {day.comingSoon
+                    ? day.comingSoon.map((time, row) => (
+                        <li
+                          class:list={[
+                            "grid items-center gap-4 border-b border-border px-4 py-6 sm:px-6 md:gap-x-8 md:py-8 lg:gap-x-12",
+                            columns,
+                          ]}
+                        >
+                          <span class="font-mono text-sm text-subtle-foreground">{time}</span>
+                          <span class="flex flex-col gap-2.5">
+                            {PLACEHOLDER_BARS[row % PLACEHOLDER_BARS.length]!.map((width, line) => (
+                              <span
+                                class:list={[
+                                  "max-w-full",
+                                  line === 0 ? "h-2.5 bg-border" : "h-2 bg-border/60",
+                                  width,
+                                ]}
+                              />
+                            ))}
+                          </span>
+                        </li>
+                      ))
+                    : day.slots.map((_, slotIndex) => (
+                        <ScheduleRow
+                          day={day}
+                          index={slotIndex}
+                          columns={columns}
+                          hasPeople={hasPeople}
+                        />
+                      ))}
+                </ol>
 
-              <ol class="border-t border-border lg:border-x">
-                <li
-                  aria-hidden="true"
-                  class:list={[
-                    "hidden items-center gap-4 border-b border-border bg-card px-4 py-3 sm:px-6 md:grid md:gap-x-8 lg:gap-x-12",
-                    columns,
-                  ]}
-                >
-                  <span class={columnLabel}>Start</span>
-                  <span class={columnLabel}>Session</span>
-                  {hasPeople && <span class={columnLabel}>Speaker</span>}
-                  {hasPeople && <span class={columnLabel}>Company</span>}
-                </li>
-                {day.slots.map((_, slotIndex) => (
-                  <ScheduleRow
-                    day={day}
-                    index={slotIndex}
-                    columns={columns}
-                    hasPeople={hasPeople}
-                  />
-                ))}
-              </ol>
+                {day.comingSoon && (
+                  <>
+                    <div class="absolute inset-0 bg-linear-to-b from-background/30 via-background/70 to-background" />
+                    <div class="absolute inset-0 flex items-center justify-center px-4">
+                      <div class="flex max-w-sm flex-col items-center border border-border bg-background px-6 py-7 text-center sm:px-8">
+                        <span class="flex size-10 items-center justify-center border border-border bg-card text-muted-foreground">
+                          <CalendarClock size={18} aria-hidden="true" />
+                        </span>
+                        <p class="mt-4 text-lg font-semibold text-foreground">
+                          Schedule coming soon
+                        </p>
+                        <a
+                          href="#conference"
+                          class="mt-5 font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground"
+                        >
+                          See Conference Day →
+                        </a>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </section>
         )

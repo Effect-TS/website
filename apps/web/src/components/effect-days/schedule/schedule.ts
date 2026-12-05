@@ -47,7 +47,6 @@ import cookies from "@/assets/effect-days/food/cookies.svg"
 import croissant from "@/assets/effect-days/food/croissant.svg"
 import dessert from "@/assets/effect-days/food/dessert.svg"
 import frolla from "@/assets/effect-days/food/frolla.svg"
-import girella from "@/assets/effect-days/food/girella.svg"
 import juice from "@/assets/effect-days/food/juice.svg"
 import muffinChocolate from "@/assets/effect-days/food/muffin-chocolate.svg"
 import muffinVanilla from "@/assets/effect-days/food/muffin-vanilla.svg"
@@ -55,10 +54,8 @@ import penne from "@/assets/effect-days/food/penne.svg"
 import pizzetta from "@/assets/effect-days/food/pizzetta.svg"
 import plumcake from "@/assets/effect-days/food/plumcake.svg"
 import pork from "@/assets/effect-days/food/pork.svg"
-import quiche from "@/assets/effect-days/food/quiche.svg"
 import salad from "@/assets/effect-days/food/salad.svg"
 import sfogliatine from "@/assets/effect-days/food/sfogliatine.svg"
-import wine from "@/assets/effect-days/food/wine.svg"
 
 export interface Person {
   readonly company: string
@@ -122,21 +119,14 @@ export interface Dish {
   readonly name: string
 }
 
-/* Drawings from the venue's menus, three per break as on the reference,
-   including its swapped Conference and Community Day lunch pictures. */
+/* Drawings from the venue's menus, three per break as on the reference. */
 const dish = {
   pasta: { src: penne, name: "Fresh trofie with pumpkin, sage & Parmigiano" },
   salad: { src: salad, name: "Radicchio, apple & balsamic salad" },
-  quiche: { src: quiche, name: "Quiche Lorraine" },
-  girella: {
-    src: girella,
-    name: "Fresh pasta roll with roast ham, cheese fondue & thyme béchamel",
-  },
   pork: { src: pork, name: "Cinta senese pork bites" },
   beans: { src: beans, name: "Cannellini beans with sage" },
   bread: { src: bread, name: "Artisan bread" },
   dessert: { src: dessert, name: "Dessert of the day" },
-  wine: { src: wine, name: "Tuscan red & white wines" },
   coffee: { src: coffee, name: "Lavazza espresso, cappuccino & tea" },
   croissant: { src: croissant, name: "Mini butter croissants" },
   chocolateMuffin: { src: muffinChocolate, name: "Mini chocolate muffins" },
@@ -170,7 +160,9 @@ export interface Day {
   readonly date: string
   /** Livorno date, used to pick today's tab and the "Now" slot. */
   readonly iso: string
-  readonly provisional?: boolean
+  /** Set while the program is unannounced: these start times show faded
+   *  behind a "Schedule coming soon" notice instead of the slots. */
+  readonly comingSoon?: ReadonlyArray<string>
   readonly slots: ReadonlyArray<Slot>
 }
 
@@ -186,7 +178,12 @@ const meal = (
   time: string,
   title: "Coffee break" | "Lunch",
   menu: ReadonlyArray<Dish>,
-): Slot => ({ time, kind: "break", title, menu })
+): Slot => ({
+  time,
+  kind: "break",
+  title,
+  menu,
+})
 
 export const DAYS: ReadonlyArray<Day> = [
   {
@@ -353,26 +350,8 @@ export const DAYS: ReadonlyArray<Day> = [
     weekday: "Friday",
     date: "Dec 11",
     iso: "2026-12-11",
-    provisional: true,
-    slots: [
-      doorsOpen("09:00"),
-      { time: "09:45", kind: "session", title: "Project showcase" },
-      meal("11:00", "Coffee break", [
-        dish.croissant,
-        dish.chocolateMuffin,
-        dish.cookies,
-      ]),
-      {
-        time: "11:30",
-        kind: "session",
-        title: "Unconference table discussions",
-      },
-      meal("13:00", "Lunch", [dish.quiche, dish.girella, dish.wine]),
-      { time: "14:30", kind: "session", title: "Table takeaways" },
-      meal("15:45", "Coffee break", [dish.plumcake, dish.brownie, dish.frolla]),
-      { time: "16:15", kind: "session", title: "Open discussion & networking" },
-      { time: "16:45", end: "17:30", kind: "session", title: "Wrap-up" },
-    ],
+    comingSoon: ["09:00", "09:45", "11:00", "11:30", "13:00"],
+    slots: [],
   },
 ]
 
