@@ -314,25 +314,20 @@ export const DAYS: ReadonlyArray<Day> = [
       {
         time: "16:30",
         kind: "session",
-        title: "Code Is Cheap, Attention Isn’t",
-        person: "Julius Marminge",
+        title: "What Remains When AI Changes Everything?",
+        person: "Julia Ortiz",
       },
       {
         time: "17:00",
         kind: "session",
-        title: "What Remains When AI Changes Everything?",
-        person: "Julia Ortiz",
+        title: "Code Is Cheap, Attention Isn’t",
+        person: "Julius Marminge",
       },
       {
         time: "17:30",
         kind: "session",
         title: "Closing remarks",
         person: "Michael Arnaldi",
-      },
-      {
-        time: "18:30",
-        kind: "logistics",
-        title: "Empty the venue for the afterparty",
       },
       {
         time: "19:30",
