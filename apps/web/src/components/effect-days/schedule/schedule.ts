@@ -166,11 +166,10 @@ export interface Day {
   readonly slots: ReadonlyArray<Slot>
 }
 
-const doorsOpen = (time: string): Slot => ({
+const checkIn = (time: string): Slot => ({
   time,
   kind: "logistics",
-  title: "Doors open",
-  detail: "Check-in & breakfast",
+  title: "Check-in and coffee",
   emoji: "🥐",
 })
 
@@ -193,7 +192,7 @@ export const DAYS: ReadonlyArray<Day> = [
     date: "Dec 9",
     iso: "2026-12-09",
     slots: [
-      doorsOpen("08:30"),
+      checkIn("08:30"),
       {
         time: "09:30",
         kind: "session",
@@ -239,12 +238,7 @@ export const DAYS: ReadonlyArray<Day> = [
     date: "Dec 10",
     iso: "2026-12-10",
     slots: [
-      {
-        time: "08:00",
-        kind: "logistics",
-        title: "Check-in and coffee",
-        emoji: "🥐",
-      },
+      checkIn("08:00"),
       {
         time: "09:00",
         kind: "session",
