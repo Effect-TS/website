@@ -1,0 +1,99 @@
+---
+import { Image } from "astro:assets"
+import CompanyMark from "./CompanyMark.astro"
+import SlotTitle from "./SlotTitle.astro"
+import { PEOPLE, slotEnd, toMinutes, type Day } from "./schedule"
+
+/**
+ * One slot of a day. On days with speakers, a row without one spans its title
+ * across the last three columns. The page script sets `data-now` on the
+ * current slot.
+ */
+interface Props {
+  readonly day: Day
+  readonly index: number
+  readonly columns: string
+  readonly hasPeople: boolean
+}
+
+const { day, index, columns, hasPeople } = Astro.props
+const slot = day.slots[index]!
+const person = slot.person ? PEOPLE[slot.person] : undefined
+const muted = slot.kind !== "session"
+---
+
+<li
+  data-start={toMinutes(slot.time)}
+  data-end={toMinutes(slotEnd(day.slots, index))}
+  class:list={[
+    "group relative grid items-center gap-4 border-b border-border px-4 py-4 data-now:bg-card sm:px-6 md:gap-x-8 lg:gap-x-12",
+    columns,
+    slot.kind === "break" && "bg-card md:py-6",
+    slot.kind === "session" && "md:min-h-32",
+  ]}
+>
+  <span
+    aria-hidden="true"
+    class="absolute inset-y-0 left-0 hidden w-0.5 bg-foreground group-data-now:block"></span>
+
+  <div class="flex flex-wrap items-center gap-2 self-start pt-0.5 md:self-center md:pt-0">
+    <time
+      class:list={[
+        "font-mono text-sm tabular-nums",
+        muted ? "text-muted-foreground" : "text-foreground",
+      ]}
+    >
+      {slot.time}
+    </time>
+    <span
+      class="hidden border border-border-strong bg-background px-2 py-0.5 font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase group-data-now:inline-block"
+    >
+      Now
+    </span>
+  </div>
+
+  {
+    person ? (
+      <>
+        {/* Phones: the title leads, the speaker and their company under it. */}
+        <div class="flex min-w-0 items-start gap-3 md:hidden">
+          <Image
+            src={person.photo}
+            alt=""
+            width={96}
+            height={96}
+            class="h-10 w-10 shrink-0 object-cover"
+          />
+          <div class="min-w-0">
+            <p class="text-base font-semibold text-foreground">{slot.title}</p>
+            <p class="mt-1 text-sm text-prose-foreground">
+              {slot.person}
+              {slot.detail && <span class="text-muted-foreground"> · {slot.detail}</span>}
+            </p>
+            <CompanyMark company={person.company} small />
+          </div>
+        </div>
+        <div class="hidden min-w-0 md:block">
+          <SlotTitle entry={slot} lead />
+        </div>
+        <div class="hidden min-w-0 items-center gap-3 md:flex">
+          <Image
+            src={person.photo}
+            alt=""
+            width={96}
+            height={96}
+            class="h-12 w-12 shrink-0 object-cover"
+          />
+          <span class="text-base text-prose-foreground">{slot.person}</span>
+        </div>
+        <div class="hidden min-w-0 items-center md:flex">
+          <CompanyMark company={person.company} />
+        </div>
+      </>
+    ) : (
+      <div class:list={["min-w-0", hasPeople && "md:col-span-3"]}>
+        <SlotTitle entry={slot} />
+      </div>
+    )
+  }
+</li>

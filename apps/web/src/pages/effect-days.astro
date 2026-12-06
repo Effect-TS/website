@@ -1,6 +1,6 @@
 ---
 import { Image } from "astro:assets"
-import { ArrowUp, ArrowUpRight, Check, ChevronDown, ListVideo, Ticket } from "@lucide/astro"
+import { ArrowUp, ArrowUpRight, Check, ChevronDown, ListVideo } from "@lucide/astro"
 import EffectDaysLayout from "@/layouts/EffectDaysLayout.astro"
 import SectionDivider from "@/components/layout/SectionDivider.astro"
 import Section from "@/components/effect-days/Section.astro"
@@ -9,6 +9,7 @@ import Card from "@/components/effect-days/Card.astro"
 import PurchaseRow from "@/components/effect-days/PurchaseRow.astro"
 import EnjoyEffectDaysCTA from "@/components/effect-days/EnjoyEffectDaysCTA.astro"
 import SaveToCalendar from "@/components/effect-days/SaveToCalendar.astro"
+import ViewScheduleButton from "@/components/effect-days/ViewScheduleButton.astro"
 import SpeakerCard from "@/components/effect-days/SpeakerCard.astro"
 
 import ed242 from "@/assets/effect-days/ed-24-2.png"
@@ -24,7 +25,6 @@ import EffectfulWhite from "@/assets/effect-days/Effectful-white.svg"
 import ziverge from "@/assets/effect-days/ziverge.svg"
 import zivergeLight from "@/assets/effect-days/ziverge-light.svg"
 import ericClemmons from "@/assets/effect-days/eric-clemmons.jpg"
-import kitLangton from "@/assets/effect-days/kit-langton.png"
 import rhysSullivan from "@/assets/effect-days/rhys-sullivan.png"
 import leonie from "@/assets/effect-days/leonie.jpg"
 import juliusMarminge from "@/assets/effect-days/julius-marminge.jpg"
@@ -80,15 +80,7 @@ const PROGRAM = [
   },
 ]
 
-const HOST = {
-  name: "Kit Langton",
-  company: "OpenCode",
-  photo: kitLangton,
-  x: "kitlangton",
-  bio: "Built Visual Effect to watch fibers misbehave and the Effect Institute to explain why. Then moved OpenCode to Effect, and hasn't typed a line of code since.",
-}
-
-const GUESTS = [
+const SPEAKERS = [
   { name: "Adam Rankin", company: "Warp", photo: adamRankin, x: "rankintweets" },
   { name: "Rhys Sullivan", company: "Executor", photo: rhysSullivan, x: "RhysSullivan" },
   { name: "Julia Ortiz", company: "silklang.org", photo: juliaOrtiz, x: "JuliaScript" },
@@ -109,8 +101,7 @@ const GUESTS = [
   { name: "Julius Marminge", company: "T3 Code", photo: juliusMarminge, x: "jullerino" },
 ]
 
-/* The zero-width centre track adds a second gap between the two pairs.
-   Kit occupies the first pair; the last row naturally leaves one slot empty. */
+/* The zero-width centre track adds a second gap between the two pairs. */
 const SPEAKER_COLUMNS = ["md:col-start-1", "md:col-start-2", "md:col-start-4", "md:col-start-5"]
 
 const PASSES = [
@@ -349,7 +340,7 @@ const FAQS = [
   },
   {
     question: "3. What is the schedule of the conference?",
-    html: `The conference schedule will be shared as we get closer to the event.`,
+    html: `The full schedule for all three days is on the <a href="/effect-days/schedule">schedule page</a>.`,
   },
   {
     question: "4. Will the Effect Days conference be recorded?",
@@ -425,13 +416,7 @@ const FAQ_COLUMNS = [
           </p>
 
           <div class="mt-8 flex flex-col gap-4 sm:flex-row sm:items-start">
-            <a
-              href="#tickets"
-              class="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 text-base font-medium text-primary-foreground transition-all hover:bg-primary/90 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground sm:w-auto"
-            >
-              <Ticket size={18} aria-hidden="true" />
-              Sold out
-            </a>
+            <ViewScheduleButton class="w-full sm:w-auto" />
             <SaveToCalendar />
           </div>
         </div>
@@ -498,10 +483,9 @@ const FAQ_COLUMNS = [
     <div
       class="mt-12 grid grid-cols-2 gap-4 md:grid-cols-[repeat(2,minmax(0,1fr))_0px_repeat(2,minmax(0,1fr))]"
     >
-      <SpeakerCard speaker={HOST} />
       {
-        GUESTS.map((speaker, index) => (
-          <SpeakerCard speaker={speaker} class={SPEAKER_COLUMNS[(index + 2) % 4]} />
+        SPEAKERS.map((speaker, index) => (
+          <SpeakerCard speaker={speaker} class={SPEAKER_COLUMNS[index % 4]} />
         ))
       }
     </div>
@@ -696,14 +680,8 @@ const FAQ_COLUMNS = [
               ))}
             </div>
 
-            <div class="mt-6 border-t border-dashed border-border-strong" />
-
-            {pass.soldOut ? (
-              <div class="mt-6 flex flex-1 items-center justify-center border border-dashed border-border-strong px-6 py-8">
-                <span class="text-muted-foreground">Sold out</span>
-              </div>
-            ) : (
-              <div class="mt-6 space-y-3">
+            {!pass.soldOut && (
+              <div class="mt-6 space-y-3 border-t border-dashed border-border-strong pt-6">
                 <PurchaseRow
                   href={pass.pricing.self.url}
                   label="Buy self-pay"
