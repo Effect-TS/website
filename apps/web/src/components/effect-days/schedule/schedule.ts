@@ -239,7 +239,12 @@ export const DAYS: ReadonlyArray<Day> = [
     date: "Dec 10",
     iso: "2026-12-10",
     slots: [
-      doorsOpen("08:00"),
+      {
+        time: "08:00",
+        kind: "logistics",
+        title: "Check-in and coffee",
+        emoji: "🥐",
+      },
       {
         time: "09:00",
         kind: "session",
