@@ -14,10 +14,11 @@ import { Calendar, ChevronDown, Download, ExternalLink } from "@lucide/astro"
  */
 
 interface Props {
+  readonly placement?: "above" | "below" | undefined
   readonly fullWidth?: boolean | undefined
 }
 
-const { fullWidth = false } = Astro.props
+const { fullWidth = false, placement = "below" } = Astro.props
 
 /** All-day, 9–11 Dec. The end date is exclusive in every format used here. */
 const START = "20261209"
@@ -88,7 +89,10 @@ const itemClass =
 
   <div
     data-role="menu"
-    class="absolute top-full left-0 z-20 mt-2 hidden w-full overflow-hidden rounded-md border border-border bg-card shadow-xl"
+    class:list={[
+      "absolute left-0 z-20 hidden w-full overflow-hidden rounded-md border border-border bg-card shadow-xl",
+      placement === "above" ? "bottom-full mb-2" : "top-full mt-2",
+    ]}
   >
     {
       MENU.map((item) => (
