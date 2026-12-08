@@ -383,12 +383,3 @@ export const formatTime12 = (time: string): string => {
   const { clock, period } = format12Parts(time)
   return `${clock} ${period}`
 }
-
-export const formatTimeRange12 = (start: string, end: string): string => {
-  if (start === end) return formatTime12(start)
-  const from = format12Parts(start)
-  const to = format12Parts(end)
-  return from.period === to.period
-    ? `${from.clock}–${to.clock} ${to.period}`
-    : `${from.clock} ${from.period}–${to.clock} ${to.period}`
-}
