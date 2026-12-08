@@ -257,17 +257,17 @@ export const DAYS: ReadonlyArray<Day> = [
         title: "Scaling Warp on Effect",
         person: "Adam Rankin",
       },
-      {
-        time: "11:00",
-        kind: "session",
-        title: "Building an Apps Framework on Effect",
-        person: "Rhys Sullivan",
-      },
-      meal("11:30", "Coffee break", [
+      meal("11:00", "Coffee break", [
         dish.coffee,
         dish.croissant,
         dish.sfogliatine,
       ]),
+      {
+        time: "11:30",
+        kind: "session",
+        title: "Building an Apps Framework on Effect",
+        person: "Rhys Sullivan",
+      },
       {
         time: "12:00",
         kind: "session",
