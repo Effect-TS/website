@@ -280,13 +280,13 @@ export const DAYS: ReadonlyArray<Day> = [
         title: "Stop Teaching Your Team Effect",
         person: "Kyle Mistele",
       },
+      meal("13:00", "Lunch", [dish.pasta, dish.pork, dish.beans]),
       {
-        time: "13:00",
+        time: "14:30",
         kind: "session",
         title: "Introducing Shem: Principled Agents & Beyond",
         person: "John A. De Goes",
       },
-      meal("13:30", "Lunch", [dish.pasta, dish.pork, dish.beans]),
       {
         time: "15:00",
         kind: "session",
