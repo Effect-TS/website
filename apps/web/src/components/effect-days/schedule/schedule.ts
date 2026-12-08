@@ -329,11 +329,11 @@ export const DAYS: ReadonlyArray<Day> = [
         person: "Michael Arnaldi",
       },
       {
-        time: "19:00",
+        time: "18:30",
         kind: "break",
         title: "Break before the afterparty",
         detail:
-          "Please step out by 19:00 for setup and rejoin us at 20:00 for the afterparty.",
+          "Please step out by 18:30 for setup and rejoin us at 20:00 for the afterparty.",
       },
       {
         time: "20:00",
