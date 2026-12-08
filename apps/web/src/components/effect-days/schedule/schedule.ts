@@ -333,10 +333,10 @@ export const DAYS: ReadonlyArray<Day> = [
         kind: "break",
         title: "Break before the afterparty",
         detail:
-          "Please step out by 18:30 for setup and rejoin us at 20:00 for the afterparty.",
+          "Please step out by 18:30 (6:30 PM) for setup and rejoin us at 19:20 (7:20 PM) for the afterparty.",
       },
       {
-        time: "20:00",
+        time: "19:20",
         end: "23:30",
         kind: "break",
         title: "Afterparty",
@@ -356,12 +356,39 @@ export const DAYS: ReadonlyArray<Day> = [
   },
 ]
 
-export const toMinutes = (time: string): number => {
+const parseTime = (time: string) => {
   const [hours = 0, minutes = 0] = time.split(":").map(Number)
+  return { hours, minutes }
+}
+
+export const toMinutes = (time: string): number => {
+  const { hours, minutes } = parseTime(time)
   return hours * 60 + minutes
 }
 
 export const slotEnd = (slots: ReadonlyArray<Slot>, index: number): string => {
   const slot = slots[index]!
   return slots[index + 1]?.time ?? slot.end ?? slot.time
+}
+
+const format12Parts = (time: string) => {
+  const { hours, minutes } = parseTime(time)
+  return {
+    clock: `${hours % 12 || 12}:${String(minutes).padStart(2, "0")}`,
+    period: hours >= 12 ? "PM" : "AM",
+  }
+}
+
+export const formatTime12 = (time: string): string => {
+  const { clock, period } = format12Parts(time)
+  return `${clock} ${period}`
+}
+
+export const formatTimeRange12 = (start: string, end: string): string => {
+  if (start === end) return formatTime12(start)
+  const from = format12Parts(start)
+  const to = format12Parts(end)
+  return from.period === to.period
+    ? `${from.clock}–${to.clock} ${to.period}`
+    : `${from.clock} ${from.period}–${to.clock} ${to.period}`
 }
