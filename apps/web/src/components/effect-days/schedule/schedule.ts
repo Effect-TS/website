@@ -238,30 +238,24 @@ export const DAYS: ReadonlyArray<Day> = [
     date: "Dec 10",
     iso: "2026-12-10",
     slots: [
-      checkIn("08:00"),
+      checkIn("08:30"),
       {
-        time: "09:00",
+        time: "09:30",
         kind: "session",
         title: "Your Next Million Users Will Ask Their Agent First",
         person: "Joel Hooks",
       },
       {
-        time: "09:30",
+        time: "10:00",
         kind: "session",
         title: "Building Resilient Software for Unpredictable Users",
         person: "Leonie Gräßel",
       },
       {
-        time: "10:00",
+        time: "10:30",
         kind: "session",
         title: "Scaling Warp on Effect",
         person: "Adam Rankin",
-      },
-      {
-        time: "10:30",
-        kind: "session",
-        title: "Building an Apps Framework on Effect",
-        person: "Rhys Sullivan",
       },
       meal("11:00", "Coffee break", [
         dish.coffee,
@@ -271,59 +265,65 @@ export const DAYS: ReadonlyArray<Day> = [
       {
         time: "11:30",
         kind: "session",
-        title: "Frontend for Agents & Humans",
-        person: "Devin Jameson",
+        title: "Building an Apps Framework on Effect",
+        person: "Rhys Sullivan",
       },
       {
         time: "12:00",
         kind: "session",
-        title: "Stop Teaching Your Team Effect",
-        person: "Kyle Mistele",
+        title: "Frontend for Agents & Humans",
+        person: "Devin Jameson",
       },
       {
         time: "12:30",
         kind: "session",
-        title: "Introducing Shem: Principled Agents & Beyond",
-        person: "John A. De Goes",
+        title: "Stop Teaching Your Team Effect",
+        person: "Kyle Mistele",
       },
       meal("13:00", "Lunch", [dish.pasta, dish.pork, dish.beans]),
       {
         time: "14:30",
         kind: "session",
+        title: "Introducing Shem: Principled Agents & Beyond",
+        person: "John A. De Goes",
+      },
+      {
+        time: "15:00",
+        kind: "session",
         title: "Effect at Cloudflare",
         person: "Eric Clemmons",
       },
       {
-        time: "15:00",
+        time: "15:30",
         kind: "session",
         title: "The Effectful Constructor",
         person: "Sam Goodwin",
       },
       {
-        time: "15:30",
+        time: "16:00",
         kind: "session",
         title: "How We Built With CA(F)E: Shipping Fast Without Losing Sleep",
         person: "Maximilian Schwarzmüller",
       },
-      meal("16:00", "Coffee break", [
+      meal("16:30", "Coffee break", [
         dish.plumcake,
         dish.vanillaMuffin,
         dish.pizzetta,
       ]),
       {
-        time: "16:30",
+        time: "17:00",
         kind: "session",
         title: "What Remains When AI Changes Everything?",
         person: "Julia Ortiz",
       },
       {
-        time: "17:00",
+        time: "17:30",
         kind: "session",
         title: "Code Is Cheap, Attention Isn’t",
         person: "Julius Marminge",
       },
       {
-        time: "17:30",
+        time: "18:00",
         kind: "session",
         title: "Closing remarks",
         person: "Michael Arnaldi",
@@ -333,11 +333,11 @@ export const DAYS: ReadonlyArray<Day> = [
         kind: "break",
         title: "Break before the afterparty",
         detail:
-          "Please step out by 18:30 for setup and rejoin us at 19:30 for the afterparty.",
+          "Please step out by 18:30 (6:30 PM) for setup and rejoin us at 19:20 (7:20 PM) for the afterparty.",
       },
       {
-        time: "19:30",
-        end: "23:00",
+        time: "19:20",
+        end: "23:30",
         kind: "break",
         title: "Afterparty",
         detail: "Drinks & socialising",
@@ -356,12 +356,30 @@ export const DAYS: ReadonlyArray<Day> = [
   },
 ]
 
-export const toMinutes = (time: string): number => {
+const parseTime = (time: string) => {
   const [hours = 0, minutes = 0] = time.split(":").map(Number)
+  return { hours, minutes }
+}
+
+export const toMinutes = (time: string): number => {
+  const { hours, minutes } = parseTime(time)
   return hours * 60 + minutes
 }
 
 export const slotEnd = (slots: ReadonlyArray<Slot>, index: number): string => {
   const slot = slots[index]!
   return slots[index + 1]?.time ?? slot.end ?? slot.time
+}
+
+const format12Parts = (time: string) => {
+  const { hours, minutes } = parseTime(time)
+  return {
+    clock: `${hours % 12 || 12}:${String(minutes).padStart(2, "0")}`,
+    period: hours >= 12 ? "PM" : "AM",
+  }
+}
+
+export const formatTime12 = (time: string): string => {
+  const { clock, period } = format12Parts(time)
+  return `${clock} ${period}`
 }
