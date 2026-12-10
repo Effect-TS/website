@@ -296,7 +296,7 @@ export const DAYS: ReadonlyArray<Day> = [
       {
         time: "15:30",
         kind: "session",
-        title: "The Effectful Constructor",
+        title: "Alchemy Domain + Event Storming",
         person: "Sam Goodwin",
       },
       {
