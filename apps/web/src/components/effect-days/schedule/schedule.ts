@@ -176,12 +176,12 @@ const checkIn = (time: string): Slot => ({
 const meal = (
   time: string,
   title: "Coffee break" | "Lunch",
-  menu: ReadonlyArray<Dish>,
+  menu?: ReadonlyArray<Dish>,
 ): Slot => ({
   time,
   kind: "break",
   title,
-  menu,
+  ...(menu && { menu }),
 })
 
 export const DAYS: ReadonlyArray<Day> = [
@@ -351,8 +351,25 @@ export const DAYS: ReadonlyArray<Day> = [
     weekday: "Friday",
     date: "Dec 11",
     iso: "2026-12-11",
-    comingSoon: ["09:00", "09:45", "11:00", "11:30", "13:00"],
-    slots: [],
+    slots: [
+      checkIn("09:00"),
+      { time: "09:45", kind: "session", title: "Community Open Mic" },
+      meal("11:00", "Coffee break"),
+      {
+        time: "11:30",
+        kind: "session",
+        title: "Code Roast with Tim Smart / Networking",
+      },
+      meal("13:00", "Lunch"),
+      { time: "14:30", kind: "session", title: "Round Table Discussions" },
+      meal("15:45", "Coffee break"),
+      {
+        time: "16:15",
+        end: "17:00",
+        kind: "session",
+        title: "To be announced",
+      },
+    ],
   },
 ]
 
