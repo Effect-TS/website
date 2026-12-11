@@ -363,12 +363,8 @@ export const DAYS: ReadonlyArray<Day> = [
       meal("13:00", "Lunch"),
       { time: "14:30", kind: "session", title: "Round Table Discussions" },
       meal("15:45", "Coffee break"),
-      {
-        time: "16:15",
-        end: "17:00",
-        kind: "session",
-        title: "To be announced",
-      },
+      { time: "16:15", kind: "session", title: "To be announced" },
+      { time: "17:00", kind: "logistics", title: "Activities end" },
     ],
   },
 ]
