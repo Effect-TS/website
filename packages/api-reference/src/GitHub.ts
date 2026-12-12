@@ -3,7 +3,7 @@ import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { CommandRunner } from "./Process.ts"
+import { CommandRunner, layer as layerCommandRunner } from "./Process.ts"
 
 const snapshotTagPattern = /^api-reference-[a-f0-9]{64}$/
 
@@ -247,8 +247,8 @@ export class GitHub extends Context.Service<
       releaseState,
     }
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(CommandRunner.layer),
-  )
-}
+}) {}
+
+export const layer = Layer.effect(GitHub, GitHub.make).pipe(
+  Layer.provide(layerCommandRunner),
+)

@@ -4,7 +4,10 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Atom from "effect/reactivity/Atom"
-import { ShortenClient } from "@/features/playground/services/shorten/client"
+import {
+  ShortenClient,
+  layer as layerShortenClient,
+} from "@/features/playground/services/shorten/client"
 import type { AtomWorkspaceHandle } from "./workspace"
 import {
   defaultVersion,
@@ -16,16 +19,22 @@ import {
   normalizeWorkspace,
   Workspace,
 } from "../domain/workspace"
-import { WorkspaceCompression } from "../services/compression"
-import { WebContainer } from "../services/webcontainer"
+import {
+  WorkspaceCompression,
+  layerWorkspaceCompression,
+} from "../services/compression"
+import {
+  WebContainer,
+  layer as layerWebContainer,
+} from "../services/webcontainer"
 import { hashAtom } from "./location"
 
 const runtime = Atom.runtime(
-  Layer.mergeAll(ShortenClient.layer, WorkspaceCompression.layer),
+  Layer.mergeAll(layerShortenClient, layerWorkspaceCompression),
 )
 
 const autoSaveRuntime = Atom.runtime(
-  Layer.mergeAll(WebContainer.layer, WorkspaceCompression.layer),
+  Layer.mergeAll(layerWebContainer, layerWorkspaceCompression),
 )
 
 const codeAtom = Atom.searchParam("code", {

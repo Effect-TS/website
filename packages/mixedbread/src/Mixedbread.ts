@@ -219,7 +219,10 @@ export class Mixedbread extends Context.Service<
     })
 
     const apiReferenceFiles = () =>
-      generateApiReferenceFiles(apiReferenceDir, hash)
+      generateApiReferenceFiles(apiReferenceDir, hash).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      )
 
     const syncMarkdownStore = Effect.fn("Mixedbread.syncMarkdownStore")(
       function* (storeId: string, options: SyncOptions) {
@@ -391,6 +394,6 @@ export class Mixedbread extends Context.Service<
       deleteStore,
     } as const
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(Mixedbread, Mixedbread.make)

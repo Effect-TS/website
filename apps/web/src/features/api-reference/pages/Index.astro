@@ -1,6 +1,7 @@
 ---
 import type { GetStaticPaths } from "astro"
-import { getCollection, type CollectionEntry } from "astro:content"
+import ApiReleasePicker from "@/features/api-reference/ApiReleasePicker.astro"
+import { root, release, entries as collection } from "@/features/api-reference/dataset"
 import { Search } from "@lucide/astro"
 
 import Eyebrow from "@/components/ui/Eyebrow.astro"
@@ -14,25 +15,15 @@ import { docsVersionLinks } from "@/lib/versions"
 export const prerender = true
 
 export const getStaticPaths = (async () => {
-  const entries = await getCollection("apiReference")
-
-  const entriesByVersion = entries.reduce((groups, entry) => {
-    const group = groups.get(entry.data.version)
-    if (group === undefined) {
-      groups.set(entry.data.version, [entry])
-    } else {
-      group.push(entry)
-    }
-    return groups
-  }, new Map<string, Array<CollectionEntry<"apiReference">>>())
-
-  return Array.from(entriesByVersion).map(([version, versionEntries]) => ({
-    params: { version },
-    props: { entries: versionEntries, version },
-    // This page renders only the version's package grid, so the package-level
-    // metadata digest is the complete set of inputs.
-    cacheKey: versionIndexDigest(entries, version),
-  }))
+  return Array.from(Map.groupBy(collection, (entry) => entry.data.version)).map(
+    ([version, versionEntries]) => ({
+      params: { version },
+      props: { entries: versionEntries, version },
+      // This page renders only the version's package grid, so the package-level
+      // metadata digest is the complete set of inputs.
+      cacheKey: versionIndexDigest(versionEntries, version),
+    }),
+  )
 }) satisfies GetStaticPaths
 
 const { entries, version } = Astro.props
@@ -178,7 +169,7 @@ const sidebarSections = [
       name: group.name,
       open: true,
       links: group.packages.map((info) => ({
-        href: `/docs/${version}/api/${info.displayName}`,
+        href: `${root(version)}/${info.displayName}`,
         label: info.displayName,
         data: { "data-package-link": info.packageSlug },
       })),
@@ -191,7 +182,7 @@ const mobilePackages = [
   ...packages
     .toSorted((left, right) => left.displayName.localeCompare(right.displayName))
     .map((info) => ({
-      href: `/docs/${version}/api/${info.packageSlug}`,
+      href: `${root(version)}/${info.packageSlug}`,
       label: info.displayName,
     })),
 ]
@@ -214,7 +205,7 @@ const mobilePackages = [
 
   <nav slot="sidebar" aria-label="API reference navigation" data-api-sidebar>
     <a
-      href={`/docs/${version}/api`}
+      href={root(version)}
       aria-current="page"
       class="mb-6 block font-mono text-sm font-medium tracking-wider text-foreground uppercase hover:underline"
     >
@@ -225,6 +216,7 @@ const mobilePackages = [
   </nav>
 
   <article class="prose prose-effect max-w-4xl">
+    <ApiReleasePicker version={version} release={release} />
     <h1 class="mb-4! md:mb-6!">API Reference</h1>
 
     <!-- Search -->
@@ -262,7 +254,7 @@ const mobilePackages = [
                   <div class="flex items-baseline justify-between gap-4">
                     <h3 class="truncate font-mono text-sm font-semibold transition-colors group-hover:text-foreground">
                       <a
-                        href={`/docs/${version}/api/${info.packageSlug}`}
+                        href={`${root(version)}/${info.packageSlug}`}
                         class="focus:outline-none after:absolute after:inset-0 after:content-['']"
                       >
                         {info.packageName}

@@ -11,7 +11,7 @@ import * as CliConfig from "effect/cli/CliConfig"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
-import { Snapshot } from "./Snapshot.ts"
+import { Snapshot, layer as layerSnapshot } from "./Snapshot.ts"
 
 const write = Effect.fn("cli.write")(function* (value: string) {
   const stdio = yield* Stdio.Stdio
@@ -68,7 +68,7 @@ const idCommand = Command.make("id", { v3, v4, generator }).pipe(
       Effect.flatMap(write),
     ),
   ),
-  Command.provide(Snapshot.layer),
+  Command.provide(layerSnapshot),
 )
 
 const createCommand = Command.make("create", {
@@ -90,7 +90,7 @@ const createCommand = Command.make("create", {
       }),
     ),
   ),
-  Command.provide(Snapshot.layer),
+  Command.provide(layerSnapshot),
 )
 
 const validateCommand = Command.make("validate", {
@@ -105,7 +105,7 @@ const validateCommand = Command.make("validate", {
       Effect.flatMap(write),
     ),
   ),
-  Command.provide(Snapshot.layer),
+  Command.provide(layerSnapshot),
 )
 
 const prepareCommand = Command.make("prepare", {
@@ -139,7 +139,7 @@ const prepareCommand = Command.make("prepare", {
       ),
     ),
   ),
-  Command.provide(Snapshot.layer),
+  Command.provide(layerSnapshot),
 )
 
 const packageCommand = Command.make("package", {
@@ -163,7 +163,7 @@ const packageCommand = Command.make("package", {
       }),
     ).pipe(Effect.flatMap(write)),
   ),
-  Command.provide(Snapshot.layer),
+  Command.provide(layerSnapshot),
 )
 
 const publishCommand = Command.make("publish", {
@@ -187,7 +187,7 @@ const publishCommand = Command.make("publish", {
       }),
     ).pipe(Effect.flatMap(write)),
   ),
-  Command.provide(Snapshot.layer),
+  Command.provide(layerSnapshot),
 )
 
 const resolveCommand = Command.make("resolve", {
@@ -200,7 +200,7 @@ const resolveCommand = Command.make("resolve", {
       snapshot.resolve(repository, Option.getOrUndefined(tag)),
     ).pipe(Effect.flatMap(write)),
   ),
-  Command.provide(Snapshot.layer),
+  Command.provide(layerSnapshot),
 )
 
 const snapshotCommand = Command.make("snapshot").pipe(
@@ -226,7 +226,7 @@ const generateCommand = Command.make("generate", {
   Command.withDescription("Generate an API reference dataset"),
   Command.withHandler((flags) =>
     Effect.promise(() => import("./Generate.ts")).pipe(
-      Effect.flatMap(({ Generate }) =>
+      Effect.flatMap(({ Generate, layer: layerGenerate }) =>
         Generate.use((generate) =>
           generate.run({
             version: flags.version,
@@ -234,15 +234,54 @@ const generateCommand = Command.make("generate", {
             output: Option.getOrUndefined(flags.output),
             package: Option.getOrUndefined(flags.package),
           }),
-        ).pipe(Effect.provide(Generate.layer)),
+        ).pipe(Effect.provide(layerGenerate)),
       ),
     ),
   ),
 )
 
+const compileCommand = Command.make("compile", { data, output }).pipe(
+  Command.withDescription("Compile a snapshot into reusable module documents"),
+  Command.withHandler(({ data, output }) =>
+    Effect.gen(function* () {
+      const { compile } = yield* Effect.promise(() => import("./Compiler.ts"))
+      const { layerLocal } = yield* Effect.promise(
+        () => import("./Artifacts.ts"),
+      )
+      const { stats } = yield* compile(data).pipe(
+        Effect.provide(layerLocal(output)),
+      )
+      yield* write(JSON.stringify(stats) + "\n")
+    }),
+  ),
+)
+
+const publishRenderCommand = Command.make("publish-render", {
+  data,
+  version,
+}).pipe(
+  Command.withDescription("Verify and publish a standalone API render to R2"),
+  Command.withHandler(({ data, version }) =>
+    Effect.gen(function* () {
+      const { publishRender, layerR2Live } = yield* Effect.promise(
+        () => import("./Publish.ts"),
+      )
+      const id = yield* publishRender(data, version).pipe(
+        Effect.provide(layerR2Live),
+      )
+      yield* write(id + "\n")
+    }),
+  ),
+)
+
 const indexCommand = Command.make("api-reference").pipe(
   Command.withDescription("Generate and publish Effect API reference data"),
-  Command.withSubcommands([generateCommand, snapshotCommand]),
+  Command.withSubcommands([
+    compileCommand,
+    publishRenderCommand,
+    generateCommand,
+    snapshotCommand,
+  ]),
 )
 
 const program = Command.run(indexCommand, { version: "0.0.0" })

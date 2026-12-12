@@ -196,9 +196,9 @@ export class Monaco extends Context.Service<Monaco>()("app/Monaco", {
       createEditor,
     } as const
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(Monaco, Monaco.make)
 
 function setupCompletionItemProviders(monaco: MonacoApi) {
   const previousRegistrationProvider =

@@ -21,36 +21,36 @@ export class Terminal extends Context.Service<
       options: ITerminalOptions | ITerminalInitOnlyOptions,
     ) => Effect.Effect<SpawnedTerminal, never, Scope.Scope>
   }
->()("app/Terminal") {
-  static readonly layer = Layer.succeed(this, {
-    spawn: Effect.fnUntraced(function* (options) {
-      let resizeObserver: ResizeObserver | undefined
-      const terminal = yield* Effect.acquireRelease(
-        Effect.sync(() => new XTerm(options)),
-        (terminal) =>
-          Effect.sync(() => {
-            resizeObserver?.disconnect()
-            terminal.dispose()
-          }),
-      )
+>()("app/Terminal") {}
 
-      const fitAddon = new FitAddon()
-      terminal.loadAddon(fitAddon)
-
-      const prevOpen = terminal.open
-      terminal.open = function (this: XTerm, parent: HTMLElement) {
-        prevOpen.call(this, parent)
-        fitAddon.fit()
-        resizeObserver = new ResizeObserver(() => fitAddon.fit())
-        resizeObserver.observe(parent)
-      }
-
-      return {
-        terminal,
-        resize: Effect.sync(() => {
-          fitAddon.fit()
+export const layer = Layer.succeed(Terminal, {
+  spawn: Effect.fnUntraced(function* (options) {
+    let resizeObserver: ResizeObserver | undefined
+    const terminal = yield* Effect.acquireRelease(
+      Effect.sync(() => new XTerm(options)),
+      (terminal) =>
+        Effect.sync(() => {
+          resizeObserver?.disconnect()
+          terminal.dispose()
         }),
-      }
-    }),
-  })
-}
+    )
+
+    const fitAddon = new FitAddon()
+    terminal.loadAddon(fitAddon)
+
+    const prevOpen = terminal.open
+    terminal.open = function (this: XTerm, parent: HTMLElement) {
+      prevOpen.call(this, parent)
+      fitAddon.fit()
+      resizeObserver = new ResizeObserver(() => fitAddon.fit())
+      resizeObserver.observe(parent)
+    }
+
+    return {
+      terminal,
+      resize: Effect.sync(() => {
+        fitAddon.fit()
+      }),
+    }
+  }),
+})

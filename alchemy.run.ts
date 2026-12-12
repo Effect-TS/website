@@ -39,6 +39,13 @@ const Website = (
         migrations: "./apps/web/migrations",
       }).pipe(Alchemy.RemovalPolicy.retain(stage === "prod"))
 
+      const apiReference =
+        stage === "prod"
+          ? yield* Cloudflare.R2.Bucket("ApiReference").pipe(
+              Alchemy.RemovalPolicy.retain(true),
+            )
+          : undefined
+
       // Signs the cookie that tells voters apart. It is made once per stage and
       // kept in the deploy state.
       const votesSecret = yield* Alchemy.Random("MotwVoteSecret")
@@ -100,6 +107,7 @@ const Website = (
           }),
           KV_REST_API_URL: Config.Redacted("KV_REST_API_URL"),
           KV_REST_API_TOKEN: Config.Redacted("KV_REST_API_TOKEN"),
+          ...(apiReference ? { API_REFERENCE: apiReference } : {}),
           DB: motwVote,
           MOTW_VOTE_SECRET: votesSecret.text,
           TURNSTILE_SITE_KEY: turnstile?.sitekey ?? TURNSTILE_TEST_KEYS.siteKey,

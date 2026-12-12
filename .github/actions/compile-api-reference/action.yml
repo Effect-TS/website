@@ -1,0 +1,19 @@
+name: Compile API reference
+description: Share one verified dataset between the website and current search.
+inputs:
+  snapshot:
+    description: Immutable published tag, empty for locally generated data
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v5
+      if: inputs.snapshot != ''
+      with:
+        path: apps/web/.data/api-compiled
+        key: compiled-api-${{ runner.os }}-${{ inputs.snapshot }}-${{ hashFiles('packages/api-reference/src/**', 'packages/domain/src/ApiReference.ts', 'pnpm-lock.yaml') }}
+    - shell: bash
+      run: |
+        stats=$(vp exec api-reference compile --data apps/web/.data/api-reference --output apps/web/.data/api-compiled)
+        echo "$stats"
+        echo "API_REFERENCE_CURRENT_DATASET=$(jq -er .dataset <<< "$stats")" >> "$GITHUB_ENV"

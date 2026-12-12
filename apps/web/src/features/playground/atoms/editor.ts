@@ -7,9 +7,9 @@ import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
 import type { AtomWorkspaceHandle } from "./workspace"
 import { FullPath } from "../domain/workspace"
-import { Loader } from "../services/loader"
-import { Monaco } from "../services/monaco"
-import { Toaster } from "../services/toaster"
+import { Loader, layer as layerLoader } from "../services/loader"
+import { Monaco, layer as layerMonaco } from "../services/monaco"
+import { layer as layerToaster } from "../services/toaster"
 import { themeAtom } from "./theme"
 
 export const editorThemeAtom = themeAtom.pipe(
@@ -17,7 +17,7 @@ export const editorThemeAtom = themeAtom.pipe(
 )
 
 const runtime = Atom.runtime(
-  Layer.mergeAll(Loader.layer, Monaco.layer, Toaster.layer),
+  Layer.mergeAll(layerLoader, layerMonaco, layerToaster),
 ).pipe(Atom.setIdleTTL("10 seconds"))
 
 export const editorAtom = Atom.family((handle: AtomWorkspaceHandle) => {

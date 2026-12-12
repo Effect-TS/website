@@ -4,12 +4,13 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { ModuleContent } from "../../../src/features/module-of-the-week/content.ts"
 import type { ModulePost } from "../../../src/features/module-of-the-week/domain.ts"
-import { Modules } from "../../../src/features/module-of-the-week/service.ts"
+import { layer as layerModules } from "../../../src/features/module-of-the-week/service.ts"
 import {
   ApiReferenceContent,
   UnknownCoveredModules,
   VoteData,
   type ApiModuleEntry,
+  layer as layerVoteData,
 } from "../../../src/features/motw-vote/vote-data.ts"
 
 const entry = (
@@ -32,13 +33,13 @@ const layer = (
   entries: ReadonlyArray<ApiModuleEntry>,
   posts: ReadonlyArray<ModulePost>,
 ) =>
-  VoteData.layer.pipe(
+  layerVoteData.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(ApiReferenceContent, {
           entries: Effect.succeed(entries),
         }),
-        Modules.layer.pipe(
+        layerModules.pipe(
           Layer.provide(
             Layer.succeed(ModuleContent, {
               posts: Effect.succeed(posts),

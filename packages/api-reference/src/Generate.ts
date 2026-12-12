@@ -764,6 +764,6 @@ export class Generate extends Context.Service<
       })
     }),
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(Generate, Generate.make)

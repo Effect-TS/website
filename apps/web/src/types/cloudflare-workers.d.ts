@@ -1,5 +1,6 @@
 declare module "cloudflare:workers" {
   export const env: {
+    readonly API_REFERENCE?: import("@/features/api-reference/serve").Bucket
     readonly ASSETS: {
       readonly fetch: (request: Request) => Promise<Response>
     }

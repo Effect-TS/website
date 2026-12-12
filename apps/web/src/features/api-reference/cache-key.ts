@@ -1,39 +1,8 @@
-import type { CollectionEntry } from "astro:content"
-
+import type { ModuleEntry as Entry } from "@website/api-reference/Artifacts"
 import { digest, sortedRows } from "@/lib/cache-key"
 
-/**
- * Cache-key digests for the API reference routes.
- *
- * These pages are prerendered from `getStaticPaths()` like any other route, but
- * their data does not come from `src/content/`. It comes from the gitignored
- * TypeDoc dataset under `apps/web/.data/api-reference/`, and the pages never
- * call `render()` — so Astro's automatic content-entry hash tracking does not
- * protect them. The `cacheKey` is the only thing standing between a changed
- * dataset and stale HTML.
- *
- * Keying on the entry alone would be wrong: each module page also renders a
- * package-scoped sidebar, a version-wide package switcher, version-wide
- * `module:Foo` link resolution, and a v3/v4 version switcher. The digests below
- * cover each of those, and are derived from *metadata only* — which packages
- * and modules exist and where their sources live. That set barely moves between
- * Effect commits, while `reflectionDigest` moves only for modules whose docs
- * actually changed, which is what produces a useful hit rate.
- *
- * Note that `entry.digest` is deliberately unused here: the loader mixes the
- * global Effect revision into it, so it changes on every snapshot. Key on
- * `entry.data.reflectionDigest` — the per-module SHA-256 from the package
- * manifest — instead.
- */
-
-type Entry = CollectionEntry<"apiReference">
-
 export interface ApiReferenceDigests {
-  /**
-   * Per version. Covers `createReflectionSymbolResolver` (which consumes
-   * exactly `packageName`, `sourcePath`, `packageSlug`, `modulePath` and
-   * `version`) and the mobile package switcher.
-   */
+  /** Packages in the mobile switcher. Linked targets are part of the compiled document. */
   readonly symbolIndex: ReadonlyMap<string, string>
   /**
    * Per `${version}/${packageSlug}`. Covers the sidebar tree, the mobile module
@@ -63,7 +32,6 @@ export function apiReferenceDigests(
         sortedRows(
           versionEntries.map(({ data }) => [
             data.packageName,
-            data.sourcePath,
             data.packageSlug,
             data.modulePath,
           ]),

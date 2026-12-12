@@ -66,6 +66,6 @@ export class SearchChanges extends Context.Service<
       between,
     }
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(SearchChanges, SearchChanges.make)

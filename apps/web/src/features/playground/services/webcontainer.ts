@@ -33,7 +33,7 @@ import {
   type FilesystemRead,
   type ModelSnapshot,
 } from "./file-sync"
-import { Loader } from "./loader"
+import { Loader, layer as layerLoader } from "./loader"
 
 const WEBCONTAINER_BIN_PATH = "node_modules/.bin:/usr/local/bin:/usr/bin:/bin"
 
@@ -935,11 +935,11 @@ export class WebContainer extends Context.Service<WebContainer>()(
       } as const
     }),
   },
-) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Loader.layer),
-  )
-}
+) {}
+
+export const layer = Layer.effect(WebContainer, WebContainer.make).pipe(
+  Layer.provide(layerLoader),
+)
 
 const ignoredWorkspacePaths = new Set([".tsc-run.json", "dist", "node_modules"])
 function isIgnoredWorkspacePath(path: string) {

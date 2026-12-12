@@ -170,12 +170,10 @@ export class EmbedManager extends Context.Service<
       connect: Atom.fn<HTMLElement>()((element) => connect(element)),
     } as const
   }),
-}) {
-  static readonly layer = (
-    video: YouTubeVideo,
-    options?: EmbedManagerOptions,
-  ) => Layer.effect(this, this.make(video, options))
-}
+}) {}
+
+export const layer = (video: YouTubeVideo, options?: EmbedManagerOptions) =>
+  Layer.effect(EmbedManager, EmbedManager.make(video, options))
 
 const markMounted = (state: EmbedState): EmbedState => {
   if (state._tag === "NotMounted") {

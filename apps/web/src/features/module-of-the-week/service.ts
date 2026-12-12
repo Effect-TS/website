@@ -32,6 +32,6 @@ export class Modules extends Context.Service<Modules>()("website/Modules", {
 
     return { modules, latest, intro: content.intro } as const
   }),
-}) {
-  static layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(Modules, Modules.make)

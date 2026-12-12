@@ -90,6 +90,6 @@ export class Loader extends Context.Service<Loader>()("app/Loader", {
       withIndicator,
     } as const
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(Loader, Loader.make)

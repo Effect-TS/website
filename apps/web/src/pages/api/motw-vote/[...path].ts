@@ -5,7 +5,10 @@ import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServer from "effect/http/HttpServer"
 import type { ModuleCatalog } from "@/features/motw-vote/catalog"
 import * as Cloudflare from "@/features/motw-vote/cloudflare"
-import { type ClientRateLimit, Turnstile } from "@/features/motw-vote/guards"
+import {
+  type ClientRateLimit,
+  layerTurnstile,
+} from "@/features/motw-vote/guards"
 import { MotwVoteLive } from "@/features/motw-vote/server"
 import type { VoteStore } from "@/features/motw-vote/vote-store"
 
@@ -24,7 +27,7 @@ const Environment: Layer.Layer<VoteStore | ClientRateLimit | ModuleCatalog> =
 
 const { dispose, handler } = HttpRouter.toWebHandler(
   MotwVoteLive.pipe(
-    Layer.provide(Turnstile.layer),
+    Layer.provide(layerTurnstile),
     Layer.provide(Environment),
     Layer.provide(HttpServer.layerServices),
   ),
