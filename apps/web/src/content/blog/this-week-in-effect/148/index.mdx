@@ -1,0 +1,151 @@
+---
+pagefind: false
+title: This Week in Effect - 148
+excerpt: "Effect Days 2026 recap🇮🇹. New RPC and MCP options and more work on Effect UI."
+date: 2026-12-14
+authors:
+  - davide_scognamiglio
+  - mirela_prifti
+tags:
+  - this-week-in-effect
+---
+
+import { YouTube } from "@astro-community/astro-embed-youtube"
+import Tweet from "astro-tweet"
+import TwitchPlayerNonInteractive from "@/components/TwitchPlayerNonInteractive.astro"
+
+Hi Effecters! Welcome back to This Week in Effect, your weekly roundup of news from the Effect community and ecosystem.
+
+**Recent major announcements:**
+
+- [Effect v4 Stable Release](https://effect.website/blog/releases/effect/40) 🚀
+- [Effect UI Release](https://ui.effect.website/) 🔥
+
+## Technology
+
+A lighter week on `main`, with new RPC and MCP options, more work on `effect/ui`, and several behavior changes to keep an eye on. Here are the most notable changes.
+
+- **Additions**: Added `Crc32` and `Crc32c` checksum modules to `effect/encoding`, an opt-in `idleTimeout` for the `RpcServer` socket and WebSocket protocols, and stateless legacy Streamable HTTP for MCP through `McpServer.layerHttp({ sessionMode: "stateless" })`. Also added `Query.invalidate` to invalidate queries, entries or a tag from an Effect, `Command.skipOnServer` for server rendering, `toBeEnabled()` in `HtmlScene` and `HtmlPlay` expectations, and the `Headers.LinkInput` type, with `Headers.formatLink` now accepting URL targets. `SocketOpenError` reports the HTTP status of a rejected WebSocket upgrade, and `effect/ui` head callbacks can read declared providers.
+
+- **Behavior changes**: `effect/cli` programs now exit with code 2 instead of 1 when the command line cannot be parsed or fails validation. `RpcSerialization.layerSchemaBinary` fails oversized RPC messages with `MaxBufferSizeExceeded` instead of sending them, and `MarkdownParser.parseMarkdown` and `parseMarkdownWithFrontmatter` return a `Result` instead of throwing. `Schema.Record` and `Schema.StructWithRest` reject ambiguous property names such as `1` and `"1"`, and `Equal.equals` now compares `Headers` and `FormData` by reference and `URLSearchParams` by its serialized string. Node WebSocket servers disconnect peers that do not answer the close frame after 500 ms instead of 30 seconds, and custom `RunnerStorage` wrappers should forward the new `{ heartbeat: false }` option of `refresh`.
+
+- **Cluster & workflow**: Cluster runners keep their shard locks when the database is slow, and `WithTransaction` entity requests recover from failed `BEGIN`, `COMMIT`, `ROLLBACK` and reply saves, and run again after a transient storage defect. Interrupted `PersistedQueue` takes are documented to refund their attempt.
+
+- **Effect UI fixes**: `VirtualList` keeps following the end across delayed events and clamps and no longer drifts as offscreen rows grow, `ToastProvider` timers keep running while focus is in an iframe, and hoverable popups close when the pointer enters an outside iframe. Also fixed `Calendar` unfocused tab stops on unavailable days, Tab order for non-modal dialogs and popovers, `Router.blocked` not being released when its subscription stops, `h.lazy` calls cached by full argument tuple, and `HtmlServerVite` dev pages failing when another plugin such as Cloudflare Workers runs SSR. `MessageLog.socket` bounds its backlog when the DevTools server falls behind.
+
+- **Core, performance & platform**: `Context.make`, `Context.merge`, `catchCause` and `matchCauseEffect` are faster, empty child scopes and synchronous `Exit` finalizers close without forking, and `Persistable.exitSchema` and exit codecs are cached by schema descriptor. Fixed `withSpan` ignoring `captureStackTrace` in its data-last form, `AtomRegistry` idle sweep timers keeping the process alive, `Schema.fromFormData` and `Schema.fromURLSearchParams` reporting cyclic values as defects instead of `SchemaError`s, `HttpApi` payload errors for a single payload schema, and Bash and Zsh completions for renamed executables. Node child-process workers now end cleanly when their parent disconnects and fail immediately when they cannot spawn.
+
+You can follow the full changelog in the [effect repository](https://github.com/Effect-TS/effect/commits/main).
+
+## Effect Days 2026 Recap
+
+From December 9 to 11, the Effect community came back to Livorno for Effect Days 2026, our third Effect Days and the second one on the Tuscan coast. Three days of workshops, talks and endless hallway conversations, with people traveling from all over the world to spend a few days learning, building and catching up with friends they usually only see as avatars on Discord and X.
+
+If you were there, thank you for making it so special. If you couldn't make it, here's a look back at each day.
+
+### Day 1: Workshop Day
+
+We kicked things off with a full day of hands-on workshops. In the morning, John A. De Goes, founder of Ziverge and grandfather of Effect, led a session on writing provably correct software, covering mutation testing with StrykerJS, deep property testing with Effect and more. In the afternoon, Maxwell Brown took over with a workshop packed with golden nuggets on telemetry (metrics, tracing and logging) and Effect Workflows.
+
+<Tweet id="2130585235545108912" />
+<Tweet id="2130614567160139898" />
+<Tweet id="2130635659811377591" />
+<Tweet id="2130685386498404780" />
+<Tweet id="2130698886914396298" />
+
+And, of course, some people took the chance to write Effect by hand again, just to feel something 😄
+
+<Tweet id="2130584614255431692" />
+
+### Day 2: Conference Day
+
+Thursday was the main conference day: twelve talks about building with Effect in the age of AI agents, scaling Effect in production, and what's coming next for the ecosystem, with speakers from Warp, Cloudflare, Ziverge, T3, Factory, Academind, novelcrafter, Executor, Alchemy and the Effect team.
+
+<Tweet id="2130948390485708859" />
+<Tweet id="2130953298224029847" />
+<Tweet id="2130958180264079728" />
+<Tweet id="2130992145355931802" />
+<Tweet id="2130976009554112664" />
+<Tweet id="2130980109628723315" />
+<Tweet id="2130986779276922996" />
+<Tweet id="2130987555248070662" />
+<Tweet id="2131019457405325529" />
+<Tweet id="2131021069503103451" />
+<Tweet id="2131029836369924579" />
+<Tweet id="2131034985641505215" />
+<Tweet id="2131038020912517206" />
+<Tweet id="2131043126139609520" />
+<Tweet id="2131061002527535572" />
+
+<Tweet id="2131064404640698745" />
+<Tweet id="2131068730377715900" />
+<Tweet id="2131068687834661155" />
+
+### Day 3: Community Day
+
+The last day belonged to the community.
+
+We kicked off with the Community Open Mic, and we were truly happy to see how many of you took the chance to show us what you're building, ask questions and start some great discussions: the list of projects was so long that the open mic took two full sessions! After that, Tim Smart took the stage for a Code Roast, going through (and roasting) some PRs coming from the community, and we left the last slot of the day for what Effect Days is all about: networking.
+
+<Tweet id="2131315419864608837" />
+
+### Key Takeaways
+
+- The rise of **Effect in the agent era**, from building products your users will reach through their agents, to frontends designed for agents and humans, to principled agents with Shem.
+- The growing role of **Effect in production at scale**, with Warp processing over $1B per year on Effect workflows and teams like Cloudflare, novelcrafter, Executor and Alchemy sharing how they build with Effect.
+- The momentum behind **Effect UI**, with the community already pushing it toward fully native apps.
+- A fresh perspective on **team adoption**: less time teaching Effect by hand, more strict tooling and lint rules doing the work, from Kyle Mistele's talk to Effect's tsgo setup.
+- The continued **value of Effect Days** as a place to learn, meet the people behind the libraries and leave with new friends.
+
+<Tweet id="2131084898651795665" />
+
+One post that sums up the spirit of these three days better than we could:
+
+<Tweet id="2131182794173026462" />
+<Tweet id="2131364746029109755" />
+<Tweet id="2131461134058471508" />
+<Tweet id="2131391879732470159" />
+<Tweet id="2131675349121368561" />
+
+The talks and workshops from Effect Days 2026 will be published on our [YouTube channel](https://www.youtube.com/c/EFFECT-TS) and across our social media in the coming weeks, a few at a time, so stay tuned!
+
+A huge thank you to every speaker, workshop instructor and attendee who made this edition what it was, and to our sponsors, [Effectful](https://effectful.co), [Ziverge](https://www.ziverge.com), [Warp](https://www.warp.co), [Betalyra](https://betalyra.com), [Inato](https://www.inato.com), [Cloudflare](https://www.cloudflare.com), [Datapizza](https://datapizza.tech/it/), [novelcrafter](https://www.novelcrafter.com), [Executor](https://executor.sh/), [Factory](https://factory.com/), [August](https://www.augusthealth.com/), [Academind](https://academind.com) and [Alchemy](https://alchemy.run), for their support. None of this would be possible without you.
+
+Grazie, Livorno. We can't wait to see you all again next year! 🇮🇹
+
+## Community Highlights
+
+- [Corte](https://corte.fedeya.sh/): a TypeScript video library that lets your coding agent make films, with every frame written as an Effect UI view. 🎬
+- [rpc-effect](https://github.com/rpc-effect/rpc-effect): tRPC-style, end-to-end type-safe RPC for Effect v4, with TanStack Query, Next.js, TanStack Start and Electron support. 🔌
+- [effect-seam](https://github.com/rashedInt32/effect-seam): write your Next.js App Router pages, layouts, server actions and route handlers as Effect v4 programs. 🧵
+
+## Community Events
+
+- [Effect Berlin 🇩🇪](https://luma.com/wk09nldi) is happening on Dec 16th.
+
+Effect Office Hours 🔥 every Wednesday at 10:00 AM ET / 16:00 CET on our [YouTube channel](https://www.youtube.com/@effect-ts).
+
+Visit our [Effect Community Events calendar](https://luma.com/effect-community) and subscribe for updates on upcoming Effect events.
+
+## Cause & Effect Podcast
+
+Don't forget to listen to our **Cause & Effect** podcast hosted by Johannes Schickling and available on [YouTube](https://www.youtube.com/@effect-ts), [X (Twitter)](https://x.com/EffectTS_/status/2085682364315783506), and audio platforms like [Spotify](https://open.spotify.com/episode/12L2neeIte6LUYQpzTh9n6) and [Apple Podcasts](https://podcasts.apple.com/us/podcast/software-engineering-in-the-age-of-ai-10/id1781879869?i=1000780438320).
+
+John A. De Goes, the creator of [ZIO](https://zio.dev/), as well as CEO of [Ziverge](https://www.ziverge.com/) and [Golem Cloud](https://golem.cloud/), joins Johannes Schickling and Michael Arnaldi to discuss how AI is reshaping software engineering, what developers should still learn, and why Effect’s primitives are especially valuable for coding agents.
+
+<YouTube
+  id="https://www.youtube.com/embed/irmz5X3c7Do?si=qhdWaobFA3fPWyrX"
+  title="Software Engineering in the Age of AI || John De Goes || Cause & Effect 10"
+/>
+
+## Effect Adoption Partner
+
+We’re thrilled to announce Ziverge as the first Effect Adoption Partner!
+
+<Tweet id="2082073993096417680" />
+
+## New to Effect?
+
+Effect is a TypeScript library for building reliable applications, with built-in concurrency, cancellation, and safe resource management. Explore the [documentation](/docs/getting-started/introduction/) and [installation](/docs/getting-started/installation/) guide below to get started.
+
+_Effect Community Team_
