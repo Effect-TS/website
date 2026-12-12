@@ -1,3 +1,4 @@
+import type { ModuleEntry } from "@website/api-reference/Artifacts"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
@@ -8,6 +9,12 @@ import { fileURLToPath } from "node:url"
 import { parse } from "devalue"
 import type { Plugin } from "vite"
 
+type ApiMetadata = {
+  readonly data: Pick<
+    ModuleEntry["data"],
+    "version" | "packageName" | "packageSlug" | "modulePath"
+  >
+}
 const moduleId = "virtual:open-graph-metadata"
 const resolvedModuleId = `\0${moduleId}`
 
@@ -71,19 +78,6 @@ const BlogTagsCollection = Schema.ReadonlyMap(
   }),
 )
 
-const ApiReferenceCollection = Schema.ReadonlyMap(
-  Schema.String,
-  Schema.Struct({
-    id: Schema.String,
-    data: Schema.Struct({
-      version: Schema.String,
-      packageSlug: Schema.String,
-      packageName: Schema.String,
-      modulePath: Schema.String,
-    }),
-  }),
-)
-
 const decodeCollection = <S extends Schema.Top>(
   store: ReadonlyMap<string, unknown>,
   collection: string,
@@ -107,7 +101,10 @@ const readCategory = (entryId: string): string | undefined => {
 }
 
 const loadMetadata = Effect.fn("OpenGraphMetadataPlugin.loadMetadata")(
-  function* (storePath: string) {
+  function* (
+    storePath: string,
+    apiReferenceEntries: ReadonlyArray<ApiMetadata>,
+  ) {
     const fs = yield* FileSystem.FileSystem
     const serialized = yield* fs.readFileString(storePath).pipe(
       Effect.mapError(
@@ -142,12 +139,6 @@ const loadMetadata = Effect.fn("OpenGraphMetadataPlugin.loadMetadata")(
       "blogTags",
       BlogTagsCollection,
     )
-    const apiReferenceEntries = yield* decodeCollection(
-      store,
-      "apiReference",
-      ApiReferenceCollection,
-    )
-
     const docs = Object.fromEntries(
       Array.from(docsEntries.values(), (entry) => [
         entry.id,
@@ -173,7 +164,7 @@ const loadMetadata = Effect.fn("OpenGraphMetadataPlugin.loadMetadata")(
       ]),
     )
     const apiReference = Object.fromEntries(
-      Array.from(apiReferenceEntries.values()).flatMap((entry) => {
+      apiReferenceEntries.flatMap((entry) => {
         const { modulePath, packageName, packageSlug, version } = entry.data
         const moduleName = modulePath.split("/").at(-1) ?? modulePath
         return [
@@ -237,6 +228,7 @@ export interface OpenGraphMetadataPluginOptions {
    * relocates it so CI can cache it, and a stale hardcoded path fails only on
    * a clean checkout.
    */
+  readonly apiEntries?: () => Promise<ReadonlyArray<ApiMetadata>>
   readonly cacheDir: URL
 }
 
@@ -264,7 +256,9 @@ export const openGraphMetadataPlugin = (
     const storePath = fileURLToPath(storeUrl)
     this.addWatchFile(storePath)
     return Effect.runPromise(
-      loadMetadata(storePath).pipe(Effect.provide(NodeFileSystem.layer)),
+      loadMetadata(storePath, (await options.apiEntries?.()) ?? []).pipe(
+        Effect.provide(NodeFileSystem.layer),
+      ),
     )
   },
 })

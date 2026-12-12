@@ -1,11 +1,51 @@
-import { readFile, readdir } from "node:fs/promises"
-import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import type { ApiReferenceEntry } from "@website/domain/ApiReference"
 import {
   ApiReferenceDatasetManifest,
   ApiReferencePackageManifest,
 } from "@website/domain/ApiReference"
-import * as Schema from "effect/Schema"
+import { Effect, FileSystem, Path, Schema } from "effect"
+
+export class InvalidDataset extends Schema.TaggedError<InvalidDataset>()(
+  "InvalidDataset",
+  { message: Schema.String },
+) {}
+const decodeDataset = Schema.decodeEffect(
+  Schema.fromJsonString(ApiReferenceDatasetManifest),
+)
+const decodePackage = Schema.decodeEffect(
+  Schema.fromJsonString(ApiReferencePackageManifest),
+)
+const slug = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/),
+  Schema.makeFilter(
+    (value) => value !== "releases" && value !== "releases.json",
+  ),
+)
+const modulePathSchema = Schema.NonEmptyString.check(
+  Schema.makeFilter((value) =>
+    value
+      .split("/")
+      .every(
+        (part) =>
+          part !== "" && part !== "." && part !== ".." && !part.includes("\\"),
+      ),
+  ),
+)
+const exportPathToModulePath = (value: string) =>
+  Schema.decodeEffect(modulePathSchema)(
+    value === "." ? "index" : value.replace(/^\.\//, ""),
+  )
+
+const safeResolve = Effect.fnUntraced(function* (base: string, file: string) {
+  const path = yield* Path.Path
+  const resolved = path.resolve(base, file)
+  const relative = path.relative(base, resolved)
+  if (relative.startsWith("..") || path.isAbsolute(relative))
+    return yield* new InvalidDataset({
+      message: "Path escapes dataset: " + file,
+    })
+  return resolved
+})
 
 export interface ApiReferenceDatasetEntry {
   readonly data: ApiReferenceEntry
@@ -13,52 +53,64 @@ export interface ApiReferenceDatasetEntry {
   readonly reflectionPath: string
 }
 
-export async function loadApiReferenceDataset(
-  baseDirectory: string,
-): Promise<ReadonlyArray<ApiReferenceDatasetEntry>> {
-  const versions = await readDirectories(baseDirectory)
+export const loadApiReferenceDataset = Effect.fn(
+  "ApiReference.loadApiReferenceDataset",
+)(function* (baseDirectory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const { join, relative, dirname } = yield* Path.Path
+  const directories = yield* fs
+    .readDirectoryEntries(baseDirectory)
+    .pipe(
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
+    )
+  const versions = directories
+    .filter((entry) => entry.type === "Directory" && /^v\d+$/.test(entry.name))
+    .map((entry) => entry.name)
+    .sort()
   const entries: Array<ApiReferenceDatasetEntry> = []
 
   for (const version of versions) {
     const versionDirectory = join(baseDirectory, version)
     const datasetManifestPath = join(versionDirectory, "manifest.json")
-    const dataset = Schema.decodeUnknownSync(ApiReferenceDatasetManifest)(
-      await readJson(datasetManifestPath),
+    const dataset = yield* decodeDataset(
+      yield* fs.readFileString(datasetManifestPath),
     )
     if (dataset.channel !== version) {
-      throw new Error(
-        `API reference dataset channel mismatch: ${datasetManifestPath} declares ${dataset.channel}`,
-      )
+      return yield* new InvalidDataset({
+        message: `API reference dataset channel mismatch: ${datasetManifestPath} declares ${dataset.channel}`,
+      })
     }
 
     const packageSlugs = new Map<string, string>()
     for (const packageEntry of dataset.packages) {
-      const packageManifestPath = safeResolve(
+      const packageManifestPath = yield* safeResolve(
         versionDirectory,
         packageEntry.manifest,
       )
-      const packageManifest = Schema.decodeUnknownSync(
-        ApiReferencePackageManifest,
-      )(await readJson(packageManifestPath))
+      const packageManifest = yield* decodePackage(
+        yield* fs.readFileString(packageManifestPath),
+      )
       if (
         packageManifest.channel !== version ||
         packageManifest.revision !== dataset.revision ||
         packageManifest.name !== packageEntry.name ||
         packageManifest.version !== packageEntry.version
       ) {
-        throw new Error(
-          `API package manifest does not match its dataset entry: ${packageManifestPath}`,
-        )
+        return yield* new InvalidDataset({
+          message: `API package manifest does not match its dataset entry: ${packageManifestPath}`,
+        })
       }
-      const packageSlug = packageNameToSlug(packageManifest.name)
+      const packageSlug = yield* Schema.decodeEffect(slug)(
+        packageManifest.name.replace(/^@effect\//, ""),
+      )
       const existingPackage = packageSlugs.get(packageSlug)
       if (
         existingPackage !== undefined &&
         existingPackage !== packageManifest.name
       ) {
-        throw new Error(
-          `API package slug ${JSON.stringify(packageSlug)} is shared by ${existingPackage} and ${packageManifest.name}`,
-        )
+        return yield* new InvalidDataset({
+          message: `API package slug ${JSON.stringify(packageSlug)} is shared by ${existingPackage} and ${packageManifest.name}`,
+        })
       }
       packageSlugs.set(packageSlug, packageManifest.name)
 
@@ -68,12 +120,12 @@ export async function loadApiReferenceDataset(
       )
       for (const module of packageManifest.modules) {
         if (module.barrel !== undefined && !barrelExports.has(module.barrel)) {
-          throw new Error(
-            `API module ${module.export} references unknown barrel ${module.barrel}: ${packageManifestPath}`,
-          )
+          return yield* new InvalidDataset({
+            message: `API module ${module.export} references unknown barrel ${module.barrel}: ${packageManifestPath}`,
+          })
         }
-        const modulePath = exportPathToModulePath(module.export)
-        const reflectionPath = safeResolve(packageDirectory, module.json)
+        const modulePath = yield* exportPathToModulePath(module.export)
+        const reflectionPath = yield* safeResolve(packageDirectory, module.json)
         const id = `${version}/${packageSlug}/${modulePath}`
         entries.push({
           id,
@@ -92,7 +144,7 @@ export async function loadApiReferenceDataset(
             barrelPath:
               module.barrel === undefined
                 ? undefined
-                : exportPathToModulePath(module.barrel),
+                : yield* exportPathToModulePath(module.barrel),
             exportPath: module.export,
             sourcePath: module.source,
             reflectionPath: relative(baseDirectory, reflectionPath),
@@ -105,70 +157,4 @@ export async function loadApiReferenceDataset(
   }
 
   return entries
-}
-
-async function readDirectories(path: string): Promise<ReadonlyArray<string>> {
-  try {
-    return (await readdir(path, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory() && /^v\d+$/.test(entry.name))
-      .map((entry) => entry.name)
-      .sort(compareStrings)
-  } catch (error) {
-    if (isNodeError(error) && error.code === "ENOENT") return []
-    throw error
-  }
-}
-
-async function readJson(path: string): Promise<unknown> {
-  return JSON.parse(await readFile(path, "utf8"))
-}
-
-function packageNameToSlug(packageName: string): string {
-  const slug = packageName.startsWith("@effect/")
-    ? packageName.slice("@effect/".length)
-    : packageName
-  if (!/^[a-z0-9][a-z0-9._-]*$/.test(slug)) {
-    throw new Error(
-      `Cannot derive an API URL slug from package name ${JSON.stringify(packageName)}`,
-    )
-  }
-  return slug
-}
-
-function exportPathToModulePath(exportPath: string): string {
-  const modulePath =
-    exportPath === "." ? "index" : exportPath.replace(/^\.\//, "")
-  if (
-    modulePath.length === 0 ||
-    modulePath
-      .split("/")
-      .some((part) => part === "" || part === "." || part === "..")
-  ) {
-    throw new Error(
-      `Cannot derive an API module path from export ${JSON.stringify(exportPath)}`,
-    )
-  }
-  return modulePath
-}
-
-function safeResolve(base: string, path: string): string {
-  const resolvedBase = resolve(base)
-  const resolvedPath = resolve(resolvedBase, path)
-  const relativePath = relative(resolvedBase, resolvedPath)
-  if (relativePath.startsWith("..") || isAbsolute(relativePath)) {
-    throw new Error(`API reference path escapes its dataset: ${path}`)
-  }
-  return resolvedPath
-}
-
-function isNodeError(
-  error: unknown,
-): error is Error & { readonly code: string } {
-  return (
-    error instanceof Error && "code" in error && typeof error.code === "string"
-  )
-}
-
-function compareStrings(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0
-}
+})

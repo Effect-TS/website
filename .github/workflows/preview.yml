@@ -151,6 +151,10 @@ jobs:
         with:
           cache: true
 
+      - uses: ./.github/actions/compile-api-reference
+        with:
+          snapshot: ${{ steps.api-reference-snapshot.outputs.restored == 'true' && steps.api-reference-snapshot.outputs.tag || '' }}
+
       # Caches are keyed by the API reference data first: the restored
       # snapshot, or `generated` when this pull request generated its own.
       - name: Name Astro incremental build cache

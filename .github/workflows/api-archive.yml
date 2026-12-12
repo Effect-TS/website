@@ -1,0 +1,46 @@
+name: Publish historical API reference
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: Published API snapshot tag
+        type: string
+        required: true
+      release:
+        description: Exact Effect version in the snapshot
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: publish-api-reference
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Production
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/restore-api-reference-snapshot
+        with:
+          snapshot: ${{ inputs.snapshot }}
+      - name: Render and verify archive
+        env:
+          API_REFERENCE_RELEASE: ${{ inputs.release }}
+          PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
+          PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
+        run: |
+          test -n "$API_REFERENCE_RELEASE"
+          vp -C apps/web exec astro build --root api-renderer
+          node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist-api
+      - name: Publish verified archive
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          API_REFERENCE_BUCKET: ${{ vars.API_REFERENCE_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          API_REFERENCE_RELEASE: ${{ inputs.release }}
+        run: |
+          vp exec api-reference publish-render --data apps/web/dist-api --version "v${API_REFERENCE_RELEASE%%.*}"

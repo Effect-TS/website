@@ -1,35 +1,24 @@
-import { createHash } from "node:crypto"
-import { readFile } from "node:fs/promises"
-import { isAbsolute, relative, resolve } from "node:path"
-import type {
-  ApiReferenceEntry,
+import { Effect, FileSystem, PlatformError, Schema } from "effect"
+import { TypeDocProjectReflection } from "@website/domain/ApiReference"
+import type { ApiReferenceDatasetEntry } from "./ApiReferenceDataset.ts"
+import { verify, type IntegrityError } from "./Artifacts.ts"
+
+const decodeReflection = Schema.decodeEffect(
+  Schema.fromJsonString(TypeDocProjectReflection),
+)
+export const loadReflection: (
+  entry: ApiReferenceDatasetEntry,
+) => Effect.Effect<
   TypeDocProjectReflection,
-} from "@website/domain/ApiReference"
-import { TypeDocProjectReflection as TypeDocProjectReflectionSchema } from "@website/domain/ApiReference"
-import * as Schema from "effect/Schema"
-
-export async function loadReflection(
-  entry: ApiReferenceEntry,
-  options: { readonly baseDirectory: string },
-): Promise<TypeDocProjectReflection> {
-  const baseDirectory = resolve(options.baseDirectory)
-  const reflectionPath = resolve(baseDirectory, entry.reflectionPath)
-  const relativePath = relative(baseDirectory, reflectionPath)
-  if (relativePath.startsWith("..") || isAbsolute(relativePath)) {
-    throw new Error(
-      `API reflection path escapes its dataset: ${entry.reflectionPath}`,
-    )
-  }
-
-  const contents = await readFile(reflectionPath)
-  const digest = createHash("sha256").update(contents).digest("hex")
-  if (digest !== entry.reflectionDigest) {
-    throw new Error(
-      `API reflection checksum mismatch for ${entry.version}/${entry.packageSlug}/${entry.modulePath}: expected ${entry.reflectionDigest}, received ${digest}`,
-    )
-  }
-
-  return Schema.decodeUnknownSync(TypeDocProjectReflectionSchema)(
-    JSON.parse(contents.toString("utf8")),
-  )
-}
+  IntegrityError | PlatformError.PlatformError | Schema.SchemaError,
+  FileSystem.FileSystem
+> = Effect.fn("ApiReference.loadReflection")(function* ({
+  reflectionPath,
+  data,
+  id,
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const bytes = yield* fs.readFile(reflectionPath)
+  yield* verify(id, bytes, data.reflectionDigest)
+  return yield* decodeReflection(new TextDecoder().decode(bytes))
+})

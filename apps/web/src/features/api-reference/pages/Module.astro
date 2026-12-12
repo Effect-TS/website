@@ -1,6 +1,7 @@
 ---
 import type { GetStaticPaths } from "astro"
-import { getCollection } from "astro:content"
+import ApiReleasePicker from "@/features/api-reference/ApiReleasePicker.astro"
+import { root, release, navigation, entries, getModule } from "@/features/api-reference/dataset"
 import { Link as LinkIcon } from "@lucide/astro"
 
 import GitHubLogo from "@/assets/icons/fa7-brands/github.svg"
@@ -16,12 +17,10 @@ import { splitComment } from "@/features/api-reference/comment-sections"
 import { resolveApiReferenceOpenGraph } from "@/features/api-reference/open-graph"
 import DocShell from "@/layouts/DocShell.astro"
 import { cacheKey } from "@/lib/cache-key"
-import { docsVersionLinks } from "@/lib/versions"
 
 export const prerender = true
 
 export const getStaticPaths = (async () => {
-  const entries = await getCollection("apiReference")
   const digests = apiReferenceDigests(entries)
 
   return entries.map((entry) => ({
@@ -33,12 +32,13 @@ export const getStaticPaths = (async () => {
     props: { entry },
     cacheKey: cacheKey(
       // The module's own rendered body.
-      entry.data.reflectionDigest,
+      entry.digest,
+      entry.data.revision,
       // Rendered as the version chip.
       entry.data.packageVersion,
       // Sidebar tree, mobile module list, package metadata.
       digests.packageIndex.get(packageIndexKey(entry.data.version, entry.data.packageSlug)),
-      // `module:Foo` link resolution and the mobile package switcher.
+      // Mobile package switcher.
       digests.symbolIndex.get(entry.data.version),
       // The version menu links to this module in the other versions that have it.
       digests.crossVersion,
@@ -47,117 +47,23 @@ export const getStaticPaths = (async () => {
 }) satisfies GetStaticPaths
 
 const { entry } = Astro.props
-const allEntries = await getCollection("apiReference")
-const reflection = await ApiReference.loadReflection(entry.data)
+const apiModule = await getModule(entry)
 const moduleName = entry.data.modulePath.split("/").at(-1) ?? entry.data.modulePath
 const displayName = entry.data.packageName.replace("@effect/", "")
 const openGraph = resolveApiReferenceOpenGraph(
   `docs/${entry.data.version}/api/${entry.data.packageSlug}/${entry.data.modulePath}`,
   [entry.data],
 )
-const packageEntries = allEntries
-  .filter(
-    (candidate) =>
-      candidate.data.version === entry.data.version &&
-      candidate.data.packageSlug === entry.data.packageSlug,
-  )
-  .toSorted((left, right) => left.data.modulePath.localeCompare(right.data.modulePath))
-const moduleHref = (modulePath: string) =>
-  `/docs/${entry.data.version}/api/${entry.data.packageSlug}/${modulePath}`
-const packageModulePaths = new Set(packageEntries.map((candidate) => candidate.data.modulePath))
-const resolveSymbolHref = ApiReference.createReflectionSymbolResolver(
-  allEntries
-    .filter((candidate) => candidate.data.version === entry.data.version)
-    .map((candidate) => candidate.data),
-)
-const apiModule = ApiReference.ApiReference.moduleView(reflection, {
-  moduleHref: (modulePath) =>
-    packageModulePaths.has(modulePath) ? moduleHref(modulePath) : undefined,
-  modulePath: entry.data.modulePath,
-  resolveSymbolHref,
-})
 const moduleComment = (() => {
   if (apiModule.commentHtml === undefined) return undefined
   const { summary, sections } = splitComment(apiModule.commentHtml)
   return summary + sections
 })()
-const versionLinks = docsVersionLinks(entry.data.version, (version) =>
-  allEntries.some(
-    (candidate) =>
-      candidate.data.version === version &&
-      candidate.data.packageSlug === entry.data.packageSlug &&
-      candidate.data.modulePath === entry.data.modulePath,
-  )
-    ? `/docs/${version}/api/${entry.data.packageSlug}/${entry.data.modulePath}`
-    : `/docs/${version}/api`,
+const { sidebarSections, mobileModules, mobilePackages, versionLinks } = navigation(
+  entry.data.version,
+  entry.data.packageSlug,
+  entry,
 )
-function moduleSection(modulePath: string): string {
-  const parts = modulePath.split("/")
-  if (entry.data.packageName === "effect" && parts[0] === "unstable") {
-    return `unstable/${parts[1] ?? "other"}`
-  }
-  return parts.length === 1 ? "core" : (parts[0] ?? "core")
-}
-
-const groups = [...Map.groupBy(packageEntries, (module) => moduleSection(module.data.modulePath))]
-const stableGroups = groups.filter(([group]) => !group.startsWith("unstable/"))
-const unstableGroups = groups.filter(([group]) => group.startsWith("unstable/"))
-const sections = [
-  { label: undefined, groups: stableGroups },
-  { label: "Unstable", groups: unstableGroups },
-].filter(({ groups }) => groups.length > 0)
-const sidebarSections = sections.map((section) => ({
-  label: section.label,
-  groups: section.groups.map(([group, groupModules]) => ({
-    name: groupName(group),
-    open: groupModules.some((candidate) => candidate.id === entry.id),
-    links: groupModules
-      .toSorted((left, right) => left.data.modulePath.localeCompare(right.data.modulePath))
-      .map((candidate) => {
-        const active = candidate.id === entry.id
-        return {
-          href: moduleHref(candidate.data.modulePath),
-          label: sidebarModuleName(candidate.data.modulePath, group),
-          active,
-        }
-      }),
-  })),
-}))
-const mobilePackages = Array.from(
-  Map.groupBy(
-    allEntries.filter((candidate) => candidate.data.version === entry.data.version),
-    (candidate) => candidate.data.packageSlug,
-  ),
-)
-  .map(([, entries]) => entries[0])
-  .flatMap((candidate) =>
-    candidate === undefined
-      ? []
-      : [
-          {
-            href: `/docs/${entry.data.version}/api/${candidate.data.packageSlug}`,
-            label: candidate.data.packageName.replace("@effect/", ""),
-            selected: candidate.data.packageSlug === entry.data.packageSlug,
-          },
-        ],
-  )
-  .toSorted((left, right) => left.label.localeCompare(right.label))
-const mobileModules = packageEntries.map((candidate) => ({
-  href: moduleHref(candidate.data.modulePath),
-  label: candidate.data.modulePath,
-  selected: candidate.id === entry.id,
-}))
-
-function groupName(group: string): string {
-  const name = group.replace("unstable/", "")
-  return name.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase())
-}
-
-function sidebarModuleName(modulePath: string, group: string): string {
-  if (group === "core") return modulePath
-  const prefix = `${group}/`
-  return modulePath.startsWith(prefix) ? modulePath.slice(prefix.length) : modulePath
-}
 
 const tocItems = apiModule.groups.map((group) => ({
   id: group.slug,
@@ -177,7 +83,7 @@ const tocItems = apiModule.groups.map((group) => ({
 <DocShell
   title={`${moduleName} API Reference | Effect`}
   description={openGraph?.description}
-  ogImageVersion={entry.data.reflectionDigest}
+  ogImageVersion={entry.digest}
   activeSlug="api"
   version={entry.data.version}
   versionLinks={versionLinks}
@@ -193,7 +99,7 @@ const tocItems = apiModule.groups.map((group) => ({
   <nav slot="sidebar" aria-label="API reference navigation" data-api-sidebar>
     <header class="mb-4">
       <a
-        href={`/docs/${entry.data.version}/api`}
+        href={root(entry.data.version)}
         class="mb-4 block font-mono text-sm font-semibold tracking-widest text-foreground uppercase hover:underline"
       >
         API Reference
@@ -209,26 +115,27 @@ const tocItems = apiModule.groups.map((group) => ({
   </nav>
 
   <article class="prose prose-effect max-w-4xl">
+    <ApiReleasePicker version={entry.data.version} release={release} />
     <nav
       aria-label="Breadcrumb"
       class="mb-5 flex flex-wrap items-center gap-3 font-mono text-xs tracking-wider text-muted-foreground uppercase not-prose lg:mb-8"
     >
       <a
-        href={`/docs/${entry.data.version}/api`}
+        href={root(entry.data.version)}
         class="text-muted-foreground transition-colors hover:text-foreground"
       >
         API Reference
       </a>
       <span aria-hidden="true">/</span>
       <a
-        href={`/docs/${entry.data.version}/api`}
+        href={root(entry.data.version)}
         class="text-muted-foreground transition-colors hover:text-foreground"
       >
         {entry.data.version}
       </a>
       <span aria-hidden="true">/</span>
       <a
-        href={`/docs/${entry.data.version}/api/${entry.data.packageSlug}`}
+        href={`${root(entry.data.version)}/${entry.data.packageSlug}`}
         class="text-muted-foreground transition-colors hover:text-foreground"
       >
         {displayName}

@@ -3,13 +3,16 @@ import * as D1Client from "@effect/sql-d1/D1Client"
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { VoteStore } from "../../../src/features/motw-vote/vote-store.ts"
+import {
+  VoteStore,
+  layerMemory,
+  layerD1,
+} from "../../../src/features/motw-vote/vote-store.ts"
 import { sqliteD1 } from "./sqlite-d1.ts"
 
 const stores = {
-  memory: () => VoteStore.layerMemory,
-  sql: () =>
-    VoteStore.layerD1.pipe(Layer.provide(D1Client.layer({ db: sqliteD1() }))),
+  memory: () => layerMemory,
+  sql: () => layerD1.pipe(Layer.provide(D1Client.layer({ db: sqliteD1() }))),
 } as const
 
 const alice = "alice"

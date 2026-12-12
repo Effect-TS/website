@@ -33,6 +33,9 @@ for (const filePath of await htmlFiles(apiRoot)) {
     const href = match[1]
     if (href === undefined) continue
     const url = new URL(href, "https://effect.website")
+    const archive = filePath.match(/[/\\]api[/\\]releases[/\\]([^/\\]+)[/\\]/)
+    if (archive && !url.pathname.includes(`/api/releases/${archive[1]}`))
+      continue
     const targetPath = path.join(
       staticRoot,
       decodeURIComponent(url.pathname),

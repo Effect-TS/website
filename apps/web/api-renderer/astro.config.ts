@@ -1,0 +1,62 @@
+import { apiRoutes } from "../src/features/api-reference/routes"
+import { fileURLToPath } from "node:url"
+import { Config, Effect, Option } from "effect"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { prepareRender } from "@website/api-reference/Publish"
+import type { AstroUserConfig } from "astro"
+import { Release } from "@website/api-reference/Release"
+import web from "../astro.config"
+import { apiReferencePlugin } from "../src/features/api-reference/plugin"
+
+// Independent static renderer. No docs collections, redirects or Worker routes.
+const release = Effect.runSync(
+  Config.option(Config.schema(Release, "API_REFERENCE_RELEASE")).pipe(
+    Effect.map(Option.getOrUndefined),
+  ),
+)
+const api = apiReferencePlugin(release)
+
+export default {
+  ...web,
+  srcDir: "./src",
+  outDir: "../dist-api",
+  publicDir: "./public",
+  cacheDir: "../.astro-cache/api-renderer",
+  redirects: {},
+  build: { ...web.build, assets: "api-assets" },
+  vite: {
+    ...web.vite,
+    plugins: [
+      ...(web.vite?.plugins ?? []).filter(
+        (plugin) =>
+          !(plugin && "name" in plugin && plugin.name === "api-reference"),
+      ),
+      api.plugin,
+    ],
+  },
+  integrations: [
+    ...(web.integrations ?? [])
+      .flat()
+      .filter(
+        (plugin) =>
+          plugin &&
+          plugin.name !== "posthog-ingest-proxy" &&
+          plugin.name !== "api-delivery" &&
+          plugin.name !== "api-pages",
+      ),
+    apiRoutes(release),
+    {
+      name: "api-renderer",
+      hooks: {
+        "astro:build:done": ({ dir }) =>
+          api.entries.pipe(
+            Effect.flatMap((entries) =>
+              prepareRender(fileURLToPath(dir), entries, release),
+            ),
+            Effect.provide(NodeServices.layer),
+            Effect.runPromise,
+          ),
+      },
+    },
+  ],
+} satisfies AstroUserConfig

@@ -1,14 +1,7 @@
-import type { ApiReferenceEntry } from "@website/domain/ApiReference"
-import { resolve } from "node:path"
-import { loadReflection as loadDatasetReflection } from "@website/api-reference/Reflection"
-
-export * from "@website/api-reference/ApiReference"
-export * from "@website/api-reference/ReflectionSymbolResolver"
-
-const datasetDirectory = resolve(".data/api-reference")
-
-export const loadReflection = (entry: ApiReferenceEntry) =>
-  loadDatasetReflection(entry, { baseDirectory: datasetDirectory })
+export type {
+  ApiCodeExample,
+  ApiDeclaration,
+} from "@website/api-reference/Artifacts"
 
 export const API_JSDOC_CLASS = [
   "[&_a]:font-medium",

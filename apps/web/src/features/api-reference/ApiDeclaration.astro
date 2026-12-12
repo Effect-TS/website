@@ -14,6 +14,9 @@ interface Props {
   declaration: ApiDeclaration
 }
 
+// Expanded codecs can contain millions of characters. Keep the complete text
+// without creating hundreds of thousands of syntax-highlighting spans.
+const maxHighlightedLength = 100_000
 const { declaration } = Astro.props
 const comment = declaration.commentHtml ? splitComment(declaration.commentHtml) : undefined
 ---
@@ -88,11 +91,23 @@ const comment = declaration.commentHtml ? splitComment(declaration.commentHtml) 
       <div class="not-prose">
         <ApiSectionHeading>Signature</ApiSectionHeading>
         <div class="pt-1.5">
-          <Code
-            code={declaration.signature}
-            lang="typescript"
-            meta="showLineNumbers=false playground=false"
-          />
+          {declaration.signature.length > maxHighlightedLength ? (
+            <details>
+              <summary class="cursor-pointer text-sm text-muted-foreground">
+                Show full signature ({declaration.signature.length.toLocaleString("en-US")}{" "}
+                characters)
+              </summary>
+              <pre class="mt-2 max-h-96 overflow-auto rounded-md bg-muted p-4 text-sm" tabindex="0">
+                <code>{declaration.signature}</code>
+              </pre>
+            </details>
+          ) : (
+            <Code
+              code={declaration.signature}
+              lang="typescript"
+              meta="showLineNumbers=false playground=false"
+            />
+          )}
         </div>
       </div>
     )

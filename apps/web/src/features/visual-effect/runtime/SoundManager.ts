@@ -102,9 +102,9 @@ export class SoundManager extends Context.Service<
       unlock,
     } as const
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(SoundManager, SoundManager.make)
 
 const makeToneEngine = Effect.gen(function* () {
   const Tone = yield* Effect.promise(() => import("tone"))

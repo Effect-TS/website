@@ -48,8 +48,8 @@ export class Shorten extends Context.Service<Shorten>()("app/Shorten", {
 
     return { shorten, retrieve } as const
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(ShortenKVS),
-  )
-}
+}) {}
+
+export const layer = Layer.effect(Shorten, Shorten.make).pipe(
+  Layer.provide(ShortenKVS),
+)

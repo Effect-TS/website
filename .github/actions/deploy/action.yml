@@ -5,6 +5,15 @@ inputs:
     description: Exact API reference snapshot tag; latest published snapshot when omitted
     required: false
     default: ""
+  api-reference-bucket:
+    description: API reference R2 bucket
+    required: false
+  r2-access-key-id:
+    description: API reference R2 access key
+    required: false
+  r2-secret-access-key:
+    description: API reference R2 secret
+    required: false
   mixedbread-scope:
     description: Mixedbread content scope to synchronize
     required: false
@@ -58,6 +67,11 @@ runs:
       with:
         snapshot: ${{ inputs.api-reference-snapshot }}
 
+    - uses: ./.github/actions/compile-api-reference
+      if: env.API_REFERENCE_REMOTE != 'true' || inputs.api-reference-snapshot != '' || inputs.force-full-build == 'true'
+      with:
+        snapshot: ${{ steps.api-reference-snapshot.outputs.tag }}
+
     # The snapshot comes first in the key, so a build prefers a cache rendered
     # from the same API reference data, and a deploy of a new snapshot saves
     # its own cache instead of colliding with the earlier deploy of the commit.
@@ -77,6 +91,30 @@ runs:
       if: inputs.force-full-build == 'true'
       shell: bash
       run: rm -rf apps/web/.astro-cache
+
+    # The first deployment provisions the bucket with remote delivery off.
+    # Publish both channels before enabling their Worker routes.
+    - name: Render current API channels
+      if: env.API_REFERENCE_REMOTE == 'true' && (inputs.api-reference-snapshot != '' || inputs.force-full-build == 'true')
+      shell: bash
+      env:
+        PUBLIC_POSTHOG_KEY: ${{ inputs.public-posthog-key }}
+        PUBLIC_POSTHOG_API_HOST: ${{ inputs.public-posthog-api-host }}
+      run: |
+        vp -C apps/web exec astro build --root api-renderer
+        node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist-api
+
+    - name: Publish current API channels
+      if: env.API_REFERENCE_REMOTE == 'true' && (inputs.api-reference-snapshot != '' || inputs.force-full-build == 'true')
+      shell: bash
+      env:
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+        API_REFERENCE_BUCKET: ${{ inputs.api-reference-bucket }}
+        R2_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
+        R2_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
+      run: |
+        vp exec api-reference publish-render --data apps/web/dist-api --version v3
+        vp exec api-reference publish-render --data apps/web/dist-api --version v4
 
     - name: Write public build inputs
       shell: bash

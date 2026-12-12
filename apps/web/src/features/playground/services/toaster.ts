@@ -14,6 +14,6 @@ export class Toaster extends Context.Service<
   make: Effect.succeed({
     toast: (_opts: { title: string; description: string }) => Effect.void,
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(Toaster, Toaster.make)

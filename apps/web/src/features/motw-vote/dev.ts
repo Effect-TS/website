@@ -1,22 +1,22 @@
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { ModuleCatalog } from "./catalog"
-import { ClientRateLimit, SecureCookie } from "./guards"
+import { layerFrom } from "./catalog"
+import { SecureCookie, layerUnlimited } from "./guards"
 import { TURNSTILE_TEST_KEYS } from "./turnstile-test-keys"
 import * as AstroContent from "./http"
 import { VoteData } from "./vote-data"
-import { VoteStore } from "./vote-store"
+import { layerMemory } from "./vote-store"
 
 // Only `server.ts` imports this file, and only in development, so a build
 // leaves `astro:content` out of the Worker.
 export const layer = Layer.mergeAll(
-  VoteStore.layerMemory,
-  ClientRateLimit.layerUnlimited,
+  layerMemory,
+  layerUnlimited,
   Layer.unwrap(
     Effect.gen(function* () {
       const { data } = yield* VoteData
-      return ModuleCatalog.layerFrom(data)
+      return layerFrom(data)
     }),
   ).pipe(Layer.provide(AstroContent.layer)),
   Layer.succeed(SecureCookie, false),

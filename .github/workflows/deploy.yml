@@ -33,6 +33,10 @@ on:
         required: true
       CLOUDFLARE_API_TOKEN:
         required: true
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
       KV_REST_API_URL:
         required: true
       KV_REST_API_TOKEN:
@@ -74,7 +78,12 @@ jobs:
           fi
 
       - uses: ./.github/actions/deploy
+        env:
+          API_REFERENCE_REMOTE: ${{ vars.API_REFERENCE_REMOTE }}
         with:
+          api-reference-bucket: ${{ vars.API_REFERENCE_BUCKET }}
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           website-ref: ${{ inputs.website-ref }}
           api-reference-snapshot: ${{ inputs.api-reference-snapshot }}
           mixedbread-scope: ${{ inputs.mixedbread-scope }}

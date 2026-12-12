@@ -10,8 +10,8 @@ import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { GitHub } from "./GitHub.ts"
-import { CommandRunner } from "./Process.ts"
+import { GitHub, layer as layerGitHub } from "./GitHub.ts"
+import { CommandRunner, layer as layerCommandRunner } from "./Process.ts"
 
 const Revision = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))
 const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40,64}$/))
@@ -554,8 +554,8 @@ export class Snapshot extends Context.Service<
       validate,
     }
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.merge(GitHub.layer, CommandRunner.layer)),
-  )
-}
+}) {}
+
+export const layer = Layer.effect(Snapshot, Snapshot.make).pipe(
+  Layer.provide(Layer.merge(layerGitHub, layerCommandRunner)),
+)

@@ -5,9 +5,9 @@ import * as Layer from "effect/Layer"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
-import { ModuleCatalog } from "./catalog"
-import { ClientRateLimit } from "./guards"
-import { VoteStore } from "./vote-store"
+import { layer as layerModuleCatalog } from "./catalog"
+import { layerClientRateLimit } from "./guards"
+import { layerD1 } from "./vote-store"
 
 // Reads the build output through the `ASSETS` binding, as in
 // `features/open-graph/fonts.ts`. The host of its URLs is ignored. The fetch
@@ -30,9 +30,7 @@ const Assets = Layer.effect(
 )
 
 export const layer = Layer.mergeAll(
-  VoteStore.layerD1.pipe(
-    Layer.provide(Layer.orDie(D1Client.layer({ db: env.DB }))),
-  ),
-  ClientRateLimit.layer(env.MOTW_VOTE_LIMIT),
-  ModuleCatalog.layer.pipe(Layer.provide(Assets)),
+  layerD1.pipe(Layer.provide(Layer.orDie(D1Client.layer({ db: env.DB })))),
+  layerClientRateLimit(env.MOTW_VOTE_LIMIT),
+  layerModuleCatalog.pipe(Layer.provide(Assets)),
 )

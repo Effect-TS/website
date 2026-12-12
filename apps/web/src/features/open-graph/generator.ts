@@ -34,7 +34,9 @@ export const make = Effect.gen(function* () {
       }
 
       if (API_DOCS_REGEX.test(slug)) {
-        const entryId = slug.slice("docs/".length)
+        const entryId = slug
+          .slice("docs/".length)
+          .replace(/^(v[34]\/api)\/releases\/[^/]+/, "$1")
         const metadata = Metadata.apiReference[entryId]
         if (metadata !== undefined) {
           return OpenGraphContent.Api({ props: metadata })

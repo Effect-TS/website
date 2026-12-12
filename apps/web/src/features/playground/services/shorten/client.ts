@@ -7,9 +7,9 @@ import { ShortenApi } from "./api"
 export class ShortenClient extends Context.Service<
   ShortenClient,
   HttpApiClient.ForApi<typeof ShortenApi>
->()("app/ShortenClient") {
-  static readonly layer = Layer.effect(
-    ShortenClient,
-    HttpApiClient.make(ShortenApi),
-  ).pipe(Layer.provide(FetchHttpClient.layer))
-}
+>()("app/ShortenClient") {}
+
+export const layer = Layer.effect(
+  ShortenClient,
+  HttpApiClient.make(ShortenApi),
+).pipe(Layer.provide(FetchHttpClient.layer))

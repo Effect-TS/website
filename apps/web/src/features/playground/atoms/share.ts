@@ -3,20 +3,29 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
-import { ShortenClient } from "@/features/playground/services/shorten/client"
+import {
+  ShortenClient,
+  layer as layerShortenClient,
+} from "@/features/playground/services/shorten/client"
 import type { AtomWorkspaceHandle } from "./workspace"
-import { WorkspaceCompression } from "../services/compression"
-import { WorkspaceDownload } from "../services/download"
-import { WebContainer } from "../services/webcontainer"
+import {
+  WorkspaceCompression,
+  layerWorkspaceCompression,
+} from "../services/compression"
+import { WorkspaceDownload, layerWorkspaceDownload } from "../services/download"
+import {
+  WebContainer,
+  layer as layerWebContainer,
+} from "../services/webcontainer"
 import { editorAtom } from "./editor"
 
 const runtime = Atom.runtime(
   Layer.mergeAll(
     Clipboard.layer,
-    ShortenClient.layer,
-    WebContainer.layer,
-    WorkspaceCompression.layer,
-    WorkspaceDownload.layer,
+    layerShortenClient,
+    layerWebContainer,
+    layerWorkspaceCompression,
+    layerWorkspaceDownload,
   ),
 )
 

@@ -1,17 +1,17 @@
 import { toFile } from "@mixedbread/sdk"
-import * as Effect from "effect/Effect"
+import { Config, Effect, Option, Path } from "effect"
 import {
   MAX_API_CHUNKS_PER_FILE,
   MAX_MIXEDBREAD_TEXT_LENGTH,
 } from "./Config.ts"
 import { UnknownError } from "./Error.ts"
 import {
-  ApiReference,
+  readDocument,
   type ApiDeclaration,
-} from "@website/api-reference/ApiReference"
-import { loadApiReferenceDataset } from "@website/api-reference/ApiReferenceDataset"
-import { loadReflection } from "@website/api-reference/Reflection"
-import { createReflectionSymbolResolver } from "@website/api-reference/ReflectionSymbolResolver"
+  layerLocal,
+} from "@website/api-reference/Artifacts"
+import { compile } from "@website/api-reference/Compiler"
+import { loadDataset } from "@website/api-reference/Dataset"
 
 export interface LocalFile {
   readonly externalId: string
@@ -24,14 +24,36 @@ export interface LocalFile {
 
 export const generateApiReferenceFiles = Effect.fn(
   "ApiReferenceFiles.generate",
-)(function* (
+)(
+  function* (
+    apiReferenceDir: string,
+    hash: (bytes: Uint8Array) => Effect.Effect<string, UnknownError>,
+  ) {
+    const path = yield* Path.Path
+    const directory = yield* Config.String("API_REFERENCE_STORE").pipe(
+      Config.withDefault(
+        path.join(path.dirname(apiReferenceDir), "api-compiled"),
+      ),
+    )
+    return yield* generate(apiReferenceDir, hash).pipe(
+      Effect.provide(layerLocal(directory)),
+    )
+  },
+  Effect.mapError((cause) =>
+    cause instanceof UnknownError ? cause : new UnknownError({ cause }),
+  ),
+)
+
+const generate = Effect.fn("ApiReferenceFiles.chunks")(function* (
   apiReferenceDir: string,
   hash: (bytes: Uint8Array) => Effect.Effect<string, UnknownError>,
 ) {
-  const entries = yield* Effect.tryPromise({
-    try: () => loadApiReferenceDataset(apiReferenceDir),
-    catch: (cause) => new UnknownError({ cause }),
-  })
+  const current = yield* Config.option(
+    Config.String("API_REFERENCE_CURRENT_DATASET"),
+  )
+  const { entries } = Option.isSome(current)
+    ? yield* loadDataset(current.value)
+    : (yield* compile(apiReferenceDir)).manifest
   if (entries.length === 0) {
     return yield* new UnknownError({
       cause: new Error(`No API reference dataset found in ${apiReferenceDir}`),
@@ -49,52 +71,13 @@ export const generateApiReferenceFiles = Effect.fn(
           cause: new Error("Empty API package group"),
         })
       }
-      const resolveSymbolHref = createReflectionSymbolResolver(
-        entries
-          .filter(
-            (candidate) => candidate.data.version === packageEntry.data.version,
-          )
-          .map((candidate) => candidate.data),
-      )
       const nestedChunks = yield* Effect.forEach(
         packageEntries,
         Effect.fnUntraced(function* (entry) {
-          const reflection = yield* Effect.tryPromise({
-            try: () =>
-              loadReflection(entry.data, {
-                baseDirectory: apiReferenceDir,
-              }),
-            catch: (cause) => new UnknownError({ cause }),
-          })
-          const moduleView = yield* Effect.try({
-            try: () =>
-              ApiReference.moduleView(reflection, {
-                moduleHref: (modulePath) => {
-                  const target = packageEntries.find(
-                    (candidate) => candidate.data.modulePath === modulePath,
-                  )
-                  return target === undefined
-                    ? undefined
-                    : `/docs/${target.data.version}/api/${target.data.packageSlug}/${target.data.modulePath}`
-                },
-                modulePath: entry.data.modulePath,
-                resolveSymbolHref,
-              }),
-            catch: (cause) => new UnknownError({ cause }),
-          })
+          const moduleView = yield* readDocument(entry)
           const declarations = moduleView.groups.flatMap(
             (group) => group.declarations,
           )
-          if (
-            new Set(declarations.map((declaration) => declaration.anchor))
-              .size !== declarations.length
-          ) {
-            return yield* new UnknownError({
-              cause: new Error(
-                `Duplicate API declaration anchors in ${entry.id}`,
-              ),
-            })
-          }
           const moduleName =
             entry.data.modulePath.split("/").at(-1) ?? entry.data.modulePath
           const moduleHref = `/docs/${entry.data.version}/api/${entry.data.packageSlug}/${entry.data.modulePath}`
