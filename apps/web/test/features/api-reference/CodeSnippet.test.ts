@@ -1,5 +1,5 @@
 import { assert, test } from "vite-plus/test"
-import { CodeSnippet } from "../../../src/features/api-reference/CodeSnippet.ts"
+import { CodeSnippet } from "@website/api-reference/CodeSnippet"
 
 test("quotes TypeDoc property names that are not valid TypeScript syntax", () => {
   assert.equal(CodeSnippet.typescriptPropertyName("value"), "value")

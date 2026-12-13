@@ -4,7 +4,7 @@ import { Config, Effect, Option } from "effect"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { prepareRender } from "@website/api-reference/Publish"
 import type { AstroUserConfig } from "astro"
-import { Release } from "@website/api-reference/Release"
+import { Release } from "@website/domain/ApiReference"
 import web from "../astro.config"
 import { apiReferencePlugin } from "../src/features/api-reference/plugin"
 

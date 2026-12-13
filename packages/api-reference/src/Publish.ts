@@ -1,5 +1,5 @@
 import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
-import { Version } from "@website/domain/ApiReference"
+import { Release, Version, channelOf } from "@website/domain/ApiReference"
 import type { Manifest } from "./Dataset.ts"
 import { CommandRunner } from "./Process.ts"
 import { verifyReleaseTag } from "./ReleaseTag.ts"
@@ -17,7 +17,7 @@ import {
 } from "effect"
 import { AwsClient } from "aws4fetch"
 import { Digest, digest, verify, IntegrityError } from "./Artifacts.ts"
-import { Catalog, apiRoot, channelOf, RenderId, Release } from "./Release.ts"
+import { Catalog, apiRoot, RenderId } from "./Release.ts"
 
 const renderJson = Schema.fromJsonString(
   Schema.Struct({

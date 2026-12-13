@@ -11,8 +11,6 @@ import { ReflectionKind } from "typedoc/models"
 import { unified } from "unified"
 import { CodeSnippet, type CodeSnippetLanguage } from "./CodeSnippet.ts"
 
-export { CodeSnippet, type CodeSnippetLanguage }
-
 export interface ApiCodeExample {
   language: CodeSnippetLanguage
   ownerId: number

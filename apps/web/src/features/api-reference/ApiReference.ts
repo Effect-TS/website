@@ -1,8 +1,3 @@
-export type {
-  ApiCodeExample,
-  ApiDeclaration,
-} from "@website/api-reference/Artifacts"
-
 export const API_JSDOC_CLASS = [
   "[&_a]:font-medium",
   "[&_a]:text-foreground",

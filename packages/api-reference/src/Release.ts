@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema"
 import { Release, channelOf } from "@website/domain/ApiReference"
-export { Release, channelOf }
 
 export class ReleaseMismatch extends Schema.TaggedError<ReleaseMismatch>()(
   "ReleaseMismatch",
