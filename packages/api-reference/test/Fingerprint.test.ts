@@ -11,6 +11,8 @@ const project = (
     line?: number
     external?: string
     type?: string
+    generated?: number
+    nested?: string
   } = {},
 ) =>
   Schema.decodeUnknownSync(TypeDocProjectReflection)({
@@ -23,10 +25,18 @@ const project = (
     children: [
       {
         id: id + 1,
+        groups: [{ children: [options.generated] }],
+        categories: [{ children: [options.generated] }],
         children: [
           {
             id: id + 2,
             name: "map",
+            children: [
+              {
+                id: id + 4,
+                comment: { summary: [{ kind: "text", text: options.nested }] },
+              },
+            ],
             comment: {
               summary: [
                 {
@@ -92,6 +102,14 @@ it("tracks overloads, examples, source coordinates and external URLs", () => {
     { example: "map(a, c)" },
     { line: 11 },
     { external: "https://example.org/Array.ts" },
-  ])
+  ]) {
     assert.notEqual(fingerprint(project(10, change)), original)
+  }
+})
+
+it("ignores generated navigation and comments outside the rendered documentation owners", () => {
+  assert.equal(
+    fingerprint(project(20, { generated: 1, nested: "old" })),
+    fingerprint(project(20, { generated: 2, nested: "new" })),
+  )
 })

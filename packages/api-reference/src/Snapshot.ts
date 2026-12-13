@@ -5,7 +5,7 @@ import {
   ApiReferenceDatasetManifest,
   EffectRepository,
 } from "@website/domain/ApiReference"
-import { verifyReleaseTag } from "./ReleaseTag.ts"
+import * as ReleaseTag from "./ReleaseTag.ts"
 import {
   Manifest,
   Digest,
@@ -525,12 +525,11 @@ export class Snapshot extends Context.Service<
           const assets = path.resolve(input.assets)
           const channels = yield* validateAssets(assets, expectedId)
           for (const [channel, identity] of Object.entries(channels)) {
-            yield* verifyReleaseTag(
-              process.run,
+            yield* ReleaseTag.verifyReleaseTag(
               channel,
               identity.release,
               identity.revision,
-            )
+            ).pipe(Effect.provideService(CommandRunner, process))
           }
           const tag = `api-reference-${identity_.id}`
           const release = yield* github.releaseState(input.repository, tag)

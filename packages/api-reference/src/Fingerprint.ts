@@ -1,51 +1,87 @@
-import { FingerprintPrefix } from "@website/domain/ApiReference"
-import { createHash } from "node:crypto"
-import type { JSONOutput } from "typedoc"
-import { firstSource } from "./SourceLocation.ts"
+import * as Domain from "@website/domain/ApiReference"
+import * as Crypto from "node:crypto"
+import type * as TypeDoc from "typedoc"
+import * as SourceLocation from "./SourceLocation.ts"
 
-export const moduleReflectionOf = (project: JSONOutput.ProjectReflection) =>
+type Project = TypeDoc.JSONOutput.ProjectReflection
+type Declaration = TypeDoc.JSONOutput.DeclarationReflection
+type Reflection = TypeDoc.JSONOutput.SomeReflection
+
+export const moduleReflectionOf = (project: Project) =>
   project.children?.find((child) => child.children !== undefined)
 
-export function declarationReflections(
-  declaration: JSONOutput.DeclarationReflection,
-) {
-  const reflections: Array<JSONOutput.SomeReflection> = [declaration]
-  if (declaration.signatures) reflections.push(...declaration.signatures)
-  if (declaration.getSignature) reflections.push(declaration.getSignature)
-  if (declaration.setSignature) reflections.push(declaration.setSignature)
+/** These declarations and signatures supply examples to the rendered module. */
+export function declarationReflections(declaration: Declaration) {
+  const reflections: Array<Reflection> = [declaration]
+  if (declaration.signatures) {
+    reflections.push(...declaration.signatures)
+  }
+  if (declaration.getSignature) {
+    reflections.push(declaration.getSignature)
+  }
+  if (declaration.setSignature) {
+    reflections.push(declaration.setSignature)
+  }
   return reflections
 }
 
-// Version the projection independently of the raw TypeDoc and document formats.
-// Only moduleView's documentation owners contribute comments and locations.
-export function fingerprint(project: JSONOutput.ProjectReflection) {
-  const module = moduleReflectionOf(project)
-  const owners = new Set<JSONOutput.SomeReflection>(module ? [module] : [])
-  for (const child of module?.children ?? []) {
-    for (const owner of declarationReflections(child)) owners.add(owner)
-  }
-
-  const input = JSON.stringify(
-    module ?? null,
-    function (this: JSONOutput.SomeReflection, key, value: unknown) {
-      // Preserve order, equality and numeric link targets across TypeDoc id shifts.
-      // Keep negative sentinel targets distinct from relative ids.
-      if (
-        (key === "target" || key === "id") &&
-        typeof value === "number" &&
-        value >= 0
-      )
-        return [value - project.id]
-      if (typeof this.id === "number") {
-        if (key === "groups" || key === "categories") return undefined
-        if (key === "comment" && !owners.has(this)) return undefined
-        if (key === "sources" && value !== undefined)
-          return owners.has(this) && "sources" in this
-            ? firstSource(this.sources)
-            : undefined
+function documentationOwners(module: Declaration | undefined) {
+  const owners = new Set<Reflection>()
+  if (module) {
+    owners.add(module)
+    for (const child of module.children ?? []) {
+      for (const owner of declarationReflections(child)) {
+        owners.add(owner)
       }
-      return value
+    }
+  }
+  return owners
+}
+
+// Offset IDs and their references together. Wrapping the offset distinguishes
+// a negative relative ID from a TypeDoc sentinel such as -1.
+function relativeId(id: number, projectId: number) {
+  return id >= 0 ? [id - projectId] : id
+}
+
+function projection(project: Project) {
+  const module = moduleReflectionOf(project)
+  const owners = documentationOwners(module)
+  return JSON.stringify(
+    module ?? null,
+    function (this: Reflection, key, value: unknown) {
+      if ((key === "target" || key === "id") && typeof value === "number") {
+        return relativeId(value, project.id)
+      }
+      if (typeof this.id !== "number") {
+        return value
+      }
+      // TypeDoc's generated navigation data is independent of the rendered groups.
+      switch (key) {
+        case "groups":
+        case "categories":
+          return undefined
+        case "comment":
+          return owners.has(this) ? value : undefined
+        case "sources":
+          return value !== undefined && owners.has(this) && "sources" in this
+            ? SourceLocation.firstSource(this.sources)
+            : undefined
+        default:
+          return value
+      }
     },
   )
-  return FingerprintPrefix + createHash("sha256").update(input).digest("hex")
+}
+
+/**
+ * Identifies equivalent rendering inputs across revisions without changing raw
+ * JSON. Bump FingerprintPrefix if a renderer change makes a previously ignored
+ * field significant, or if the projection changes its representation.
+ */
+export function fingerprint(project: Project) {
+  return (
+    Domain.FingerprintPrefix +
+    Crypto.createHash("sha256").update(projection(project)).digest("hex")
+  )
 }

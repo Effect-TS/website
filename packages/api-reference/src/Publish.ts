@@ -10,7 +10,7 @@ import type * as PlatformError from "effect/PlatformError"
 import * as Schema from "effect/Schema"
 import * as Digest from "./Digest.ts"
 import type * as Dataset from "./Dataset.ts"
-import * as Process from "./Process.ts"
+import type * as Process from "./Process.ts"
 import * as R2 from "./R2.ts"
 import * as Release from "./Release.ts"
 import * as ReleaseTag from "./ReleaseTag.ts"
@@ -245,9 +245,7 @@ const makePublisher = Effect.gen(function* () {
         })
       }
     }
-    const runner = yield* Process.CommandRunner
     yield* ReleaseTag.verifyReleaseTag(
-      runner.run,
       channel,
       render.coreVersion,
       render.revision,

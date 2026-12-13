@@ -7,7 +7,8 @@ import {
 } from "@website/domain/ApiReference"
 import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
 import { Manifest, releaseChannels } from "../src/Dataset.ts"
-import { verifyReleaseTag } from "../src/ReleaseTag.ts"
+import * as ReleaseTag from "../src/ReleaseTag.ts"
+import * as Process from "../src/Process.ts"
 import { firstSource, sourceUrl } from "../src/SourceLocation.ts"
 
 const revision = GitRevision.make("a".repeat(40))
@@ -134,7 +135,20 @@ it.effect(
       const tag = "refs/tags/effect@" + release
       const other = "b".repeat(40)
       const check = (stdout: string) =>
-        verifyReleaseTag(() => Effect.succeed(stdout), "v4", release, revision)
+        ReleaseTag.verifyReleaseTag("v4", release, revision).pipe(
+          Effect.provideService(Process.CommandRunner, {
+            run: () => Effect.succeed(stdout),
+            execute: () => Effect.die("Unexpected execute"),
+            inherit: () => Effect.die("Unexpected inherit"),
+          }),
+        )
+      assert.equal(
+        ReleaseTag.tagCommit(
+          revision + "\t" + tag + "^{}\r\n" + other + "\t" + tag,
+          tag,
+        ),
+        revision,
+      )
       yield* check(revision + "\t" + tag + "\n")
       yield* check(other + "\t" + tag + "\n" + revision + "\t" + tag + "^{}\n")
       for (const stdout of [

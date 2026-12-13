@@ -1,56 +1,58 @@
-import {
-  EffectRepository,
-  Release,
-  channelOf,
-} from "@website/domain/ApiReference"
-import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
-import { Effect, Schema } from "effect"
-import type { CommandRunner } from "./Process.ts"
+import * as Domain from "@website/domain/ApiReference"
+import * as Snapshot from "@website/domain/ApiReferenceSnapshot"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import * as Process from "./Process.ts"
 
 export class InvalidReleaseTag extends Schema.TaggedError<InvalidReleaseTag>()(
   "InvalidReleaseTag",
   {
     channel: Schema.String,
     release: Schema.optional(Schema.String),
-    revision: GitRevision,
+    revision: Snapshot.GitRevision,
     actual: Schema.optional(Schema.String),
   },
 ) {}
 
-// Fetch the exact refs only. Annotated tags have both an object ID and a
-// peeled commit ID. Only the commit may identify the snapshot.
+/** Annotated tags point to a tag object. Only the peeled commit identifies the snapshot. */
+export function tagCommit(output: string, tag: string) {
+  let direct: string | undefined
+  for (const line of output.trim().split(/\r?\n/)) {
+    const [sha, ref] = line.split("\t")
+    if (ref === tag + "^{}") {
+      return sha
+    }
+    if (ref === tag) {
+      direct = sha
+    }
+  }
+  return direct
+}
+
+/** Check the exact Effect tag before publishing a snapshot or render. */
 export const verifyReleaseTag = Effect.fn("Release.verifyTag")(function* (
-  run: CommandRunner["Service"]["run"],
   channel: string,
   release: string | undefined,
-  revision: GitRevision,
+  revision: Snapshot.GitRevision,
 ) {
   if (
     !release ||
-    !Schema.is(Release)(release) ||
-    channelOf(release) !== channel
+    !Schema.is(Domain.Release)(release) ||
+    Domain.channelOf(release) !== channel
   ) {
     return yield* new InvalidReleaseTag({ channel, release, revision })
   }
+  const runner = yield* Process.CommandRunner
   const tag = "refs/tags/effect@" + release
-  const peeled = tag + "^{}"
-  const refs = yield* run("git", [
+  const refs = yield* runner.run("git", [
     "ls-remote",
     "--tags",
-    `https://github.com/${EffectRepository}.git`,
+    `https://github.com/${Domain.EffectRepository}.git`,
     tag,
-    peeled,
+    tag + "^{}",
   ])
-  const targets = new Map(
-    refs
-      .trim()
-      .split("\n")
-      .map((line) => {
-        const [sha, name] = line.trim().split("\t")
-        return [name, sha] as const
-      }),
-  )
-  const actual = targets.get(peeled) ?? targets.get(tag)
-  if (actual !== revision)
+  const actual = tagCommit(refs, tag)
+  if (actual !== revision) {
     return yield* new InvalidReleaseTag({ channel, release, revision, actual })
+  }
 })

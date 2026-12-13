@@ -1,3 +1,4 @@
+import * as HttpClientError from "effect/http/HttpClientError"
 import { assert, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Option } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
@@ -116,4 +117,24 @@ it.live("replays a signed conditional upload after a transient failure", () =>
     assert.isTrue(yield* r2.putObjectIfAbsent("api-assets/app.js", bytes))
     assert.equal(attempts, 2)
   }),
+)
+
+it.effect(
+  "reports HTTP failure reasons without retaining the signed request",
+  () =>
+    Effect.gen(function* () {
+      const r2 = yield* makeR2(
+        HttpClient.make((request) =>
+          Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.InvalidUrlError({ request }),
+            }),
+          ),
+        ),
+      )
+      const failure = yield* Effect.flip(r2.getObject("catalog/v4.json"))
+      assert.equal(failure.operation, "GET")
+      assert.equal(failure.cause, "InvalidUrlError")
+      assert.notInclude(JSON.stringify(failure), "AWS4-HMAC-SHA256")
+    }),
 )

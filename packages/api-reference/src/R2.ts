@@ -1,6 +1,7 @@
 import * as Aws4Fetch from "aws4fetch"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -14,13 +15,18 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 export class R2 extends Context.Service<
   R2,
   {
+    /** Returns the object bytes and ETag. Only a missing key yields None. */
     readonly getObject: (
       key: string,
     ) => Effect.Effect<Option.Option<R2Object>, StorageError>
+
+    /** Creates the object and returns false if a writer already claimed the key. */
     readonly putObjectIfAbsent: (
       key: string,
       bytes: Uint8Array,
     ) => Effect.Effect<boolean, StorageError>
+
+    /** Replaces the object only when its ETag matches. A failed precondition returns false. */
     readonly putObjectIfMatch: (
       key: string,
       bytes: Uint8Array,
@@ -44,6 +50,12 @@ export class StorageError extends Schema.TaggedError<StorageError>()(
   },
 ) {}
 
+type WriteCondition = { "If-None-Match": "*" } | { "If-Match": string }
+
+class SigningError extends Data.TaggedError("SigningError")<{
+  readonly cause: unknown
+}> {}
+
 const make = Effect.gen(function* () {
   const account = yield* Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID")
   const bucket = yield* Config.NonEmptyString("API_REFERENCE_BUCKET")
@@ -62,16 +74,18 @@ const make = Effect.gen(function* () {
   const signRequest = Effect.fnUntraced(function* (
     request: HttpClientRequest.HttpClientRequest,
   ) {
-    const signed = yield* Effect.tryPromise(() =>
-      signer.sign(request.url, {
-        method: request.method,
-        headers: request.headers,
-        body:
-          request.body._tag === "Uint8Array"
-            ? new Uint8Array(request.body.body)
-            : null,
-      }),
-    )
+    const signed = yield* Effect.tryPromise({
+      try: () =>
+        signer.sign(request.url, {
+          method: request.method,
+          headers: request.headers,
+          body:
+            request.body._tag === "Uint8Array"
+              ? new Uint8Array(request.body.body)
+              : null,
+        }),
+      catch: (cause) => new SigningError({ cause }),
+    })
     return HttpClientRequest.setHeaders(request, signed.headers)
   })
 
@@ -84,15 +98,17 @@ const make = Effect.gen(function* () {
   )
 
   const execute = (key: string, request: HttpClientRequest.HttpClientRequest) =>
-    client
-      .execute(request)
-      .pipe(
-        Effect.mapError((error) =>
-          error._tag === "UnknownError"
-            ? new StorageError({ key, operation: "sign", cause: error.cause })
-            : new StorageError({ key, operation: request.method }),
-        ),
-      )
+    client.execute(request).pipe(
+      Effect.mapError((error) =>
+        error._tag === "SigningError"
+          ? new StorageError({ key, operation: "sign", cause: error.cause })
+          : new StorageError({
+              key,
+              operation: request.method,
+              cause: error.reason._tag,
+            }),
+      ),
+    )
 
   const getObject = Effect.fn("R2.getObject")(function* (key: string) {
     const response = yield* execute(key, HttpClientRequest.get(url(key)))
@@ -108,7 +124,12 @@ const make = Effect.gen(function* () {
     }
     const buffer = yield* response.arrayBuffer.pipe(
       Effect.mapError(
-        () => new StorageError({ key, operation: "read object" }),
+        (error) =>
+          new StorageError({
+            key,
+            operation: "read object",
+            cause: error.reason._tag,
+          }),
       ),
     )
     return Option.some({
@@ -120,7 +141,7 @@ const make = Effect.gen(function* () {
   const putObject = Effect.fn("R2.putObject")(function* (
     key: string,
     bytes: Uint8Array,
-    headers: { "If-None-Match": "*" } | { "If-Match": string },
+    headers: WriteCondition,
   ) {
     const response = yield* execute(
       key,
