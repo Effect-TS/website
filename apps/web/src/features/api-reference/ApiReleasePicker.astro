@@ -11,6 +11,7 @@ const channel = `/docs/${version}/api`
   class="not-prose mb-5 flex flex-wrap items-center gap-3 text-sm"
   data-api-releases
   data-channel={channel}
+  data-version={version}
   data-release={release}
 >
   {
@@ -34,46 +35,45 @@ const channel = `/docs/${version}/api`
   </label>
 </div>
 <script>
+  import * as Navigation from "./release-navigation"
+
   const picker = document.querySelector<HTMLElement>("[data-api-releases]")
   const select = picker?.querySelector("select")
   const channel = picker?.dataset.channel
-  if (picker && channel && select) {
+  const version = picker?.dataset.version
+  if (picker && channel && version && select) {
     const current = picker.dataset.release ?? ""
-    const base = current ? channel + "/releases/" + current : channel
+    const base = Navigation.releaseRoot(channel, current)
     const suffix = location.pathname.slice(base.length)
     fetch(channel + "/releases.json")
       .then(async (response) => {
-        if (!response.ok) return
-        const releases: unknown = await response.json()
-        if (
-          !Array.isArray(releases) ||
-          !releases.every(
-            (v) => typeof v === "string" && /^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/.test(v),
-          )
-        )
+        if (!response.ok) {
           return
-        if (!releases.length) return
-        for (const version of releases) select.add(new Option(version, version))
-        select.value = current
-        if (select.parentElement) select.parentElement.hidden = false
-      })
-      .catch(() => {})
-    select.addEventListener("change", async () => {
-      const target = select.value ? channel + "/releases/" + select.value : channel
-      const paths = [suffix, suffix.split("/").slice(0, 2).join("/")]
-      for (const path of new Set(paths)) {
-        if (!path) continue
-        try {
-          const response = await fetch(target + path, { method: "HEAD" })
-          if (response.ok) {
-            location.assign(target + path + (path === suffix ? location.hash : ""))
-            return
-          }
-        } catch {
-          break
         }
-      }
-      location.assign(target)
+        const releases: unknown = await response.json()
+        if (!Navigation.isReleaseList(version, releases) || !releases.length) {
+          return
+        }
+        for (const release of releases) {
+          select.add(new Option(release, release))
+        }
+        select.value = current
+        if (select.parentElement) {
+          select.parentElement.hidden = false
+        }
+      })
+      .catch(() => {
+        // The current page remains usable when the optional catalog is unavailable.
+      })
+    select.addEventListener("change", async () => {
+      const target = Navigation.releaseRoot(channel, select.value)
+      const url = await Navigation.destination(
+        target,
+        suffix,
+        location.hash,
+        async (path) => (await fetch(path, { method: "HEAD" })).ok,
+      )
+      location.assign(url)
     })
   }
 </script>

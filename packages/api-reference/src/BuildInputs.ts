@@ -6,6 +6,7 @@ const shared = [
   "packages/api-reference/src/SourceLocation.ts",
   "packages/api-reference/package.json",
   "packages/domain/src/ApiReference.ts",
+  "packages/domain/src/ReleaseVersion.ts",
   "packages/domain/src/ApiReferenceSnapshot.ts",
   "pnpm-lock.yaml",
 ]

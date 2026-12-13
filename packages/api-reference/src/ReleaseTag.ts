@@ -1,3 +1,4 @@
+import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import * as Domain from "@website/domain/ApiReference"
 import * as Snapshot from "@website/domain/ApiReferenceSnapshot"
 import * as Effect from "effect/Effect"
@@ -35,11 +36,7 @@ export const verifyReleaseTag = Effect.fn("Release.verifyTag")(function* (
   release: string | undefined,
   revision: Snapshot.GitRevision,
 ) {
-  if (
-    !release ||
-    !Schema.is(Domain.Release)(release) ||
-    Domain.channelOf(release) !== channel
-  ) {
+  if (!release || !ReleaseVersion.belongsTo(channel, release)) {
     return yield* new InvalidReleaseTag({ channel, release, revision })
   }
   const runner = yield* Process.CommandRunner

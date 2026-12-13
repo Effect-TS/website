@@ -1,3 +1,4 @@
+import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import * as ApiReference from "@website/domain/ApiReference"
 import * as ApiReferenceSnapshot from "@website/domain/ApiReferenceSnapshot"
 import * as Context from "effect/Context"
@@ -166,7 +167,7 @@ const makePublisher = Effect.gen(function* () {
       const coreVersion = group.release
       if (
         !coreVersion ||
-        ApiReference.channelOf(coreVersion) !== channel ||
+        ReleaseVersion.channelOf(coreVersion) !== channel ||
         (release !== undefined && release !== coreVersion)
       ) {
         return yield* new InvalidRender({
@@ -223,7 +224,7 @@ const makePublisher = Effect.gen(function* () {
     const base = Release.apiRoot(channel, render.release).slice(1) + "/"
     if (
       render.channel !== channel ||
-      ApiReference.channelOf(render.coreVersion) !== channel ||
+      ReleaseVersion.channelOf(render.coreVersion) !== channel ||
       (render.release && render.release !== render.coreVersion) ||
       !render.files.some((f) => f.path === base + "index.html")
     ) {

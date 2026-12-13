@@ -1,3 +1,4 @@
+import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import * as Domain from "@website/domain/ApiReference"
 import * as Snapshot from "@website/domain/ApiReferenceSnapshot"
 import type * as PlatformError from "effect/PlatformError"
@@ -85,7 +86,7 @@ function validateChannel(version: string, channel: Channel) {
   const core = channel.packages.find((pkg) => pkg.name === "effect")
   if (
     core?.version !== channel.release ||
-    (channel.release && Domain.channelOf(channel.release) !== version)
+    (channel.release && ReleaseVersion.channelOf(channel.release) !== version)
   ) {
     return "Invalid release identity for " + version
   }
@@ -219,7 +220,7 @@ export const layer = Layer.effect(Dataset, make)
 /** Select the exact core release for an archive. Current builds use all channels. */
 export const releaseChannels = Effect.fn("ApiReference.releaseChannels")(
   function* (manifest: Manifest, release: string) {
-    const version = Domain.channelOf(
+    const version = ReleaseVersion.channelOf(
       yield* Schema.decodeEffect(Domain.Release)(release),
     )
     const channel = manifest.channels[version]

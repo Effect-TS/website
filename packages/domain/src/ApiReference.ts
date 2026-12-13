@@ -1,3 +1,4 @@
+import * as ReleaseVersion from "./ReleaseVersion.ts"
 import type { JSONOutput } from "typedoc"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -6,11 +7,8 @@ import { GitRevision } from "./ApiReferenceSnapshot.ts"
 
 export const EffectRepository = "Effect-TS/effect"
 export const Release = Schema.String.check(
-  Schema.isPattern(
-    /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
-  ),
+  Schema.isPattern(ReleaseVersion.pattern),
 )
-export const channelOf = (release: string) => "v" + release.split(".")[0]
 export const Version = Schema.String.check(Schema.isPattern(/^v\d+$/))
 export const PackageSlug = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/),
@@ -114,18 +112,21 @@ export const ApiReferenceDatasetManifest = Schema.Struct({
     if (
       new Set(dataset.packages.map((pkg) => pkg.name)).size !==
       dataset.packages.length
-    )
+    ) {
       return "Duplicate package name"
+    }
     const version = dataset.packages.find(
       (pkg) => pkg.name === "effect",
     )?.version
-    if (dataset.release !== undefined && dataset.release !== version)
+    if (dataset.release !== undefined && dataset.release !== version) {
       return "Release does not match the effect package"
+    }
     if (
       version !== undefined &&
-      (!Schema.is(Release)(version) || channelOf(version) !== dataset.channel)
-    )
+      !ReleaseVersion.belongsTo(dataset.channel, version)
+    ) {
       return "Effect version does not match the channel"
+    }
     return true
   }),
 )

@@ -1,8 +1,11 @@
-import { fileURLToPath } from "node:url"
-import type { AstroIntegration } from "astro"
+import * as Url from "node:url"
+import type * as Astro from "astro"
 
-export function apiRoutes(release?: string): AstroIntegration {
-  const prefix = "/docs/[version]/api" + (release ? "/releases/" + release : "")
+const prefix = "/docs/[version]/api"
+
+/** Prerender the channel root, package pages and modules under a single release root. */
+export function apiRoutes(release?: string): Astro.AstroIntegration {
+  const root = prefix + (release ? "/releases/" + release : "")
   return {
     name: "api-pages",
     hooks: {
@@ -13,8 +16,8 @@ export function apiRoutes(release?: string): AstroIntegration {
           ["/[package]/[...module]", "Module"],
         ] as const) {
           injectRoute({
-            pattern: prefix + suffix,
-            entrypoint: fileURLToPath(
+            pattern: root + suffix,
+            entrypoint: Url.fileURLToPath(
               new URL("./pages/" + page + ".astro", import.meta.url),
             ),
             prerender: true,
@@ -25,12 +28,12 @@ export function apiRoutes(release?: string): AstroIntegration {
   }
 }
 
-export function apiDelivery(remote: boolean): AstroIntegration {
+/** Local builds serve current pages statically. Remote builds also route current pages through the Worker. */
+export function apiDelivery(remote: boolean): Astro.AstroIntegration {
   return {
     name: "api-delivery",
     hooks: {
       "astro:config:setup": ({ injectRoute }) => {
-        const prefix = "/docs/[version]/api"
         const patterns = remote
           ? [prefix + "/[...path]"]
           : [prefix + "/releases.json", prefix + "/releases/[...path]"]

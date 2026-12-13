@@ -23,7 +23,9 @@ test("resolves each selector through its own render and streams immutable assets
   const bucket: Bucket = {
     get: async (key) => {
       const bytes = files.get(key)
-      if (!bytes) return null
+      if (!bytes) {
+        return null
+      }
       return {
         body: new Response(bytes).body!,
         text: async () => bytes,
@@ -73,5 +75,42 @@ test("distinguishes unavailable storage from an absent release", async () => {
     Effect.flip(serve(bucket, "/docs/v4/api", false)),
   )
   assert.equal(error._tag, "BucketError")
-  if (error._tag === "BucketError") assert.equal(error.key, "catalog/v4.json")
+  if (error._tag === "BucketError") {
+    assert.equal(error.key, "catalog/v4.json")
+  }
+})
+
+test("lists only releases in the requested channel in descending semantic order", async () => {
+  const versions = [
+    "4.2.0-beta.2",
+    "3.9.0",
+    "4.2.0-beta.10",
+    "4.2.0-rc.1",
+    "4.2.0",
+    "4.10.0",
+    "4.2.0-beta",
+    "4.2.0-1",
+  ]
+  const releases = Object.fromEntries(
+    versions.map((version) => [version, "c".repeat(64)]),
+  )
+  const bucket: Bucket = {
+    get: async () => ({
+      body: new ReadableStream(),
+      httpEtag: '"test"',
+      text: async () => JSON.stringify({ releases }),
+    }),
+  }
+  const path = "/docs/v4/api/releases.json"
+  const response = await Effect.runPromise(serve(bucket, path, false))
+  assert.deepEqual(await response.json(), [
+    "4.10.0",
+    "4.2.0",
+    "4.2.0-rc.1",
+    "4.2.0-beta.10",
+    "4.2.0-beta.2",
+    "4.2.0-beta",
+    "4.2.0-1",
+  ])
+  assert.isNull((await Effect.runPromise(serve(bucket, path, true))).body)
 })

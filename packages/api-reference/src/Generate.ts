@@ -1,10 +1,7 @@
+import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import { fingerprint } from "./Fingerprint.ts"
 import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
-import {
-  EffectRepository,
-  Release,
-  channelOf,
-} from "@website/domain/ApiReference"
+import { EffectRepository } from "@website/domain/ApiReference"
 import * as Schema from "effect/Schema"
 import { CommandRunner, layer as layerCommandRunner } from "./Process.ts"
 import { createHash } from "node:crypto"
@@ -145,9 +142,10 @@ async function generate(
     ?.manifest.version
   if (
     release !== undefined &&
-    (!Schema.is(Release)(release) || channelOf(release) !== options.version)
-  )
+    !ReleaseVersion.belongsTo(options.version, release)
+  ) {
     throw new Error("Effect package version does not match " + options.version)
+  }
   prepareOutputDirectory(outputDirectory)
   const packageManifests = []
 
