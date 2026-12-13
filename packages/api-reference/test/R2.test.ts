@@ -31,15 +31,17 @@ it.effect(
               "https://test.r2.cloudflarestorage.com/docs/api-assets/a%20%23%25.js",
             )
             assert.match(request.headers.authorization!, /^AWS4-HMAC-SHA256 /)
-            if (request.method === "GET")
+            if (request.method === "GET") {
               return HttpClientResponse.fromWeb(
                 request,
                 new Response(bytes, { headers: { etag: '"version"' } }),
               )
+            }
             assert.equal(request.method, "PUT")
             assert.equal(request.body._tag, "Uint8Array")
-            if (request.body._tag === "Uint8Array")
+            if (request.body._tag === "Uint8Array") {
               assert.deepEqual(request.body.body, bytes)
+            }
             if (request.headers["if-none-match"] === "*") {
               assert.include(request.headers.authorization!, "if-none-match")
               return HttpClientResponse.fromWeb(
@@ -101,8 +103,9 @@ it.live("replays a signed conditional upload after a transient failure", () =>
           assert.include(request.headers.authorization!, "if-none-match")
           assert.equal(request.headers["if-none-match"], "*")
           assert.equal(request.body._tag, "Uint8Array")
-          if (request.body._tag === "Uint8Array")
+          if (request.body._tag === "Uint8Array") {
             assert.deepEqual(request.body.body, bytes)
+          }
           return HttpClientResponse.fromWeb(
             request,
             new Response(null, { status: ++attempts === 1 ? 503 : 200 }),

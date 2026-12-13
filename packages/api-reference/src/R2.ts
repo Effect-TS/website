@@ -96,13 +96,16 @@ const make = Effect.gen(function* () {
 
   const getObject = Effect.fn("R2.getObject")(function* (key: string) {
     const response = yield* execute(key, HttpClientRequest.get(url(key)))
-    if (response.status === 404) return Option.none<R2Object>()
-    if (response.status !== 200)
+    if (response.status === 404) {
+      return Option.none<R2Object>()
+    }
+    if (response.status !== 200) {
       return yield* new StorageError({
         key,
         operation: "GET",
         status: response.status,
       })
+    }
     const buffer = yield* response.arrayBuffer.pipe(
       Effect.mapError(
         () => new StorageError({ key, operation: "read object" }),
@@ -126,13 +129,16 @@ const make = Effect.gen(function* () {
         body: HttpBody.uint8Array(bytes),
       }),
     )
-    if (response.status === 412) return false
-    if (response.status !== 200)
+    if (response.status === 412) {
+      return false
+    }
+    if (response.status !== 200) {
       return yield* new StorageError({
         key,
         operation: "PUT",
         status: response.status,
       })
+    }
     return true
   })
 

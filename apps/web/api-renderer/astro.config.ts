@@ -2,7 +2,7 @@ import { apiRoutes } from "../src/features/api-reference/routes"
 import { fileURLToPath } from "node:url"
 import { Config, Effect, Option } from "effect"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { prepareRender } from "@website/api-reference/Publish"
+import * as Publish from "@website/api-reference/Publish"
 import type { AstroUserConfig } from "astro"
 import { Release } from "@website/domain/ApiReference"
 import web from "../astro.config"
@@ -49,10 +49,16 @@ export default {
       name: "api-renderer",
       hooks: {
         "astro:build:done": ({ dir }) =>
-          api.channels.pipe(
-            Effect.flatMap((channels) =>
-              prepareRender(fileURLToPath(dir), channels, release),
-            ),
+          Effect.gen(function* () {
+            const publisher = yield* Publish.Publisher
+            const channels = yield* api.channels
+            yield* publisher.prepareRender(
+              fileURLToPath(dir),
+              channels,
+              release,
+            )
+          }).pipe(
+            Effect.provide(Publish.layer),
             Effect.provide(NodeServices.layer),
             Effect.runPromise,
           ),

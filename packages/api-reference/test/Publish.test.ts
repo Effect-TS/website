@@ -3,8 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Option, Path, Schema } from "effect"
 import {
   layerR2,
-  prepareRender,
-  publishRender,
+  Publisher,
+  layer as layerPublisher,
   PublicationStore,
 } from "../src/Publish.ts"
 import { R2, StorageError } from "../src/R2.ts"
@@ -56,8 +56,9 @@ layer(NodeServices.layer)("Publish", (it) => {
         const store = PublicationStore.of({
           catalog: () => Effect.sync(() => ({ value: catalog, etag: "old" })),
           stage: Effect.fnUntraced(function* (key: string) {
-            if (fail && key.includes("Array/"))
+            if (fail && key.includes("Array/")) {
               return yield* new StorageError({ key, operation: "stage" })
+            }
             staged.add(key)
           }),
           commit: (_, value, etag) =>
@@ -69,7 +70,8 @@ layer(NodeServices.layer)("Publish", (it) => {
         })
         const runner = yield* CommandRunner.make
         let target = "e".repeat(40)
-        const publish = publishRender(dir, "v4").pipe(
+        const publisher = yield* Publisher.pipe(Effect.provide(layerPublisher))
+        const publish = publisher.publishRender(dir, "v4").pipe(
           Effect.provideService(PublicationStore, store),
           Effect.provideService(CommandRunner, {
             ...runner,
@@ -82,7 +84,7 @@ layer(NodeServices.layer)("Publish", (it) => {
           yield* fs.makeDirectory(join(dir, path), { recursive: true })
           yield* fs.writeFileString(join(dir, path, "index.html"), path)
         }
-        yield* prepareRender(dir, channels, release)
+        yield* publisher.prepareRender(dir, channels, release)
         assert.equal((yield* Effect.flip(publish))._tag, "InvalidReleaseTag")
         assert.equal(staged.size, 0)
         target = revision
@@ -102,7 +104,7 @@ layer(NodeServices.layer)("Publish", (it) => {
         assert.isUndefined(pageKey(catalog, "v4", "../catalog"))
         assert.equal(yield* publish, id)
         yield* fs.writeFileString(join(dir, base, "index.html"), "changed")
-        yield* prepareRender(dir, channels, release)
+        yield* publisher.prepareRender(dir, channels, release)
         assert.equal((yield* Effect.flip(publish))._tag, "ImmutableRelease")
         assert.equal(commits, 1)
       }),
@@ -128,13 +130,17 @@ test.effect(
           ),
         putObjectIfAbsent: (key, bytes) =>
           Effect.sync(() => {
-            if (objects.has(key)) return false
+            if (objects.has(key)) {
+              return false
+            }
             objects.set(key, bytes)
             return true
           }),
         putObjectIfMatch: (key, bytes, etag) =>
           Effect.sync(() => {
-            if (etag !== '"current"') return false
+            if (etag !== '"current"') {
+              return false
+            }
             objects.set(key, bytes)
             return true
           }),
@@ -145,7 +151,7 @@ test.effect(
       )
       const empty = yield* store.catalog(key)
       assert.deepEqual(empty, { value: { releases: {} } })
-      yield* store.commit(key, empty.value)
+      yield* store.commit(key, empty.value, empty.etag)
       assert.equal(
         (yield* Effect.flip(store.commit(key, empty.value)))._tag,
         "CatalogConflict",

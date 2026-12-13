@@ -288,12 +288,12 @@ const publishRenderCommand = Command.make("publish-render", {
   Command.withDescription("Verify and publish a standalone API render to R2"),
   Command.withHandler(({ data, version }) =>
     Effect.gen(function* () {
-      const { publishRender, layerR2 } = yield* Effect.promise(
-        () => import("./Publish.ts"),
-      )
-      const id = yield* publishRender(data, version).pipe(
+      const Publish = yield* Effect.promise(() => import("./Publish.ts"))
+      const id = yield* Publish.Publisher.use((publisher) =>
+        publisher.publishRender(data, version),
+      ).pipe(
         Effect.provide(
-          Layer.merge(layerR2, Process.layer).pipe(
+          Layer.mergeAll(Publish.layer, Publish.layerR2, Process.layer).pipe(
             Layer.provide(R2.layer),
             Layer.provide(FetchHttpClient.layer),
           ),
