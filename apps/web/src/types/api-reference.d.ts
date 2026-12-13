@@ -6,7 +6,7 @@ declare module "virtual:api-vote-modules" {
 declare module "virtual:api-dataset" {
   import type { Manifest } from "@website/api-reference/Dataset"
   const dataset: {
-    readonly release?: string
+    readonly release?: string | undefined
     readonly directory: string
     readonly channels: Manifest["channels"]
   }

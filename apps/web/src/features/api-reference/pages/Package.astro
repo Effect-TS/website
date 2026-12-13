@@ -22,7 +22,7 @@ export const prerender = true
 export const getStaticPaths = (async () => {
   const digests = apiReferenceDigests(entries)
   return Array.from(packages.values(), (modules) => {
-    const data = modules[0]!.data
+    const data = modules[0].data
     const { version, packageSlug } = data
     return {
       params: { version, package: packageSlug },
@@ -59,7 +59,7 @@ const displayName = pkg.name.replace("@effect/", "")
 <DocShell
   title={`${pkg.name} API Reference | Effect`}
   description={pkg.description}
-  ogImageVersion={packageMetadataDigest(modules[0]!.data)}
+  ogImageVersion={packageMetadataDigest(modules[0].data)}
   activeSlug="api"
   version={version}
   versionLinks={versionLinks}
