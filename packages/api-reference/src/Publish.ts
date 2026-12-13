@@ -3,7 +3,7 @@ import { Release, Version, channelOf } from "@website/domain/ApiReference"
 import type { Manifest } from "./Dataset.ts"
 import { CommandRunner } from "./Process.ts"
 import { verifyReleaseTag } from "./ReleaseTag.ts"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { HttpClient, HttpClientRequest } from "effect/http"
 import {
   Config,
   Context,
@@ -18,6 +18,151 @@ import {
 import { AwsClient } from "aws4fetch"
 import { Digest, digest, verify, IntegrityError } from "./Artifacts.ts"
 import { Catalog, apiRoot, RenderId } from "./Release.ts"
+
+export class PublicationStore extends Context.Service<
+  PublicationStore,
+  {
+    readonly catalog: (
+      key: string,
+    ) => Effect.Effect<
+      { value: Catalog; etag?: string },
+      StorageError | Schema.SchemaError
+    >
+
+    readonly stage: (
+      key: string,
+      bytes: Uint8Array,
+      hash: string,
+    ) => Effect.Effect<void, StorageError | IntegrityError>
+
+    readonly commit: (
+      key: string,
+      value: Catalog,
+      etag?: string,
+    ) => Effect.Effect<
+      void,
+      StorageError | CatalogConflict | Schema.SchemaError
+    >
+  }
+>()("@website/api-reference/PublicationStore") {}
+
+const makeR2 = Effect.gen(function* () {
+  const account = yield* Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID")
+  const bucket = yield* Config.NonEmptyString("API_REFERENCE_BUCKET")
+
+  const signer = new AwsClient({
+    accessKeyId: Redacted.value(yield* Config.Redacted("R2_ACCESS_KEY_ID")),
+    secretAccessKey: Redacted.value(
+      yield* Config.Redacted("R2_SECRET_ACCESS_KEY"),
+    ),
+    region: "auto",
+    service: "s3",
+  })
+
+  const httpClient = yield* HttpClient.HttpClient
+
+  const client = httpClient.pipe(
+    HttpClient.retryTransient({
+      schedule: Schedule.exponential(100),
+      times: 3,
+    }),
+  )
+
+  const request = Effect.fn("PublicationStore.request")(function* (
+    key: string,
+    put?: { bytes: Uint8Array; condition: Record<string, string> },
+  ) {
+    const url = `https://${account}.r2.cloudflarestorage.com/${bucket}/${key.split("/").map(encodeURIComponent).join("/")}`
+    const operation = put ? "PUT" : "GET"
+    const signed = yield* Effect.tryPromise({
+      try: () =>
+        signer.sign(
+          url,
+          put
+            ? {
+                method: "PUT",
+                body: new Uint8Array(put.bytes),
+                headers: put.condition,
+              }
+            : {},
+        ),
+      catch: (cause) => new StorageError({ key, operation: "sign", cause }),
+    })
+    // Use bytes so retries can replay the signed upload.
+    const req = HttpClientRequest.make(operation)(signed.url, {
+      headers: signed.headers,
+    })
+    const response = yield* client
+      .execute(put ? HttpClientRequest.bodyUint8Array(req, put.bytes) : req)
+      .pipe(Effect.mapError(() => new StorageError({ key, operation })))
+    if (
+      response.status !== 200 &&
+      !(put ? response.status === 412 : response.status === 404)
+    )
+      return yield* new StorageError({
+        key,
+        operation,
+        status: response.status,
+      })
+    return response
+  })
+
+  const catalog = Effect.fn("R2.catalog")(function* (key: string) {
+    const response = yield* request(key)
+    if (response.status === 404) return { value: { releases: {} } }
+    const etag = response.headers.etag
+    if (!etag)
+      return yield* new StorageError({
+        key,
+        operation: "read catalog etag",
+      })
+    const text = yield* response.text.pipe(
+      Effect.mapError(
+        () => new StorageError({ key, operation: "read catalog" }),
+      ),
+    )
+    return { value: yield* Schema.decodeEffect(catalogJson)(text), etag }
+  })
+
+  const stage = Effect.fn("R2.stage")(function* (
+    key: string,
+    bytes: Uint8Array,
+    hash: string,
+  ) {
+    // A pre-existing object must pass the same read-back check as a new upload.
+    yield* request(key, { bytes, condition: { "If-None-Match": "*" } })
+    const check = yield* request(key)
+    if (check.status === 404)
+      return yield* new StorageError({
+        key,
+        operation: "verify",
+        status: check.status,
+      })
+    const buffer = yield* check.arrayBuffer.pipe(
+      Effect.mapError(() => new StorageError({ key, operation: "verify" })),
+    )
+    yield* verify(key, new Uint8Array(buffer), hash)
+  })
+
+  const commit = Effect.fn("R2.commit")(function* (
+    key: string,
+    value: Catalog,
+    etag?: string,
+  ) {
+    const bytes = new TextEncoder().encode(
+      yield* Schema.encodeEffect(catalogJson)(value),
+    )
+    const response = yield* request(key, {
+      bytes,
+      condition: etag ? { "If-Match": etag } : { "If-None-Match": "*" },
+    })
+    if (response.status === 412) return yield* new CatalogConflict({ key })
+  })
+
+  return PublicationStore.of({ catalog, stage, commit })
+})
+
+export const layerR2 = Layer.effect(PublicationStore, makeR2)
 
 const renderJson = Schema.fromJsonString(
   Schema.Struct({
@@ -124,28 +269,6 @@ export class CatalogConflict extends Schema.TaggedError<CatalogConflict>()(
   { key: Schema.String },
 ) {}
 
-export class PublicationStore extends Context.Service<
-  PublicationStore,
-  {
-    catalog(
-      key: string,
-    ): Effect.Effect<
-      { value: Catalog; etag?: string },
-      StorageError | Schema.SchemaError
-    >
-    stage(
-      key: string,
-      bytes: Uint8Array,
-      hash: string,
-    ): Effect.Effect<void, StorageError | IntegrityError>
-    commit(
-      key: string,
-      value: Catalog,
-      etag?: string,
-    ): Effect.Effect<void, StorageError | CatalogConflict | Schema.SchemaError>
-  }
->()("@website/api-reference/PublicationStore") {}
-
 export const publishRender = Effect.fn("Publisher.publishRender")(function* (
   dir: string,
   channel: string,
@@ -217,114 +340,3 @@ export const publishRender = Effect.fn("Publisher.publishRender")(function* (
 })
 
 const catalogJson = Schema.fromJsonString(Catalog)
-export const layerR2 = Layer.effect(
-  PublicationStore,
-  Effect.gen(function* () {
-    const account = yield* Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID")
-    const bucket = yield* Config.NonEmptyString("API_REFERENCE_BUCKET")
-    const signer = new AwsClient({
-      accessKeyId: Redacted.value(yield* Config.Redacted("R2_ACCESS_KEY_ID")),
-      secretAccessKey: Redacted.value(
-        yield* Config.Redacted("R2_SECRET_ACCESS_KEY"),
-      ),
-      region: "auto",
-      service: "s3",
-    })
-    const client = (yield* HttpClient.HttpClient).pipe(
-      HttpClient.retryTransient({
-        schedule: Schedule.exponential(100),
-        times: 3,
-      }),
-    )
-    const request = Effect.fn("R2.request")(function* (
-      key: string,
-      put?: { bytes: Uint8Array; condition: Record<string, string> },
-    ) {
-      const url = `https://${account}.r2.cloudflarestorage.com/${bucket}/${key.split("/").map(encodeURIComponent).join("/")}`
-      const operation = put ? "PUT" : "GET"
-      const signed = yield* Effect.tryPromise({
-        try: () =>
-          signer.sign(
-            url,
-            put
-              ? {
-                  method: "PUT",
-                  body: new Uint8Array(put.bytes),
-                  headers: put.condition,
-                }
-              : {},
-          ),
-        catch: (cause) => new StorageError({ key, operation: "sign", cause }),
-      })
-      // Use bytes so retries can replay the signed upload.
-      const req = HttpClientRequest.make(operation)(signed.url, {
-        headers: signed.headers,
-      })
-      const response = yield* client
-        .execute(put ? HttpClientRequest.bodyUint8Array(req, put.bytes) : req)
-        .pipe(Effect.mapError(() => new StorageError({ key, operation })))
-      if (
-        response.status !== 200 &&
-        !(put ? response.status === 412 : response.status === 404)
-      )
-        return yield* new StorageError({
-          key,
-          operation,
-          status: response.status,
-        })
-      return response
-    })
-    const catalog = Effect.fn("R2.catalog")(function* (key: string) {
-      const response = yield* request(key)
-      if (response.status === 404) return { value: { releases: {} } }
-      const etag = response.headers.etag
-      if (!etag)
-        return yield* new StorageError({
-          key,
-          operation: "read catalog etag",
-        })
-      const text = yield* response.text.pipe(
-        Effect.mapError(
-          () => new StorageError({ key, operation: "read catalog" }),
-        ),
-      )
-      return { value: yield* Schema.decodeEffect(catalogJson)(text), etag }
-    })
-    const stage = Effect.fn("R2.stage")(function* (
-      key: string,
-      bytes: Uint8Array,
-      hash: string,
-    ) {
-      // A pre-existing object must pass the same read-back check as a new upload.
-      yield* request(key, { bytes, condition: { "If-None-Match": "*" } })
-      const check = yield* request(key)
-      if (check.status === 404)
-        return yield* new StorageError({
-          key,
-          operation: "verify",
-          status: check.status,
-        })
-      const buffer = yield* check.arrayBuffer.pipe(
-        Effect.mapError(() => new StorageError({ key, operation: "verify" })),
-      )
-      yield* verify(key, new Uint8Array(buffer), hash)
-    })
-    const commit = Effect.fn("R2.commit")(function* (
-      key: string,
-      value: Catalog,
-      etag?: string,
-    ) {
-      const bytes = new TextEncoder().encode(
-        yield* Schema.encodeEffect(catalogJson)(value),
-      )
-      const response = yield* request(key, {
-        bytes,
-        condition: etag ? { "If-Match": etag } : { "If-None-Match": "*" },
-      })
-      if (response.status === 412) return yield* new CatalogConflict({ key })
-    })
-    return PublicationStore.of({ catalog, stage, commit })
-  }),
-)
-
-export const layerR2Live = layerR2.pipe(Layer.provide(FetchHttpClient.layer))

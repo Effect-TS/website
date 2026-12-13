@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { layer as layerCommandRunner } from "./Process.ts"
 
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Effect from "effect/Effect"
@@ -12,7 +12,8 @@ import * as CliConfig from "effect/cli/CliConfig"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
-import { Snapshot, layer as layerSnapshot } from "./Snapshot.ts"
+import * as Process from "./Process.ts"
+import * as Snapshot from "./Snapshot.ts"
 
 const write = Effect.fn("cli.write")(function* (value: string) {
   const stdio = yield* Stdio.Stdio
@@ -64,12 +65,14 @@ const identity = <
 
 const idCommand = Command.make("id", { v3, v4, generator }).pipe(
   Command.withDescription("Compute a deterministic snapshot ID"),
-  Command.withHandler((flags) =>
-    Snapshot.use((snapshot) => snapshot.id(identity(flags))).pipe(
-      Effect.flatMap(write),
-    ),
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const snapshotId = yield* snapshot.id(identity(flags))
+      return yield* write(snapshotId)
+    }),
   ),
-  Command.provide(layerSnapshot),
+  Command.provide(Snapshot.layer),
 )
 
 const createCommand = Command.make("create", {
@@ -81,17 +84,18 @@ const createCommand = Command.make("create", {
   websiteRevision,
 }).pipe(
   Command.withDescription("Create a snapshot manifest"),
-  Command.withHandler((flags) =>
-    Snapshot.use((snapshot) =>
-      snapshot.create({
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      yield* snapshot.create({
         ...identity(flags),
         data: flags.data,
         output: flags.output,
         websiteRevision: flags.websiteRevision,
-      }),
-    ),
+      })
+    }),
   ),
-  Command.provide(layerSnapshot),
+  Command.provide(Snapshot.layer),
 )
 
 const validateCommand = Command.make("validate", {
@@ -101,12 +105,14 @@ const validateCommand = Command.make("validate", {
   ),
 }).pipe(
   Command.withDescription("Validate a snapshot manifest and datasets"),
-  Command.withHandler(({ data, manifest }) =>
-    Snapshot.use((snapshot) => snapshot.validate(data, manifest)).pipe(
-      Effect.flatMap(write),
-    ),
+  Command.withHandler(
+    Effect.fnUntraced(function* ({ data, manifest }) {
+      const snapshot = yield* Snapshot.Snapshot
+      const snapshotId = yield* snapshot.validate(data, manifest)
+      return yield* write(snapshotId)
+    }),
   ),
-  Command.provide(layerSnapshot),
+  Command.provide(Snapshot.layer),
 )
 
 const prepareCommand = Command.make("prepare", {
@@ -120,9 +126,10 @@ const prepareCommand = Command.make("prepare", {
   generator,
 }).pipe(
   Command.withDescription("Resolve revisions and snapshot release state"),
-  Command.withHandler((flags) =>
-    Snapshot.use((snapshot) =>
-      snapshot.prepare({
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const prepared = yield* snapshot.prepare({
         eventName: flags.eventName,
         eventRepository: Option.getOrUndefined(flags.eventRepository),
         eventChannel: Option.getOrUndefined(flags.eventChannel),
@@ -131,16 +138,13 @@ const prepareCommand = Command.make("prepare", {
         v3: Option.getOrElse(flags.v3, () => ""),
         v4: Option.getOrElse(flags.v4, () => ""),
         generator: Option.getOrUndefined(flags.generator),
-      }),
-    ).pipe(
-      Effect.flatMap((prepared) =>
-        write(
-          `v3=${prepared.v3}\nv4=${prepared.v4}\ngenerator=${prepared.generator}\nid=${prepared.id}\ntag=${prepared.tag}\npublished=${String(prepared.published)}\n`,
-        ),
-      ),
-    ),
+      })
+      return yield* write(
+        `v3=${prepared.v3}\nv4=${prepared.v4}\ngenerator=${prepared.generator}\nid=${prepared.id}\ntag=${prepared.tag}\npublished=${String(prepared.published)}\n`,
+      )
+    }),
   ),
-  Command.provide(layerSnapshot),
+  Command.provide(Snapshot.layer),
 )
 
 const packageCommand = Command.make("package", {
@@ -153,18 +157,20 @@ const packageCommand = Command.make("package", {
   expectedId,
 }).pipe(
   Command.withDescription("Create and verify snapshot release assets"),
-  Command.withHandler((flags) =>
-    Snapshot.use((snapshot) =>
-      snapshot.package({
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const snapshotId = yield* snapshot.package({
         ...identity(flags),
         data: flags.data,
         output: flags.output,
         websiteRevision: flags.websiteRevision,
         expectedId: flags.expectedId,
-      }),
-    ).pipe(Effect.flatMap(write)),
+      })
+      return yield* write(snapshotId)
+    }),
   ),
-  Command.provide(layerSnapshot),
+  Command.provide(Snapshot.layer),
 )
 
 const publishCommand = Command.make("publish", {
@@ -178,17 +184,19 @@ const publishCommand = Command.make("publish", {
   expectedId,
 }).pipe(
   Command.withDescription("Publish snapshot release assets"),
-  Command.withHandler((flags) =>
-    Snapshot.use((snapshot) =>
-      snapshot.publish({
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const snapshotId = yield* snapshot.publish({
         ...identity(flags),
         repository: flags.repository,
         assets: flags.assets,
         expectedId: flags.expectedId,
-      }),
-    ).pipe(Effect.flatMap(write)),
+      })
+      return yield* write(snapshotId)
+    }),
   ),
-  Command.provide(layerSnapshot),
+  Command.provide(Snapshot.layer),
 )
 
 const resolveCommand = Command.make("resolve", {
@@ -196,12 +204,17 @@ const resolveCommand = Command.make("resolve", {
   tag: optionalString("tag", "Requested snapshot release tag"),
 }).pipe(
   Command.withDescription("Resolve a published snapshot tag"),
-  Command.withHandler(({ repository, tag }) =>
-    Snapshot.use((snapshot) =>
-      snapshot.resolve(repository, Option.getOrUndefined(tag)),
-    ).pipe(Effect.flatMap(write)),
+  Command.withHandler(
+    Effect.fnUntraced(function* ({ repository, tag }) {
+      const snapshot = yield* Snapshot.Snapshot
+      const snapshotId = yield* snapshot.resolve(
+        repository,
+        Option.getOrUndefined(tag),
+      )
+      return yield* write(snapshotId)
+    }),
   ),
-  Command.provide(layerSnapshot),
+  Command.provide(Snapshot.layer),
 )
 
 const snapshotCommand = Command.make("snapshot").pipe(
@@ -274,11 +287,15 @@ const publishRenderCommand = Command.make("publish-render", {
   Command.withDescription("Verify and publish a standalone API render to R2"),
   Command.withHandler(({ data, version }) =>
     Effect.gen(function* () {
-      const { publishRender, layerR2Live } = yield* Effect.promise(
+      const { publishRender, layerR2 } = yield* Effect.promise(
         () => import("./Publish.ts"),
       )
       const id = yield* publishRender(data, version).pipe(
-        Effect.provide(Layer.merge(layerR2Live, layerCommandRunner)),
+        Effect.provide(
+          Layer.merge(layerR2, Process.layer).pipe(
+            Layer.provide(FetchHttpClient.layer),
+          ),
+        ),
       )
       yield* write(id + "\n")
     }),
