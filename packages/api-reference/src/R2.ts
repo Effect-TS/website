@@ -1,0 +1,148 @@
+import * as Aws4Fetch from "aws4fetch"
+import * as Config from "effect/Config"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as HttpBody from "effect/http/HttpBody"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
+
+export class R2 extends Context.Service<
+  R2,
+  {
+    readonly getObject: (
+      key: string,
+    ) => Effect.Effect<Option.Option<R2Object>, StorageError>
+    readonly putObjectIfAbsent: (
+      key: string,
+      bytes: Uint8Array,
+    ) => Effect.Effect<boolean, StorageError>
+    readonly putObjectIfMatch: (
+      key: string,
+      bytes: Uint8Array,
+      etag: string,
+    ) => Effect.Effect<boolean, StorageError>
+  }
+>()("@website/api-reference/R2") {}
+
+export interface R2Object {
+  readonly bytes: Uint8Array
+  readonly etag: string | undefined
+}
+
+export class StorageError extends Schema.TaggedError<StorageError>()(
+  "StorageError",
+  {
+    key: Schema.String,
+    operation: Schema.String,
+    status: Schema.optional(Schema.Number),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+const make = Effect.gen(function* () {
+  const account = yield* Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID")
+  const bucket = yield* Config.NonEmptyString("API_REFERENCE_BUCKET")
+  const url = (key: string) =>
+    `https://${account}.r2.cloudflarestorage.com/${bucket}/${key.split("/").map(encodeURIComponent).join("/")}`
+
+  const signer = new Aws4Fetch.AwsClient({
+    accessKeyId: Redacted.value(yield* Config.Redacted("R2_ACCESS_KEY_ID")),
+    secretAccessKey: Redacted.value(
+      yield* Config.Redacted("R2_SECRET_ACCESS_KEY"),
+    ),
+    region: "auto",
+    service: "s3",
+  })
+
+  const signRequest = Effect.fnUntraced(function* (
+    request: HttpClientRequest.HttpClientRequest,
+  ) {
+    const signed = yield* Effect.tryPromise(() =>
+      signer.sign(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body:
+          request.body._tag === "Uint8Array"
+            ? new Uint8Array(request.body.body)
+            : null,
+      }),
+    )
+    return HttpClientRequest.setHeaders(request, signed.headers)
+  })
+
+  const client = (yield* HttpClient.HttpClient).pipe(
+    HttpClient.mapRequestEffect(signRequest),
+    HttpClient.retryTransient({
+      schedule: Schedule.exponential(100),
+      times: 3,
+    }),
+  )
+
+  const execute = (key: string, request: HttpClientRequest.HttpClientRequest) =>
+    client
+      .execute(request)
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "UnknownError"
+            ? new StorageError({ key, operation: "sign", cause: error.cause })
+            : new StorageError({ key, operation: request.method }),
+        ),
+      )
+
+  const getObject = Effect.fn("R2.getObject")(function* (key: string) {
+    const response = yield* execute(key, HttpClientRequest.get(url(key)))
+    if (response.status === 404) return Option.none<R2Object>()
+    if (response.status !== 200)
+      return yield* new StorageError({
+        key,
+        operation: "GET",
+        status: response.status,
+      })
+    const buffer = yield* response.arrayBuffer.pipe(
+      Effect.mapError(
+        () => new StorageError({ key, operation: "read object" }),
+      ),
+    )
+    return Option.some({
+      bytes: new Uint8Array(buffer),
+      etag: response.headers.etag,
+    })
+  })
+
+  const putObject = Effect.fn("R2.putObject")(function* (
+    key: string,
+    bytes: Uint8Array,
+    headers: { "If-None-Match": "*" } | { "If-Match": string },
+  ) {
+    const response = yield* execute(
+      key,
+      HttpClientRequest.put(url(key), {
+        headers,
+        body: HttpBody.uint8Array(bytes),
+      }),
+    )
+    if (response.status === 412) return false
+    if (response.status !== 200)
+      return yield* new StorageError({
+        key,
+        operation: "PUT",
+        status: response.status,
+      })
+    return true
+  })
+
+  return R2.of({
+    getObject,
+    putObjectIfAbsent: (key, bytes) =>
+      putObject(key, bytes, { "If-None-Match": "*" }),
+    putObjectIfMatch: (key, bytes, etag) =>
+      putObject(key, bytes, { "If-Match": etag }),
+  })
+})
+
+export const layer = Layer.effect(R2, make)

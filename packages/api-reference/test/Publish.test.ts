@@ -1,18 +1,16 @@
-import { HttpClient, HttpClientResponse } from "effect/http"
 import { assert, it as test, layer } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { ConfigProvider, Effect, FileSystem, Path } from "effect"
+import { Effect, FileSystem, Option, Path, Schema } from "effect"
 import {
-  StorageError,
   layerR2,
   prepareRender,
   publishRender,
   PublicationStore,
 } from "../src/Publish.ts"
+import { R2, StorageError } from "../src/R2.ts"
 import { CommandRunner } from "../src/Process.ts"
 import { Manifest } from "../src/Dataset.ts"
 import { RenderId } from "../src/Release.ts"
-import { Schema } from "effect"
 import { digest } from "../src/Artifacts.ts"
 import { type Catalog, pageKey } from "../src/Release.ts"
 
@@ -111,62 +109,63 @@ layer(NodeServices.layer)("Publish", (it) => {
   )
 })
 
-const config = ConfigProvider.fromUnknown({
-  CLOUDFLARE_ACCOUNT_ID: "test",
-  API_REFERENCE_BUCKET: "docs",
-  R2_ACCESS_KEY_ID: "example",
-  R2_SECRET_ACCESS_KEY: "example",
-})
-
 test.effect(
-  "R2 checks pre-existing bytes and rejects a stale catalog etag",
+  "checks existing bytes and rejects stale or competing catalog writes",
   () =>
     Effect.gen(function* () {
-      const store = yield* PublicationStore
       const key = "catalog/v4.json"
-      const { value, etag } = yield* store.catalog(key)
-      assert.equal(etag, '"previous"')
       const bytes = new TextEncoder().encode("existing")
+      const objects = new Map<string, Uint8Array>([
+        ["api-assets/app.js", bytes],
+      ])
+      const r2 = R2.of({
+        getObject: (key) =>
+          Effect.sync(() =>
+            Option.map(Option.fromUndefinedOr(objects.get(key)), (bytes) => ({
+              bytes,
+              etag: '"current"',
+            })),
+          ),
+        putObjectIfAbsent: (key, bytes) =>
+          Effect.sync(() => {
+            if (objects.has(key)) return false
+            objects.set(key, bytes)
+            return true
+          }),
+        putObjectIfMatch: (key, bytes, etag) =>
+          Effect.sync(() => {
+            if (etag !== '"current"') return false
+            objects.set(key, bytes)
+            return true
+          }),
+      })
+      const store = yield* PublicationStore.pipe(
+        Effect.provide(layerR2),
+        Effect.provideService(R2, r2),
+      )
+      const empty = yield* store.catalog(key)
+      assert.deepEqual(empty, { value: { releases: {} } })
+      yield* store.commit(key, empty.value)
+      assert.equal(
+        (yield* Effect.flip(store.commit(key, empty.value)))._tag,
+        "CatalogConflict",
+      )
+      const { value, etag } = yield* store.catalog(key)
+      assert.equal(etag, '"current"')
+      assert.equal(
+        (yield* Effect.flip(store.commit(key, value, '"stale"')))._tag,
+        "CatalogConflict",
+      )
+      const updated = { ...value, current: RenderId.make("b".repeat(64)) }
+      yield* store.commit(key, updated, etag)
+      assert.deepEqual((yield* store.catalog(key)).value, updated)
       yield* store.stage("api-assets/app.js", bytes, digest(bytes))
+      const changed = new TextEncoder().encode("different")
       const failed = yield* Effect.flip(
-        store.stage("api-assets/app.js", bytes, digest("different")),
+        store.stage("api-assets/app.js", changed, digest(changed)),
       )
       assert.equal(failed._tag, "IntegrityError")
-      const conflict = yield* Effect.flip(store.commit(key, value, etag))
-      assert.equal(conflict._tag, "CatalogConflict")
-    }).pipe(
-      Effect.provide(layerR2),
-      Effect.provideService(ConfigProvider.ConfigProvider, config),
-      Effect.provideService(
-        HttpClient.HttpClient,
-        HttpClient.make((request, url) =>
-          Effect.sync(() => {
-            assert.match(request.headers.authorization!, /^AWS4-HMAC-SHA256 /)
-            const catalog = url.pathname === "/docs/catalog/v4.json"
-            if (request.method === "PUT") {
-              assert.equal(
-                catalog
-                  ? request.headers["if-match"]
-                  : request.headers["if-none-match"],
-                catalog ? '"previous"' : "*",
-              )
-              assert.equal(request.body._tag, "Uint8Array")
-              return HttpClientResponse.fromWeb(
-                request,
-                new Response(null, { status: 412 }),
-              )
-            }
-            return HttpClientResponse.fromWeb(
-              request,
-              catalog
-                ? Response.json(
-                    { releases: {} },
-                    { headers: { etag: '"previous"' } },
-                  )
-                : new Response("existing"),
-            )
-          }),
-        ),
-      ),
-    ),
+      yield* store.stage("api-assets/new.js", changed, digest(changed))
+      assert.deepEqual(objects.get("api-assets/new.js"), changed)
+    }),
 )
