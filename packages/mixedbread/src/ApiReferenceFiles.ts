@@ -11,7 +11,7 @@ import {
   layerLocal,
 } from "@website/api-reference/Artifacts"
 import { compile } from "@website/api-reference/Compiler"
-import { loadDataset } from "@website/api-reference/Dataset"
+import { loadDataset, moduleEntries } from "@website/api-reference/Dataset"
 
 export interface LocalFile {
   readonly externalId: string
@@ -51,9 +51,10 @@ const generate = Effect.fn("ApiReferenceFiles.chunks")(function* (
   const current = yield* Config.option(
     Config.String("API_REFERENCE_CURRENT_DATASET"),
   )
-  const { entries } = Option.isSome(current)
+  const { channels } = Option.isSome(current)
     ? yield* loadDataset(current.value)
     : (yield* compile(apiReferenceDir)).manifest
+  const entries = moduleEntries(channels)
   if (entries.length === 0) {
     return yield* new UnknownError({
       cause: new Error(`No API reference dataset found in ${apiReferenceDir}`),

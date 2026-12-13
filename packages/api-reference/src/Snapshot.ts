@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
-import { Manifest } from "@website/domain/ApiReferenceSnapshot"
+import {
+  ApiReferenceDatasetManifest,
+  EffectRepository,
+} from "@website/domain/ApiReference"
+import { verifyReleaseTag } from "./ReleaseTag.ts"
+import {
+  Manifest,
+  Digest,
+  GitRevision,
+  SnapshotId,
+} from "@website/domain/ApiReferenceSnapshot"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
@@ -13,9 +23,6 @@ import * as Stream from "effect/Stream"
 import { GitHub, layer as layerGitHub } from "./GitHub.ts"
 import { CommandRunner, layer as layerCommandRunner } from "./Process.ts"
 
-const Revision = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))
-const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40,64}$/))
-const SnapshotId = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))
 const SnapshotTag = Schema.String.check(
   Schema.isPattern(/^api-reference-[a-f0-9]{64}$/),
 )
@@ -24,9 +31,12 @@ const ManifestJson = Schema.fromJsonString(Manifest)
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url))
 const generatorFiles = [
   "packages/api-reference/src/Generate.ts",
+  "packages/api-reference/src/Fingerprint.ts",
+  "packages/api-reference/src/SourceLocation.ts",
   "packages/api-reference/src/Snapshot.ts",
   "packages/api-reference/src/GitHub.ts",
   "packages/api-reference/src/Process.ts",
+  "packages/api-reference/src/ReleaseTag.ts",
   "packages/api-reference/package.json",
   "packages/domain/src/ApiReference.ts",
   "packages/domain/src/ApiReferenceSnapshot.ts",
@@ -64,10 +74,10 @@ export interface PublishInput extends IdentityInput {
 }
 
 export interface PreparedSnapshot {
-  readonly v3: string
-  readonly v4: string
+  readonly v3: GitRevision
+  readonly v4: GitRevision
   readonly generator: string
-  readonly id: string
+  readonly id: SnapshotId
   readonly tag: string
   readonly published: boolean
 }
@@ -119,18 +129,24 @@ export class Snapshot extends Context.Service<
       )
 
     const decodeRevision = (value: string, name: string) =>
-      decode(Revision, value, `--${name}; expected a full Git commit SHA`)
+      decode(GitRevision, value, `--${name}; expected a full Git commit SHA`)
     const decodeDigest = (value: string, name: string) =>
       decode(Digest, value, `--${name}; expected a hexadecimal digest`)
     const decodeSnapshotId = (value: string, name: string) =>
       decode(SnapshotId, value, `--${name}; expected a snapshot ID`)
 
-    const snapshotId = (generator: string, v3: string, v4: string) =>
-      createHash("sha256")
-        .update(
-          JSON.stringify({ schemaVersion: 1, generator, channels: { v3, v4 } }),
-        )
-        .digest("hex")
+    const snapshotId = (generator: string, v3: GitRevision, v4: GitRevision) =>
+      SnapshotId.make(
+        createHash("sha256")
+          .update(
+            JSON.stringify({
+              schemaVersion: 1,
+              generator,
+              channels: { v3, v4 },
+            }),
+          )
+          .digest("hex"),
+      )
 
     const generatorDigest = Effect.fn("Snapshot.generatorDigest")(function* (
       provided?: string,
@@ -175,18 +191,13 @@ export class Snapshot extends Context.Service<
 
     const validateDatasets = Effect.fn("Snapshot.validateDatasets")(function* (
       dataDirectory: string,
-      revisions: { readonly v3: string; readonly v4: string },
+      revisions: { readonly v3: GitRevision; readonly v4: GitRevision },
     ) {
-      const DatasetManifest = Schema.Struct({
-        datasetSchemaVersion: Schema.Literal(1),
-        channel: Schema.Literals(["v3", "v4"]),
-        revision: Revision,
-      })
-      for (const channel of ["v3", "v4"] as const) {
+      const readChannel = Effect.fnUntraced(function* (channel: "v3" | "v4") {
         const manifestPath = path.join(dataDirectory, channel, "manifest.json")
         const source = yield* fs.readFileString(manifestPath)
         const manifest = yield* Schema.decodeUnknownEffect(
-          Schema.fromJsonString(DatasetManifest),
+          Schema.fromJsonString(ApiReferenceDatasetManifest),
         )(source).pipe(
           Effect.mapError(
             (cause) =>
@@ -206,7 +217,14 @@ export class Snapshot extends Context.Service<
             message: `API reference dataset revision mismatch for ${channel}: expected ${revisions[channel]}, received ${manifest.revision}`,
           })
         }
-      }
+        return {
+          revision: manifest.revision,
+          release:
+            manifest.release ??
+            manifest.packages.find((pkg) => pkg.name === "effect")?.version,
+        }
+      })
+      return yield* Effect.all({ v3: readChannel("v3"), v4: readChannel("v4") })
     })
 
     const validateManifest = Effect.fn("Snapshot.validateManifest")(function* (
@@ -224,11 +242,18 @@ export class Snapshot extends Context.Service<
           message: `API reference snapshot ID mismatch: expected ${expectedId}, received ${manifest.snapshotId}`,
         })
       }
-      yield* validateDatasets(dataDirectory, {
+      const channels = yield* validateDatasets(dataDirectory, {
         v3: manifest.channels.v3.revision,
         v4: manifest.channels.v4.revision,
       })
-      return manifest.snapshotId
+      for (const channel of ["v3", "v4"] as const) {
+        const expected = manifest.channels[channel].release
+        if (expected !== undefined && expected !== channels[channel].release)
+          return yield* new SnapshotError({
+            message: "Release mismatch for " + channel,
+          })
+      }
+      return { id: manifest.snapshotId, channels }
     })
 
     const createManifest = Effect.fn("Snapshot.createManifest")(function* (
@@ -241,7 +266,7 @@ export class Snapshot extends Context.Service<
         input.websiteRevision,
         "website-revision",
       )
-      yield* validateDatasets(dataDirectory, { v3, v4 })
+      const channels = yield* validateDatasets(dataDirectory, { v3, v4 })
       const now = yield* DateTime.now
       yield* fs.writeFileString(
         output,
@@ -252,7 +277,7 @@ export class Snapshot extends Context.Service<
             generatedAt: DateTime.formatIso(now),
             websiteRevision,
             generator,
-            channels: { v3: { revision: v3 }, v4: { revision: v4 } },
+            channels,
           },
           null,
           2,
@@ -293,13 +318,13 @@ export class Snapshot extends Context.Service<
           message: `API reference snapshot checksum mismatch: expected ${match[1]}, received ${actual}`,
         })
       }
-      yield* Effect.scoped(
+      return yield* Effect.scoped(
         Effect.gen(function* () {
           const directory_ = yield* fs.makeTempDirectoryScoped({
             prefix: "api-reference-assets-",
           })
           yield* process.run("tar", ["-xzf", archive, "-C", directory_])
-          const id = yield* validateManifest(
+          const { id, channels } = yield* validateManifest(
             path.join(directory_, "api-reference"),
             path.join(directory, "manifest.json"),
           )
@@ -308,6 +333,7 @@ export class Snapshot extends Context.Service<
               message: `API reference snapshot assets do not match the expected ID: expected ${expectedId}, received ${id}`,
             })
           }
+          return channels
         }),
       )
     })
@@ -339,7 +365,9 @@ export class Snapshot extends Context.Service<
     const validate = (data: string, manifest: string) =>
       mapSnapshotError(
         "Unable to validate API reference snapshot",
-        validateManifest(path.resolve(data), path.resolve(manifest)),
+        validateManifest(path.resolve(data), path.resolve(manifest)).pipe(
+          Effect.map((value) => value.id),
+        ),
       )
 
     const prepare = (input: PrepareInput) =>
@@ -349,7 +377,7 @@ export class Snapshot extends Context.Service<
           let v3 = input.v3
           let v4 = input.v4
           if (input.eventName === "repository_dispatch") {
-            if (input.eventRepository !== "Effect-TS/effect") {
+            if (input.eventRepository !== EffectRepository) {
               return yield* new SnapshotError({
                 message:
                   "API reference dispatch must identify Effect-TS/effect as its source repository",
@@ -402,6 +430,21 @@ export class Snapshot extends Context.Service<
                 return manifest
               }),
             )
+            // A replay is safe. A delayed or divergent dispatch must not move a
+            // channel backwards. Explicit workflow_dispatch remains the rollback path.
+            const prior = previous.channels[input.eventChannel].revision
+            if (prior !== revision) {
+              const status = yield* process.run("gh", [
+                "api",
+                `repos/${EffectRepository}/compare/${prior}...${revision}?per_page=1`,
+                "--jq",
+                ".status",
+              ])
+              if (status.trim() !== "ahead")
+                return yield* new SnapshotError({
+                  message: `Refusing to move ${input.eventChannel} from ${prior} to ${revision} (${status.trim()}). Use a manual dispatch for a rollback.`,
+                })
+            }
             v3 =
               input.eventChannel === "v3"
                 ? revision
@@ -490,7 +533,15 @@ export class Snapshot extends Context.Service<
             })
           }
           const assets = path.resolve(input.assets)
-          yield* validateAssets(assets, expectedId)
+          const channels = yield* validateAssets(assets, expectedId)
+          for (const [channel, identity] of Object.entries(channels)) {
+            yield* verifyReleaseTag(
+              process.run,
+              channel,
+              identity.release,
+              identity.revision,
+            )
+          }
           const tag = `api-reference-${identity_.id}`
           const release = yield* github.releaseState(input.repository, tag)
           if (release !== undefined && !release.isDraft) {

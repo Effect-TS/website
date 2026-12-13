@@ -9,6 +9,10 @@ import {
   publishRender,
   PublicationStore,
 } from "../src/Publish.ts"
+import { CommandRunner } from "../src/Process.ts"
+import { Manifest } from "../src/Dataset.ts"
+import { RenderId } from "../src/Release.ts"
+import { Schema } from "effect"
 import { digest } from "../src/Artifacts.ts"
 import { type Catalog, pageKey } from "../src/Release.ts"
 
@@ -22,23 +26,32 @@ layer(NodeServices.layer)("Publish", (it) => {
         const dir = yield* fs.makeTempDirectoryScoped()
         const release = "4.2.1"
         const base = "docs/v4/api/releases/" + release
-        const entry = {
-          id: "v4/effect/Array",
-          digest: digest("a"),
-          data: {
-            version: "v4",
-            packageSlug: "effect",
-            modulePath: "Array",
-            revision: "a".repeat(40),
-            packageVersion: release,
-            packageName: "effect",
-            packageSourceUrl: "",
-            packageNpmUrl: "",
-            packageDescription: "",
-            packageModuleCount: 1,
+        const revision = "a".repeat(40)
+        const { channels } = yield* Schema.decodeUnknownEffect(Manifest)({
+          format: 3,
+          channels: {
+            v4: {
+              repository: "Effect-TS/effect",
+              revision,
+              release,
+              packages: [
+                {
+                  name: "effect",
+                  slug: "effect",
+                  version: release,
+                  description: "",
+                  source: { directory: "packages/effect" },
+                  npmUrl: "",
+                  modules: [{ path: "Array", digest: digest("a") }],
+                },
+              ],
+            },
           },
+        })
+        let catalog: Catalog = {
+          releases: {},
+          current: RenderId.make("b".repeat(64)),
         }
-        let catalog: Catalog = { releases: {}, current: "b".repeat(64) }
         let fail = true
         let commits = 0
         const staged = new Set<string>()
@@ -56,8 +69,14 @@ layer(NodeServices.layer)("Publish", (it) => {
               catalog = value
             }),
         })
+        const runner = yield* CommandRunner.make
+        let target = "e".repeat(40)
         const publish = publishRender(dir, "v4").pipe(
           Effect.provideService(PublicationStore, store),
+          Effect.provideService(CommandRunner, {
+            ...runner,
+            run: () => Effect.succeed(target + "\trefs/tags/effect@4.2.1\n"),
+          }),
         )
         yield* fs.makeDirectory(join(dir, "api-assets"))
         yield* fs.writeFileString(join(dir, "api-assets/app.js"), "app")
@@ -65,7 +84,10 @@ layer(NodeServices.layer)("Publish", (it) => {
           yield* fs.makeDirectory(join(dir, path), { recursive: true })
           yield* fs.writeFileString(join(dir, path, "index.html"), path)
         }
-        yield* prepareRender(dir, [entry], release)
+        yield* prepareRender(dir, channels, release)
+        assert.equal((yield* Effect.flip(publish))._tag, "InvalidReleaseTag")
+        assert.equal(staged.size, 0)
+        target = revision
         assert.equal((yield* Effect.flip(publish))._tag, "StorageError")
         assert.equal(commits, 0)
         fail = false
@@ -82,7 +104,7 @@ layer(NodeServices.layer)("Publish", (it) => {
         assert.isUndefined(pageKey(catalog, "v4", "../catalog"))
         assert.equal(yield* publish, id)
         yield* fs.writeFileString(join(dir, base, "index.html"), "changed")
-        yield* prepareRender(dir, [entry], release)
+        yield* prepareRender(dir, channels, release)
         assert.equal((yield* Effect.flip(publish))._tag, "ImmutableRelease")
         assert.equal(commits, 1)
       }),

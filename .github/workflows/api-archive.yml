@@ -26,6 +26,10 @@ jobs:
       - uses: ./.github/actions/restore-api-reference-snapshot
         with:
           snapshot: ${{ inputs.snapshot }}
+      - uses: ./.github/actions/compile-api-reference
+        with:
+          snapshot: ${{ inputs.snapshot }}
+          archive: "true"
       - name: Render and verify archive
         env:
           API_REFERENCE_RELEASE: ${{ inputs.release }}

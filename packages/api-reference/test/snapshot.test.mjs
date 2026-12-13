@@ -46,6 +46,10 @@ test("creates and validates a deterministic API reference snapshot", () => {
 
     assert.equal(run("validate", "--data", data, "--manifest", manifest), id)
     assert.equal(JSON.parse(readFileSync(manifest, "utf8")).snapshotId, id)
+    assert.equal(
+      JSON.parse(readFileSync(manifest, "utf8")).channels.v4.release,
+      "4.1.0",
+    )
 
     writeDataset(data, "v4", "e".repeat(40))
     assert.throws(() => run("validate", "--data", data, "--manifest", manifest))
@@ -106,21 +110,24 @@ test("packages verified API reference snapshot assets", () => {
   }
 })
 
-test("prepares, resolves, and publishes snapshot releases", () => {
-  const directory = mkdtempSync(join(tmpdir(), "api-reference-release-"))
-  try {
-    const bin = join(directory, "bin")
-    const log = join(directory, "gh.log")
-    mkdirSync(bin)
-    writeFileSync(
-      join(bin, "gh"),
-      `#!/usr/bin/env node
+function releaseTest(name, check) {
+  test(name, () => {
+    const directory = mkdtempSync(join(tmpdir(), "api-reference-release-"))
+    try {
+      const bin = join(directory, "bin")
+      const log = join(directory, "gh.log")
+      mkdirSync(bin)
+      writeFileSync(
+        join(bin, "gh"),
+        `#!/usr/bin/env node
 import { appendFileSync, writeFileSync } from "node:fs"
 
 const arguments_ = process.argv.slice(2)
 appendFileSync(process.env.GH_LOG, arguments_.join(" ") + "\\n")
 if (arguments_[0] === "repo" && arguments_[1] === "view") {
   process.stdout.write('{"nameWithOwner":"effect-ts/website"}')
+} else if (arguments_[0] === "api" && arguments_[1].includes("/compare/")) {
+ process.stdout.write(process.env.GH_COMPARISON??"ahead")
 } else if (arguments_[0] === "api") {
   process.stdout.write(process.env.GH_RELEASES ?? "[]")
 } else if (arguments_[0] === "release" && arguments_[1] === "view") {
@@ -134,16 +141,38 @@ if (arguments_[0] === "repo" && arguments_[1] === "view") {
   writeFileSync(directory + "/manifest.json", process.env.GH_MANIFEST)
 }
 `,
-    )
-    chmodSync(join(bin, "gh"), 0o755)
+      )
+      chmodSync(join(bin, "gh"), 0o755)
 
-    const id = run("id", "--v3", v3, "--v4", v4, "--generator", generator)
-    const tag = `api-reference-${id}`
-    const baseEnvironment = {
-      ...process.env,
-      GH_LOG: log,
-      PATH: `${bin}:${process.env.PATH}`,
+      writeFileSync(
+        join(bin, "git"),
+        `#!/bin/sh
+test "$1" = "ls-remote" || exit 1
+case "$4" in
+  refs/tags/effect@3.1.0) printf '%s\\t%s\\n' '${v3}' "$4";;
+  refs/tags/effect@4.1.0) printf '%s\\t%s\\n' '${v4}' "$4";;
+  *) exit 1;;
+esac
+`,
+        { mode: 0o755 },
+      )
+      const id = run("id", "--v3", v3, "--v4", v4, "--generator", generator)
+      const tag = `api-reference-${id}`
+      const baseEnvironment = {
+        ...process.env,
+        GH_LOG: log,
+        PATH: `${bin}:${process.env.PATH}`,
+      }
+      check({ directory, log, id, tag, baseEnvironment })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
     }
+  })
+}
+
+releaseTest(
+  "resolves a published snapshot and prepares a manual deployment",
+  ({ baseEnvironment, tag }) => {
     const publishedEnvironment = {
       ...baseEnvironment,
       GH_RELEASE_STATE: JSON.stringify({
@@ -181,59 +210,64 @@ if (arguments_[0] === "repo" && arguments_[1] === "view") {
       ),
       new RegExp(`tag=${tag}\\npublished=true`),
     )
+  },
+)
 
+releaseTest(
+  "advances only the dispatched channel and rejects stale revisions",
+  ({ id: previousId, tag: previousTag, baseEnvironment }) => {
     const nextV3 = "e".repeat(40)
-    const previousId = run(
-      "id",
-      "--v3",
-      v3,
-      "--v4",
-      v4,
-      "--generator",
-      generator,
-    )
-    const previousTag = `api-reference-${previousId}`
-    const dispatch = runWithEnvironment(
-      {
-        ...baseEnvironment,
-        GH_MANIFEST: JSON.stringify({
-          schemaVersion: 1,
-          snapshotId: previousId,
-          generatedAt: "2026-08-21T00:00:00.000Z",
-          websiteRevision,
-          generator,
-          channels: { v3: { revision: v3 }, v4: { revision: v4 } },
-        }),
-        GH_RELEASES: JSON.stringify([
-          {
-            draft: false,
-            prerelease: false,
-            published_at: "2026-08-21T00:00:00Z",
-            tag_name: previousTag,
-          },
-        ]),
-      },
-      "prepare",
-      "--event-name",
-      "repository_dispatch",
-      "--event-repository",
-      "Effect-TS/effect",
-      "--event-channel",
-      "v3",
-      "--event-revision",
-      nextV3,
-      "--repository",
-      "effect-ts/website",
-      "--v3",
-      "",
-      "--v4",
-      "",
-      "--generator",
-      generator,
-    )
+    const dispatchWith = (comparison) =>
+      runWithEnvironment(
+        {
+          ...baseEnvironment,
+          GH_COMPARISON: comparison,
+          GH_MANIFEST: JSON.stringify({
+            schemaVersion: 1,
+            snapshotId: previousId,
+            generatedAt: "2026-08-21T00:00:00.000Z",
+            websiteRevision,
+            generator,
+            channels: { v3: { revision: v3 }, v4: { revision: v4 } },
+          }),
+          GH_RELEASES: JSON.stringify([
+            {
+              draft: false,
+              prerelease: false,
+              published_at: "2026-08-21T00:00:00Z",
+              tag_name: previousTag,
+            },
+          ]),
+        },
+        "prepare",
+        "--event-name",
+        "repository_dispatch",
+        "--event-repository",
+        "Effect-TS/effect",
+        "--event-channel",
+        "v3",
+        "--event-revision",
+        nextV3,
+        "--repository",
+        "effect-ts/website",
+        "--v3",
+        "",
+        "--v4",
+        "",
+        "--generator",
+        generator,
+      )
+    const dispatch = dispatchWith("ahead")
+    const stale = assert.throws(() => dispatchWith("behind"))
+    assert.match(stale.stdout + stale.stderr, /Refusing to move v3/)
     assert.match(dispatch, new RegExp(`v3=${nextV3}\\nv4=${v4}`))
     assert.match(dispatch, /published=false/)
+  },
+)
 
+releaseTest(
+  "replaces a draft and publishes verified snapshot assets",
+  ({ directory, log, id, tag, baseEnvironment }) => {
     const data = join(directory, "api-reference")
     const assets = join(directory, "assets")
     writeDataset(data, "v3", v3)
@@ -286,17 +320,28 @@ if (arguments_[0] === "repo" && arguments_[1] === "view") {
     assert.match(calls, new RegExp(`release create ${tag}`))
     assert.match(calls, new RegExp(`release upload ${tag}`))
     assert.match(calls, new RegExp(`release edit ${tag}`))
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
-})
+  },
+)
 
 function writeDataset(directory, channel, revision) {
   const channelDirectory = join(directory, channel)
   mkdirSync(channelDirectory, { recursive: true })
   writeFileSync(
     join(channelDirectory, "manifest.json"),
-    JSON.stringify({ datasetSchemaVersion: 1, channel, revision }),
+    JSON.stringify({
+      datasetSchemaVersion: 1,
+      channel,
+      revision,
+      typedocSchemaVersion: "2.0",
+      typedocVersion: "0.28.20",
+      packages: [
+        {
+          name: "effect",
+          version: channel.slice(1) + ".1.0",
+          manifest: "effect/manifest.json",
+        },
+      ],
+    }),
   )
 }
 

@@ -49,9 +49,9 @@ export default {
       name: "api-renderer",
       hooks: {
         "astro:build:done": ({ dir }) =>
-          api.entries.pipe(
-            Effect.flatMap((entries) =>
-              prepareRender(fileURLToPath(dir), entries, release),
+          api.channels.pipe(
+            Effect.flatMap((channels) =>
+              prepareRender(fileURLToPath(dir), channels, release),
             ),
             Effect.provide(NodeServices.layer),
             Effect.runPromise,

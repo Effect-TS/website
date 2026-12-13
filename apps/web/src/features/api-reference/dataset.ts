@@ -1,3 +1,4 @@
+import { moduleEntries } from "@website/api-reference/Dataset"
 import { navigationIndex } from "./navigation"
 import { apiRoot } from "@website/api-reference/Release"
 import { Layer, ManagedRuntime, Path } from "effect"
@@ -11,7 +12,7 @@ import dataset from "virtual:api-dataset"
 
 export const release = dataset.release
 export const root = (version: string) => apiRoot(version, release)
-export const entries = dataset.entries
+export const entries = moduleEntries(dataset.channels)
 const runtime = ManagedRuntime.make(
   layerLocal(dataset.directory).pipe(
     Layer.provide(Layer.merge(NodeFileSystem.layer, Path.layer)),

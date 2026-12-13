@@ -4,11 +4,11 @@ declare module "virtual:api-vote-modules" {
   export default modules
 }
 declare module "virtual:api-dataset" {
-  import type { ModuleEntry } from "@website/api-reference/Artifacts"
+  import type { Manifest } from "@website/api-reference/Dataset"
   const dataset: {
     readonly release?: string
     readonly directory: string
-    readonly entries: ReadonlyArray<ModuleEntry>
+    readonly channels: Manifest["channels"]
   }
   export default dataset
 }

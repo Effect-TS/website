@@ -1,0 +1,97 @@
+import { assert, it } from "@effect/vitest"
+import { TypeDocProjectReflection } from "@website/domain/ApiReference"
+import { Schema } from "effect"
+import { fingerprint } from "../src/Fingerprint.ts"
+
+const project = (
+  id: number,
+  options: {
+    target?: number
+    example?: string
+    line?: number
+    external?: string
+    type?: string
+  } = {},
+) =>
+  Schema.decodeUnknownSync(TypeDocProjectReflection)({
+    schemaVersion: "2.0",
+    variant: "project",
+    id,
+    name: "effect",
+    kind: 1,
+    flags: {},
+    children: [
+      {
+        id: id + 1,
+        children: [
+          {
+            id: id + 2,
+            name: "map",
+            comment: {
+              summary: [
+                {
+                  kind: "inline-tag",
+                  tag: "@link",
+                  text: "map",
+                  target: options.target ?? id + 2,
+                },
+              ],
+            },
+            signatures: [
+              {
+                id: id + 3,
+                type: { type: "intrinsic", name: options.type ?? "string" },
+                sources: [
+                  {
+                    fileName: "src/Array.ts",
+                    line: options.line ?? 10,
+                    character: 1,
+                    url:
+                      options.external ??
+                      "https://github.com/Effect-TS/effect/blob/" +
+                        String(id).padStart(40, "0") +
+                        "/src/Array.ts#L10",
+                  },
+                ],
+                comment: {
+                  summary: [],
+                  blockTags: [
+                    {
+                      tag: "@example",
+                      content: [
+                        { kind: "code", text: options.example ?? "map(a, b)" },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+
+it("preserves link identity across shifts without modifying TypeDoc output", () => {
+  const reflection = project(10)
+  const bytes = JSON.stringify(reflection)
+  const original = fingerprint(reflection)
+  assert.equal(JSON.stringify(reflection), bytes)
+  assert.equal(fingerprint(project(20)), original)
+  assert.notEqual(fingerprint(project(20, { target: 12 })), original)
+  assert.notEqual(
+    fingerprint(project(20, { target: 19 })),
+    fingerprint(project(20, { target: -1 })),
+  )
+})
+
+it("tracks overloads, examples, source coordinates and external URLs", () => {
+  const original = fingerprint(project(10))
+  for (const change of [
+    { type: "number" },
+    { example: "map(a, c)" },
+    { line: 11 },
+    { external: "https://example.org/Array.ts" },
+  ])
+    assert.notEqual(fingerprint(project(10, change)), original)
+})

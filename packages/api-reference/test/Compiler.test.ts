@@ -1,3 +1,5 @@
+import { TypeDocProjectReflection } from "@website/domain/ApiReference"
+import { fingerprint } from "../src/Fingerprint.ts"
 import { assert, layer } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Path } from "effect"
@@ -6,16 +8,24 @@ import {
   objectKey,
   readDocument,
   layerLocal,
+  makeLocal,
 } from "../src/Artifacts.ts"
 import { compile } from "../src/Compiler.ts"
-import { loadDataset } from "../src/Dataset.ts"
-import { releaseEntries } from "../src/Release.ts"
+import {
+  loadDataset,
+  releaseChannels,
+  moduleEntries,
+  Manifest,
+} from "../src/Dataset.ts"
+import { Schema } from "effect"
 
 const snapshot = Effect.fnUntraced(function* (
   dir: string,
   revision: string,
   id: number,
   name = "map",
+  modules: ReadonlyArray<readonly [string, string]> = [],
+  legacy = false,
 ) {
   const fs = yield* FileSystem.FileSystem
   const { join } = yield* Path.Path
@@ -44,11 +54,29 @@ const snapshot = Effect.fnUntraced(function* (
             flags: {},
             sources: [
               {
+                fileName: "packages/effect/src/Array.ts",
+                line: 20,
+                character: 8,
                 url: `https://github.com/Effect-TS/effect/blob/${revision}/packages/effect/src/Array.ts#L20`,
               },
             ],
             comment: {
-              summary: [{ kind: "text", text: "See module:Array.map" }],
+              summary: [
+                {
+                  kind: "text",
+                  text: "See module:Array.map module:Number and ",
+                },
+                {
+                  kind: "inline-tag",
+                  tag: "@link",
+                  text: "other",
+                  target: {
+                    packageName: "effect",
+                    packagePath: "src/Other.ts",
+                    qualifiedName: "other",
+                  },
+                },
+              ],
             },
           },
         ],
@@ -56,6 +84,19 @@ const snapshot = Effect.fnUntraced(function* (
     ],
   })
   yield* fs.writeFileString(join(pkg, "Array.json"), bytes)
+  const empty = JSON.stringify({
+    schemaVersion: "2.0",
+    variant: "project",
+    id: 1,
+    name: "empty",
+    kind: 1,
+    flags: {},
+    children: [],
+  })
+  yield* fs.writeFileString(join(pkg, "empty.json"), empty)
+  const reflection = yield* Schema.decodeEffect(
+    Schema.fromJsonString(TypeDocProjectReflection),
+  )(bytes)
   const info = { version: "4.2.1", name: "effect" }
   yield* fs.writeFileString(
     join(dir, "v4/manifest.json"),
@@ -77,7 +118,7 @@ const snapshot = Effect.fnUntraced(function* (
       schemaVersion: 3,
       description: "Core",
       npmUrl: "https://npmjs.com/package/effect",
-      sourceUrl: "https://github.com/Effect-TS/effect",
+      sourceUrl: `https://github.com/Effect-TS/effect/tree/${revision}/packages/effect`,
       barrels: [],
       modules: [
         {
@@ -85,13 +126,111 @@ const snapshot = Effect.fnUntraced(function* (
           source: "src/Array.ts",
           json: "Array.json",
           sha256: digest(bytes),
+          fingerprint: legacy ? undefined : fingerprint(reflection),
         },
+        ...modules.map(([name, source]) => ({
+          export: "./" + name,
+          source,
+          json: "empty.json",
+          sha256: digest(empty),
+        })),
       ],
     }),
   )
 })
 
 layer(NodeServices.layer)("Compiler", (it) => {
+  it.effect(
+    "replays missing, resolved and ambiguous lookups independently of unrelated modules",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const dir = yield* fs.makeTempDirectoryScoped()
+        const build = Effect.fnUntraced(function* (
+          ...modules: Array<readonly [string, string]>
+        ) {
+          yield* snapshot(dir, "a".repeat(40), 10, "map", modules)
+          const result = yield* compile(dir).pipe(
+            Effect.provide(layerLocal(dir)),
+          )
+          return {
+            hits: result.stats.hits,
+            hash: moduleEntries(result.manifest.channels)[0]!.digest,
+          }
+        })
+        const unrelated = ["String", "src/String.ts"] as const
+        const number = ["Number", "src/Number.ts"] as const
+        const target = ["Other", "src/Other.ts"] as const
+        const missing = yield* build()
+        assert.deepEqual(yield* build(unrelated), {
+          hits: 1,
+          hash: missing.hash,
+        })
+        const linked = yield* build(unrelated, number)
+        assert.equal(linked.hits, 1)
+        assert.notEqual(linked.hash, missing.hash)
+        const resolved = yield* build(unrelated, number, target)
+        assert.equal(resolved.hits, 2)
+        assert.notEqual(resolved.hash, linked.hash)
+        assert.deepEqual(
+          yield* build(unrelated, number, target, ["Alias", "src/Other.ts"]),
+          { hits: 3, hash: linked.hash },
+        )
+        assert.deepEqual(yield* build(unrelated, number, target), {
+          hits: 3,
+          hash: resolved.hash,
+        })
+        assert.deepEqual(yield* build(), { hits: 0, hash: missing.hash })
+      }),
+  )
+  it.effect(
+    "promotes only verified hits and tolerates damaged records and legacy manifests",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { join } = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped()
+        const out = yield* fs.makeTempDirectoryScoped()
+        yield* snapshot(
+          dir,
+          "a".repeat(40),
+          10,
+          "map",
+          [["Old", "src/Old.ts"]],
+          true,
+        )
+        yield* compile(dir).pipe(Effect.provide(layerLocal(dir)))
+        yield* snapshot(dir, "a".repeat(40), 10, "map", [], true)
+        const manifest = join(dir, "v4/effect/manifest.json")
+        const legacy = yield* fs.readFileString(manifest)
+        yield* fs.writeFileString(
+          manifest,
+          legacy.replace(
+            '"sha256":',
+            '"fingerprint":"v2-' + "a".repeat(64) + '","sha256":',
+          ),
+        )
+        const previous = yield* makeLocal(dir)
+        const build = compile(dir).pipe(Effect.provide(layerLocal(out)))
+        const promoted = yield* compile(dir, previous).pipe(
+          Effect.provide(layerLocal(out)),
+        )
+        assert.equal(promoted.stats.hits, 1)
+        assert.equal((yield* build).stats.hits, 1)
+        assert.lengthOf(yield* fs.readDirectory(join(out, "objects")), 1)
+        const keys = yield* fs.readDirectory(join(out, "inputs"))
+        assert.lengthOf(keys, 1)
+        const key = join(out, "inputs", keys[0]!)
+        const record = yield* fs.readFileString(key)
+        yield* fs.writeFileString(key, record.replace("Array", "Other"))
+        assert.equal((yield* build).stats.hits, 0)
+        yield* fs.writeFileString(key, "{")
+        assert.equal((yield* build).stats.hits, 0)
+        assert.equal(yield* fs.readFileString(key), record)
+        yield* snapshot(dir, "b".repeat(40), 20, "map", [], true)
+        assert.equal((yield* build).stats.hits, 0)
+      }),
+  )
   it.effect(
     "links before removing ids, reuses across revisions and repairs corrupt objects",
     () =>
@@ -107,16 +246,36 @@ layer(NodeServices.layer)("Compiler", (it) => {
           assert.equal(warm.stats.dataset, a.stats.dataset)
           yield* snapshot(dir, "b".repeat(40), 200)
           const b = yield* compile(dir)
+          assert.equal(b.stats.hits, 1)
           assert.equal(b.stats.written, 0)
           assert.notEqual(a.stats.dataset, b.stats.dataset)
           const manifest = yield* loadDataset(b.stats.dataset)
-          const entry = (yield* releaseEntries(manifest.entries, "4.2.1"))[0]!
+          const selected = yield* releaseChannels(manifest, "4.2.1")
+          const entry = moduleEntries(selected)[0]!
+          assert.deepEqual(selected.v4!.packages[0].modules[0], {
+            path: "Array",
+            digest: entry.digest,
+          })
+          assert.equal(selected.v4!.revision, "b".repeat(40))
+          assert.equal(JSON.stringify(manifest).split("b".repeat(40)).length, 2)
           assert.equal(
-            (yield* Effect.flip(releaseEntries(manifest.entries, "4.2.0")))
-              ._tag,
+            entry.data.packageSourceUrl,
+            `https://github.com/Effect-TS/effect/tree/${"b".repeat(40)}/packages/effect`,
+          )
+          assert.isFalse(
+            Schema.is(Manifest)({
+              ...manifest,
+              channels: { v4: { ...selected.v4, release: "4.2.2" } },
+            }),
+          )
+          assert.equal(
+            (yield* Effect.flip(releaseChannels(manifest, "4.2.0")))._tag,
             "ReleaseMismatch",
           )
-          assert.equal(entry.digest, a.manifest.entries[0]!.digest)
+          assert.equal(
+            entry.digest,
+            moduleEntries(a.manifest.channels)[0]!.digest,
+          )
           const path = join(dir, objectKey(entry.digest))
           const bytes = yield* fs.readFileString(path)
           assert.notInclude(bytes, "b".repeat(40))
@@ -129,7 +288,15 @@ layer(NodeServices.layer)("Compiler", (it) => {
             declaration.commentHtml!,
             'href="/docs/v4/api/releases/4.2.1/effect/Array#map"',
           )
-          assert.include(declaration.sourceUrl!, "b".repeat(40))
+          assert.deepEqual(declaration.location, {
+            path: "packages/effect/src/Array.ts",
+            line: 20,
+            character: 8,
+          })
+          assert.equal(
+            declaration.sourceUrl,
+            `https://github.com/Effect-TS/effect/blob/${"b".repeat(40)}/packages/effect/src/Array.ts#L20`,
+          )
           yield* fs.writeFileString(path, "{}")
           assert.equal(
             (yield* Effect.flip(readDocument(entry)))._tag,
@@ -139,7 +306,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
           assert.equal(yield* fs.readFileString(path), bytes)
           yield* snapshot(dir, "b".repeat(40), 200, "flatMap")
           assert.notEqual(
-            (yield* compile(dir)).manifest.entries[0]!.digest,
+            moduleEntries((yield* compile(dir)).manifest.channels)[0]!.digest,
             entry.digest,
           )
         }).pipe(Effect.provide(layerLocal(dir)))

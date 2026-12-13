@@ -1,3 +1,5 @@
+import { ExternalSource, SourceLocation, sourceUrl } from "./SourceLocation.ts"
+import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
 import { createHash } from "node:crypto"
 import {
   Context,
@@ -17,8 +19,8 @@ const Example = Schema.Struct({
   title: text,
   since: text,
   source: Schema.String,
-  sourceUrl: text,
-  sourcePath: text,
+  sourceUrl: Schema.optional(ExternalSource),
+  location: Schema.optional(SourceLocation),
 })
 export type ApiCodeExample = typeof Example.Type
 const documentation = {
@@ -27,8 +29,8 @@ const documentation = {
   examples: Schema.Array(Example),
   since: text,
   stability: text,
-  sourceUrl: text,
-  sourcePath: text,
+  sourceUrl: Schema.optional(ExternalSource),
+  location: Schema.optional(SourceLocation),
 }
 const Declaration = Schema.Struct({
   ...documentation,
@@ -58,12 +60,15 @@ export const Digest = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{64}$/),
 ).pipe(Schema.brand("ContentHash"))
 export type Digest = typeof Digest.Type
+export const ModuleDigest = Digest.pipe(Schema.brand("ModuleDigest"))
+export type ModuleDigest = typeof ModuleDigest.Type
+export const DatasetId = Digest.pipe(Schema.brand("DatasetId"))
 export const ModuleEntry = Schema.Struct({
   id: Schema.NonEmptyString,
-  digest: Digest,
+  digest: ModuleDigest,
   data: Schema.Struct({
     version: Schema.String.check(Schema.isPattern(/^v\d+$/)),
-    revision: Schema.NonEmptyString,
+    revision: GitRevision,
     packageSlug: Schema.NonEmptyString,
     packageName: Schema.NonEmptyString,
     packageVersion: Schema.NonEmptyString,
@@ -75,11 +80,6 @@ export const ModuleEntry = Schema.Struct({
   }),
 })
 export type ModuleEntry = typeof ModuleEntry.Type
-export const Manifest = Schema.Struct({
-  format: Schema.Literal(2),
-  entries: Schema.Array(ModuleEntry),
-})
-export type Manifest = typeof Manifest.Type
 
 export function digest(bytes: string | Uint8Array) {
   return Digest.make(createHash("sha256").update(bytes).digest("hex"))
@@ -121,33 +121,31 @@ export class ArtifactStore extends Context.Service<
   }
 >()("@website/api-reference/ArtifactStore") {}
 
+export const makeLocal = Effect.fnUntraced(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const read = Effect.fnUntraced(function* (key: string) {
+    return yield* fs.readFileString(path.join(root, key)).pipe(
+      Effect.asSome,
+      Effect.catchReason("PlatformError", "NotFound", () =>
+        Effect.succeed(Option.none<string>()),
+      ),
+    )
+  })
+  const write = Effect.fnUntraced(function* (key: string, bytes: string) {
+    const target = path.join(root, key)
+    const directory = path.dirname(target)
+    yield* fs.makeDirectory(directory, { recursive: true })
+    const temp = yield* fs.makeTempFileScoped({ directory })
+    yield* fs.writeFileString(temp, bytes)
+    yield* fs.rename(temp, target)
+  }, Effect.scoped)
+  return ArtifactStore.of({ read, write })
+})
 export const layerLocal = (root: string) =>
-  Layer.effect(
-    ArtifactStore,
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const read = Effect.fnUntraced(function* (key: string) {
-        return yield* fs.readFileString(path.join(root, key)).pipe(
-          Effect.asSome,
-          Effect.catchReason("PlatformError", "NotFound", () =>
-            Effect.succeed(Option.none<string>()),
-          ),
-        )
-      })
-      const write = Effect.fnUntraced(function* (key: string, bytes: string) {
-        const target = path.join(root, key)
-        const directory = path.dirname(target)
-        yield* fs.makeDirectory(directory, { recursive: true })
-        const temp = yield* fs.makeTempFileScoped({ directory })
-        yield* fs.writeFileString(temp, bytes)
-        yield* fs.rename(temp, target)
-      }, Effect.scoped)
-      return ArtifactStore.of({ read, write })
-    }),
-  )
+  Layer.effect(ArtifactStore, makeLocal(root))
 
-export const objectKey = (hash: Digest) => `objects/${hash}.json`
+export const objectKey = (hash: ModuleDigest) => `objects/${hash}.json`
 export const readVerified = Effect.fnUntraced(function* (
   key: string,
   hash: Digest,
@@ -160,23 +158,21 @@ export const readVerified = Effect.fnUntraced(function* (
 })
 
 export const documentJson = Schema.fromJsonString(ModuleDocument)
-export const manifestJson = Schema.fromJsonString(Manifest)
 const decodeDocument = Schema.decodeEffect(documentJson)
 
 // Visit only link-bearing fields. Never substitute text inside signatures or examples.
-export function mapDocumentation(
+function mapDocumentation(
   document: ModuleDocument,
-  source: (value: {
-    readonly sourceUrl?: string | undefined
-    readonly sourcePath?: string | undefined
-  }) => { sourceUrl?: string | undefined; sourcePath?: string | undefined },
-  html: (value: string) => string = (value) => value,
+  revision: GitRevision,
+  html: (value: string) => string,
 ): ModuleDocument {
+  const source = ({
+    location,
+  }: {
+    readonly location?: SourceLocation | undefined
+  }) => (location ? { sourceUrl: sourceUrl(revision, location) } : {})
   const map = (
-    value: Pick<
-      ModuleDocument,
-      "examples" | "commentHtml" | "sourceUrl" | "sourcePath"
-    >,
+    value: Pick<ModuleDocument, "examples" | "commentHtml" | "location">,
   ) => ({
     ...source(value),
     commentHtml: value.commentHtml && html(value.commentHtml),
@@ -205,14 +201,7 @@ export const readDocument = Effect.fn("ApiReference.readDocument")(function* (
   const document = yield* decodeDocument(
     yield* readVerified(objectKey(entry.digest), entry.digest),
   )
-  const prefix = `https://github.com/Effect-TS/effect/blob/${entry.data.revision}/`
-  return mapDocumentation(
-    document,
-    ({ sourcePath }) => (sourcePath ? { sourceUrl: prefix + sourcePath } : {}),
-    (html) =>
-      html.replaceAll(
-        `href="/docs/${entry.data.version}/api/`,
-        `href="${root}/`,
-      ),
+  return mapDocumentation(document, entry.data.revision, (html) =>
+    html.replaceAll(`href="/docs/${entry.data.version}/api/`, `href="${root}/`),
   )
 })

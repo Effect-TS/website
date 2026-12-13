@@ -1,4 +1,12 @@
-import { execFileSync } from "node:child_process"
+import { fingerprint } from "./Fingerprint.ts"
+import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
+import {
+  EffectRepository,
+  Release,
+  channelOf,
+} from "@website/domain/ApiReference"
+import * as Schema from "effect/Schema"
+import { CommandRunner, layer as layerCommandRunner } from "./Process.ts"
 import { createHash } from "node:crypto"
 import {
   accessSync,
@@ -77,6 +85,7 @@ interface GeneratedModule {
   readonly source: string
   readonly json: string
   readonly sha256: string
+  readonly fingerprint: string
   readonly barrel: string | undefined
 }
 
@@ -85,7 +94,10 @@ interface JsDocTag {
   readonly content: string
 }
 
-export async function generate(options: GenerateOptions): Promise<void> {
+async function generate(
+  options: GenerateOptions,
+  revision: GitRevision,
+): Promise<void> {
   if (!/^v\d+$/.test(options.version)) {
     throw new Error(
       "--version must be a major-version channel such as v3 or v4",
@@ -129,9 +141,14 @@ export async function generate(options: GenerateOptions): Promise<void> {
     )
   }
 
+  const release = packages.find((pkg) => pkg.manifest.name === "effect")
+    ?.manifest.version
+  if (
+    release !== undefined &&
+    (!Schema.is(Release)(release) || channelOf(release) !== options.version)
+  )
+    throw new Error("Effect package version does not match " + options.version)
   prepareOutputDirectory(outputDirectory)
-
-  const revision = readRevision(repositoryDirectory)
   const packageManifests = []
 
   for (const packageInfo of packages) {
@@ -178,6 +195,9 @@ export async function generate(options: GenerateOptions): Promise<void> {
       outputDirectory,
       packageInfo.manifest.name,
     )
+    const sourceDirectory = toPosixPath(
+      relative(repositoryDirectory, packageInfo.directory),
+    )
     const packageManifest = {
       schemaVersion: 3,
       channel: options.version,
@@ -189,7 +209,8 @@ export async function generate(options: GenerateOptions): Promise<void> {
           ? packageInfo.manifest.description
           : packageInfo.manifest.name,
       npmUrl: `https://www.npmjs.com/package/${packageInfo.manifest.name}`,
-      sourceUrl: `https://github.com/Effect-TS/effect/tree/${revision}/${toPosixPath(relative(repositoryDirectory, packageInfo.directory))}`,
+      sourceDirectory,
+      sourceUrl: `https://github.com/${EffectRepository}/tree/${revision}/${sourceDirectory}`,
       barrels: barrels.map((barrel) => ({
         export: barrel.exportPath,
         source: toPosixPath(relative(packageInfo.directory, barrel.source)),
@@ -212,6 +233,8 @@ export async function generate(options: GenerateOptions): Promise<void> {
 
   writeJson(join(outputDirectory, "manifest.json"), {
     datasetSchemaVersion: 1,
+    repository: EffectRepository,
+    release,
     channel: options.version,
     typedocVersion: Application.VERSION,
     typedocSchemaVersion: "2.0",
@@ -230,7 +253,7 @@ async function generatePackage(
   barrels: ReadonlyArray<ModuleInfo>,
   repository: string,
   output: string,
-  revision: string,
+  revision: GitRevision,
 ): Promise<Array<GeneratedModule>> {
   const tsconfig = join(packageInfo.directory, "tsconfig.json")
   accessSync(tsconfig, constants.R_OK)
@@ -295,13 +318,19 @@ async function generatePackage(
 
     const jsonPath = join(packageDirectory, `${module.outputPath}.json`)
     mkdirSync(dirname(jsonPath), { recursive: true })
-    await app.generateJson(project, jsonPath)
+    const reflection = app.serializer.projectToObject(
+      project,
+      normalizePath(process.cwd()),
+    )
+    const bytes = JSON.stringify(reflection) + "\n"
+    writeFileSync(jsonPath, bytes)
 
     generated.push({
       export: module.exportPath,
       source: toPosixPath(relative(packageInfo.directory, module.source)),
       json: toPosixPath(relative(packageDirectory, jsonPath)),
-      sha256: hashFile(jsonPath),
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      fingerprint: fingerprint(reflection),
       barrel: nearestBarrel(module.exportPath, barrels)?.exportPath,
     })
   }
@@ -687,19 +716,6 @@ function packageOutputPath(output: string, packageName: string): string {
   return join(output, ...parts)
 }
 
-function readRevision(repository: string): string {
-  try {
-    return execFileSync("git", ["rev-parse", "HEAD"], {
-      cwd: repository,
-      encoding: "utf8",
-    }).trim()
-  } catch (cause) {
-    throw new Error(`Could not read the Git revision for ${repository}`, {
-      cause,
-    })
-  }
-}
-
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"))
 }
@@ -707,10 +723,6 @@ function readJson(path: string): unknown {
 function writeJson(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`)
-}
-
-function hashFile(path: string): string {
-  return createHash("sha256").update(readFileSync(path)).digest("hex")
 }
 
 function sortedDirectoryEntries(directory: string) {
@@ -752,18 +764,39 @@ export class Generate extends Context.Service<
     ) => Effect.Effect<void, GenerateError>
   }
 >()("@website/api-reference/Generate", {
-  make: Effect.succeed({
-    run: Effect.fn("Generate.run")(function* (options: GenerateOptions) {
-      yield* Effect.tryPromise({
-        try: () => generate(options),
-        catch: (cause) =>
-          new GenerateError({
-            message: `Unable to generate API reference data for ${options.version}`,
-            cause,
-          }),
-      })
-    }),
+  make: Effect.gen(function* () {
+    const runner = yield* CommandRunner
+    return {
+      run: Effect.fn("Generate.run")(
+        function* (options: GenerateOptions) {
+          const cwd = resolve(
+            websiteDirectory,
+            options.repository ?? "../effect",
+          )
+          const head = yield* runner.run(
+            "git",
+            ["rev-parse", "--verify", "HEAD^{commit}"],
+            { cwd },
+          )
+          const revision = yield* Schema.decodeEffect(GitRevision)(head.trim())
+          yield* Effect.tryPromise(() => generate(options, revision))
+        },
+        (effect, options) =>
+          Effect.mapError(
+            effect,
+            (cause) =>
+              new GenerateError({
+                message:
+                  "Unable to generate API reference data for " +
+                  options.version,
+                cause,
+              }),
+          ),
+      ),
+    }
   }),
 }) {}
 
-export const layer = Layer.effect(Generate, Generate.make)
+export const layer = Layer.effect(Generate, Generate.make).pipe(
+  Layer.provide(layerCommandRunner),
+)

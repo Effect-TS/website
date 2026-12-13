@@ -1,6 +1,18 @@
 # API reference builds
 
-The snapshot CLI still generates and verifies TypeDoc snapshots. The compiler reads one snapshot and links each module against the other modules in its major version. It stores linked declarations, Markdown, HTML and examples under their SHA-256 hashes. A dataset manifest maps each module to a document, package metadata and source revision. Identical documents can share storage across releases. The compiler still processes changed raw reflections to establish that they are equivalent.
+The snapshot CLI generates and verifies TypeDoc snapshots. The compiler resolves module links within each major version and writes a dataset that Astro and Mixedbread can read independently.
+
+## How versions share documentation
+
+The compiled manifest stores one record per channel. For example, `channels.v4` holds the Effect repository, Git commit, core release and packages. Each package has its own version and metadata. A module in that package needs only its path and the SHA-256 digest of its document.
+
+For `effect/Array`, the compiler writes declarations, comments, examples and structured source locations into `objects/<digest>.json`. The renderer combines each repository-relative path and line with the channel commit to generate the GitHub link. External source URLs remain external. Two releases can therefore share a document while linking to different commits. The raw snapshot includes a SHA-256 checksum for each reflection and a versioned fingerprint for reuse. The generator computes both while serializing TypeDoc output. The fingerprint preserves numeric link relationships, declaration signatures, comments, examples and source positions while ignoring shifts in reflection IDs and repository revisions.
+
+For verified snapshots, the compiler looks up each module by compiler identity, module ID and fingerprint. Older snapshots and unknown fingerprint versions use the raw checksum. Each record in `inputs/` includes the document digest and the answers to module and symbol lookups, including unresolved links. The compiler checks the record checksum, repeats the lookups against the current channel and verifies the document bytes. A mismatch triggers conversion from the verified raw reflection. When changing what the renderer consumes, update the projection and bump its version if old fingerprints could hide a change.
+
+The release comes from the core `effect` package. A companion package can have a different version. Older raw snapshots without an explicit release derive it from the core package during ingestion. A local build of a single companion package may omit the core package and cannot identify a historical release.
+
+Compiled manifests use format 3. To migrate a format 2 cache, rerun the compile command below against the original snapshot and use the new dataset ID. The raw snapshot does not need to be regenerated.
 
 ## Local builds
 
@@ -11,6 +23,8 @@ vp exec api-reference compile --data apps/web/.data/api-reference --output apps/
 vp -C apps/web exec astro build --root api-renderer
 node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist-api
 ```
+
+To seed an empty output directory from a previous build, add `--previous <compiled-directory>`. CI restores the exact snapshot first, then looks for a cache with the same OS, format and compiler inputs. On a partial match it copies only verified hits into a fresh output directory. This limits each saved cache to one dataset. Local builds that share an output directory retain earlier datasets.
 
 The renderer automatically compiles the local snapshot when there is no explicit dataset. The CLI reports the dataset digest, cache hits, new object bytes, elapsed milliseconds and peak RSS in KiB. Set `API_REFERENCE_DATASET` to that digest and `API_REFERENCE_STORE` to the absolute compiled directory to render without the raw snapshot. Keep the manifest and its referenced objects together.
 
@@ -26,6 +40,10 @@ Each standalone build replaces `apps/web/dist-api`. It emits HTML, hashed assets
 Search consumes only the active snapshot for each major. CI sets `API_REFERENCE_CURRENT_DATASET` for both the website and Mixedbread. Archive jobs never run search synchronization. The archive verifier checks internal archive destinations. Links from an archive to the live site are outside that build.
 
 ## Deployment
+
+Local generation and rendering do not need a published tag. Before writing a snapshot release to GitHub or publishing a render to R2, the CLI checks the upstream `effect@<version>` tag against the recorded commit. An annotated tag must resolve to that commit. An unavailable or mismatched tag stops publication.
+
+For an automatic release dispatch, the incoming commit must equal or descend from the latest published commit for that channel. To intentionally roll back, trigger the Publish workflow manually with both released commit SHAs. Verify the unaffected channel before submitting.
 
 1. Deploy with `API_REFERENCE_REMOTE` unset. Alchemy provisions the retained production R2 bucket and binds it to the Worker as `API_REFERENCE`. Current pages continue to build with the website. Previews have no production bucket binding.
 2. Set the Production variable `API_REFERENCE_BUCKET` to the provisioned bucket name. Configure bucket-scoped credentials as `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. The publisher also reads the existing `CLOUDFLARE_ACCOUNT_ID`.

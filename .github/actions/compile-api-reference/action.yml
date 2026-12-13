@@ -1,19 +1,44 @@
 name: Compile API reference
-description: Share one verified dataset between the website and current search.
+description: Compile a verified snapshot and reuse compatible module documents.
 inputs:
   snapshot:
     description: Immutable published tag, empty for locally generated data
     default: ""
+  archive:
+    description: Supply a historical dataset only to the renderer
+    default: "false"
 runs:
   using: composite
   steps:
+    - id: cache
+      if: inputs.snapshot != ''
+      shell: bash
+      env:
+        COMPILER: ${{ hashFiles('packages/api-reference/src/**', 'packages/domain/src/ApiReference.ts', 'packages/domain/src/ApiReferenceSnapshot.ts', 'pnpm-lock.yaml') }}
+      run: echo "prefix=compiled-api-v3-$RUNNER_OS-$COMPILER-" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v5
+      id: compiled
       if: inputs.snapshot != ''
       with:
         path: apps/web/.data/api-compiled
-        key: compiled-api-${{ runner.os }}-${{ inputs.snapshot }}-${{ hashFiles('packages/api-reference/src/**', 'packages/domain/src/ApiReference.ts', 'pnpm-lock.yaml') }}
+        key: ${{ steps.cache.outputs.prefix }}${{ inputs.snapshot }}
+        restore-keys: ${{ steps.cache.outputs.prefix }}
     - shell: bash
+      env:
+        CACHE_HIT: ${{ steps.compiled.outputs.cache-hit }}
+        ARCHIVE: ${{ inputs.archive }}
       run: |
-        stats=$(vp exec api-reference compile --data apps/web/.data/api-reference --output apps/web/.data/api-compiled)
+        output=apps/web/.data/api-compiled
+        args=()
+        # On a prefix match, save only this snapshot's verified objects and records.
+        if [[ "$CACHE_HIT" == false && -d "$output" ]]; then
+          previous=$(mktemp -d "$RUNNER_TEMP/api-previous.XXXXXXXX")
+          mv "$output" "$previous/store"
+          args+=(--previous "$previous/store")
+        fi
+        stats=$(vp exec api-reference compile --data apps/web/.data/api-reference --output "$output" "${args[@]}")
         echo "$stats"
-        echo "API_REFERENCE_CURRENT_DATASET=$(jq -er .dataset <<< "$stats")" >> "$GITHUB_ENV"
+        variable=API_REFERENCE_CURRENT_DATASET
+        if [[ "$ARCHIVE" == true ]]; then variable=API_REFERENCE_DATASET; fi
+        dataset=$(jq -er .dataset <<< "$stats")
+        echo "$variable=$dataset" >> "$GITHUB_ENV"

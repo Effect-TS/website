@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { layer as layerCommandRunner } from "./Process.ts"
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
@@ -240,15 +241,25 @@ const generateCommand = Command.make("generate", {
   ),
 )
 
-const compileCommand = Command.make("compile", { data, output }).pipe(
+const compileCommand = Command.make("compile", {
+  data,
+  output,
+  previous: optionalString(
+    "previous",
+    "Read verified cache hits from a previous compilation",
+  ),
+}).pipe(
   Command.withDescription("Compile a snapshot into reusable module documents"),
-  Command.withHandler(({ data, output }) =>
+  Command.withHandler(({ data, output, previous }) =>
     Effect.gen(function* () {
       const { compile } = yield* Effect.promise(() => import("./Compiler.ts"))
-      const { layerLocal } = yield* Effect.promise(
+      const { layerLocal, makeLocal } = yield* Effect.promise(
         () => import("./Artifacts.ts"),
       )
-      const { stats } = yield* compile(data).pipe(
+      const cache = Option.isSome(previous)
+        ? yield* makeLocal(previous.value)
+        : undefined
+      const { stats } = yield* compile(data, cache).pipe(
         Effect.provide(layerLocal(output)),
       )
       yield* write(JSON.stringify(stats) + "\n")
@@ -267,7 +278,7 @@ const publishRenderCommand = Command.make("publish-render", {
         () => import("./Publish.ts"),
       )
       const id = yield* publishRender(data, version).pipe(
-        Effect.provide(layerR2Live),
+        Effect.provide(Layer.merge(layerR2Live, layerCommandRunner)),
       )
       yield* write(id + "\n")
     }),

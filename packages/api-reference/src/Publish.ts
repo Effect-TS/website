@@ -1,3 +1,8 @@
+import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
+import { Version } from "@website/domain/ApiReference"
+import type { Manifest } from "./Dataset.ts"
+import { CommandRunner } from "./Process.ts"
+import { verifyReleaseTag } from "./ReleaseTag.ts"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import {
   Config,
@@ -11,25 +16,14 @@ import {
   Schema,
 } from "effect"
 import { AwsClient } from "aws4fetch"
-import {
-  Digest,
-  digest,
-  verify,
-  IntegrityError,
-  type ModuleEntry,
-} from "./Artifacts.ts"
-import {
-  Catalog,
-  apiRoot,
-  channelOf,
-  releaseEntries,
-  Release,
-} from "./Release.ts"
+import { Digest, digest, verify, IntegrityError } from "./Artifacts.ts"
+import { Catalog, apiRoot, channelOf, RenderId, Release } from "./Release.ts"
 
-const Channel = Schema.String.check(Schema.isPattern(/^v\d+$/))
 const renderJson = Schema.fromJsonString(
   Schema.Struct({
-    channel: Channel,
+    channel: Version,
+    revision: GitRevision,
+    coreVersion: Release,
     release: Schema.optional(Release),
     files: Schema.Array(
       Schema.Struct({ path: Schema.NonEmptyString, hash: Digest }),
@@ -55,13 +49,12 @@ export class ImmutableRelease extends Schema.TaggedError<ImmutableRelease>()(
 
 export const prepareRender = Effect.fn("Publisher.prepareRender")(function* (
   dir: string,
-  entries: ReadonlyArray<ModuleEntry>,
+  channels: Manifest["channels"],
   release?: string,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const selected = release ? yield* releaseEntries(entries, release) : entries
-  if (!selected.length)
+  if (!Object.keys(channels).length)
     return yield* new InvalidRender({ path: dir, message: "No API modules" })
   const assetsDir = path.join(dir, "api-assets")
   const assets = yield* Effect.filter(
@@ -71,16 +64,27 @@ export const prepareRender = Effect.fn("Publisher.prepareRender")(function* (
     }),
     { concurrency: 4 },
   )
-  for (const [channel, group] of Map.groupBy(selected, (e) => e.data.version)) {
+  for (const [channel, group] of Object.entries(channels)) {
+    const coreVersion = group.release
+    if (
+      !coreVersion ||
+      channelOf(coreVersion) !== channel ||
+      (release !== undefined && release !== coreVersion)
+    )
+      return yield* new InvalidRender({
+        path: dir,
+        message: "Missing or mismatched Effect release",
+      })
     const base = apiRoot(channel, release).slice(1)
     const paths = new Set(
       assets.map((name) => "api-assets/" + name.split(path.sep).join("/")),
     )
     paths.add(base + "/index.html")
-    for (const { data } of group) {
-      const pkg = base + "/" + data.packageSlug
+    for (const { slug, modules } of group.packages) {
+      const pkg = base + "/" + slug
       paths.add(pkg + "/index.html")
-      paths.add(pkg + "/" + data.modulePath + "/index.html")
+      for (const module of modules)
+        paths.add(pkg + "/" + module.path + "/index.html")
     }
     const files = yield* Effect.forEach(
       [...paths].sort(),
@@ -95,7 +99,13 @@ export const prepareRender = Effect.fn("Publisher.prepareRender")(function* (
       }),
       { concurrency: 4 },
     )
-    const json = yield* encodeRender({ channel, release, files })
+    const json = yield* encodeRender({
+      channel,
+      revision: group.revision,
+      coreVersion,
+      release,
+      files,
+    })
     yield* fs.writeFileString(path.join(dir, channel + ".json"), json)
   }
 })
@@ -143,14 +153,15 @@ export const publishRender = Effect.fn("Publisher.publishRender")(function* (
   const store = yield* PublicationStore
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const filename = (yield* Schema.decodeEffect(Channel)(channel)) + ".json"
+  const filename = (yield* Schema.decodeEffect(Version)(channel)) + ".json"
   const render = yield* decodeRender(
     yield* fs.readFileString(path.join(dir, filename)),
   )
   const base = apiRoot(channel, render.release).slice(1) + "/"
   if (
     render.channel !== channel ||
-    (render.release && channelOf(render.release) !== channel) ||
+    channelOf(render.coreVersion) !== channel ||
+    (render.release && render.release !== render.coreVersion) ||
     !render.files.some((f) => f.path === base + "index.html")
   ) {
     return yield* new InvalidRender({
@@ -171,7 +182,14 @@ export const publishRender = Effect.fn("Publisher.publishRender")(function* (
       })
     }
   }
-  const id = digest(yield* encodeRender(render))
+  const runner = yield* CommandRunner
+  yield* verifyReleaseTag(
+    runner.run,
+    channel,
+    render.coreVersion,
+    render.revision,
+  )
+  const id = RenderId.make(digest(yield* encodeRender(render)))
   const key = "catalog/" + channel + ".json"
   const { value, etag } = yield* store.catalog(key)
   const old = render.release ? value.releases[render.release] : value.current

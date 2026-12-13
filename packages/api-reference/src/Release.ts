@@ -1,46 +1,23 @@
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import type { ModuleEntry } from "./Artifacts.ts"
-
-// Only versions safe as a single URL segment. Build metadata is not used by npm.
-export const Release = Schema.String.check(
-  Schema.isPattern(
-    /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
-  ),
-)
-export const channelOf = (release: string) => "v" + release.split(".")[0]
+import { Release, channelOf } from "@website/domain/ApiReference"
+export { Release, channelOf }
 
 export class ReleaseMismatch extends Schema.TaggedError<ReleaseMismatch>()(
   "ReleaseMismatch",
   { release: Release },
 ) {}
 
-export const releaseEntries = Effect.fn("Release.entries")(function* (
-  entries: ReadonlyArray<ModuleEntry>,
-  release: string,
-) {
-  const channel = channelOf(yield* Schema.decodeEffect(Release)(release))
-  const selected = entries.filter((entry) => entry.data.version === channel)
-  const core = selected.find((entry) => entry.data.packageName === "effect")
-  if (
-    !core ||
-    core.data.packageVersion !== release ||
-    selected.some((entry) => entry.data.revision !== core.data.revision)
-  ) {
-    return yield* new ReleaseMismatch({ release })
-  }
-  return selected
-})
-
 export function apiRoot(channel: string, release?: string) {
   const base = `/docs/${channel}/api`
   return release ? `${base}/releases/${release}` : base
 }
 
-const render = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))
+export const RenderId = Schema.String.check(
+  Schema.isPattern(/^[a-f0-9]{64}$/),
+).pipe(Schema.brand("RenderId"))
 export const Catalog = Schema.Struct({
-  releases: Schema.Record(Release, render),
-  current: Schema.optional(render),
+  releases: Schema.Record(Release, RenderId),
+  current: Schema.optional(RenderId),
 })
 export type Catalog = typeof Catalog.Type
 

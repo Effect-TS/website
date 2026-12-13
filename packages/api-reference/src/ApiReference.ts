@@ -1,3 +1,5 @@
+import { moduleReflectionOf, declarationReflections } from "./Fingerprint.ts"
+import { firstSource, type SourceLocation } from "./SourceLocation.ts"
 import type { TypeDocProjectReflection } from "@website/domain/ApiReference"
 import { findAndReplace } from "mdast-util-find-and-replace"
 import rehypeStringify from "rehype-stringify"
@@ -17,6 +19,7 @@ export interface ApiCodeExample {
   ownerName: string
   since: string | undefined
   source: string
+  location?: SourceLocation | undefined
   sourceUrl: string | undefined
   title: string | undefined
 }
@@ -32,6 +35,7 @@ export interface ApiDeclaration {
   name: string
   signature: string | undefined
   since: string | undefined
+  location?: SourceLocation | undefined
   sourceUrl: string | undefined
   stability: string | undefined
   typeKind: string | undefined
@@ -50,6 +54,7 @@ export interface ApiModule {
   examples: ReadonlyArray<ApiCodeExample>
   groups: ReadonlyArray<ApiDeclarationGroup>
   since: string | undefined
+  location?: SourceLocation | undefined
   sourceUrl: string | undefined
   stability: string | undefined
 }
@@ -76,9 +81,7 @@ function moduleView(
   reflection: TypeDocProjectReflection,
   options: ApiReferenceOptions = {},
 ): ApiModule {
-  const moduleReflection = reflection.children?.find(
-    (child) => child.children !== undefined,
-  )
+  const moduleReflection = moduleReflectionOf(reflection)
   const children = moduleReflection?.children ?? []
   const childAnchorCounts = Map.groupBy(children, (child) =>
     declarationAnchor(child.name),
@@ -116,7 +119,7 @@ function moduleView(
       name: child.name,
       signature: declarationSignature(child),
       since: blockTagText(comment?.blockTags, "@since"),
-      sourceUrl: firstSourceUrl(child.sources),
+      ...firstSource(child.sources),
       stability: blockTagText(comment?.blockTags, "@stability"),
     }
   })
@@ -153,6 +156,9 @@ function moduleView(
       slug: `category-${declarationAnchor(name.toLowerCase())}`,
     }))
     .toSorted((left, right) => left.name.localeCompare(right.name))
+  const source = declarations.find(
+    (d) => d.location !== undefined || d.sourceUrl !== undefined,
+  )
   const versions = declarations.flatMap((declaration) =>
     declaration.since === undefined ? [] : [declaration.since],
   )
@@ -170,9 +176,8 @@ function moduleView(
           ),
     groups: sortedGroups,
     since: versions.toSorted(compareVersions)[0],
-    sourceUrl: declarations.find(
-      (declaration) => declaration.sourceUrl !== undefined,
-    )?.sourceUrl,
+    sourceUrl: source?.sourceUrl,
+    location: source?.location,
     stability: blockTagText(moduleReflection?.comment?.blockTags, "@stability"),
   }
 }
@@ -761,17 +766,7 @@ function codeExamples(
 function declarationExamples(
   declaration: JSONOutput.DeclarationReflection,
 ): ReadonlyArray<ApiCodeExample> {
-  const reflections: Array<JSONOutput.SomeReflection> = [declaration]
-  if (declaration.signatures !== undefined) {
-    reflections.push(...declaration.signatures)
-  }
-  if (declaration.getSignature !== undefined) {
-    reflections.push(declaration.getSignature)
-  }
-  if (declaration.setSignature !== undefined) {
-    reflections.push(declaration.setSignature)
-  }
-
+  const reflections = declarationReflections(declaration)
   const examples = retargetExamples(
     reflections.flatMap(reflectionExamples),
     declaration,
@@ -793,13 +788,13 @@ function retargetExamples(
   owner: JSONOutput.DeclarationReflection,
 ): ReadonlyArray<ApiCodeExample> {
   const ownerSince = blockTagText(owner.comment?.blockTags, "@since")
-  const ownerSourceUrl = firstSourceUrl(owner.sources)
+  const ownerSource = firstSource(owner.sources)
   return examples.map((example) => ({
     ...example,
     ownerId: owner.id,
     ownerName: owner.name,
     since: example.since ?? ownerSince,
-    sourceUrl: example.sourceUrl ?? ownerSourceUrl,
+    ...(example.sourceUrl || example.location ? {} : ownerSource),
   }))
 }
 
@@ -856,8 +851,9 @@ function reflectionExamples(
   }
 
   const since = blockTagText(comment.blockTags, "@since")
-  const sourceUrl =
-    "sources" in reflection ? firstSourceUrl(reflection.sources) : undefined
+  const origin = firstSource(
+    "sources" in reflection ? reflection.sources : undefined,
+  )
   const parts = comment.summary
   const examples: Array<ApiCodeExample> = []
 
@@ -876,7 +872,7 @@ function reflectionExamples(
       ownerId: reflection.id,
       ownerName: reflection.name,
       since,
-      sourceUrl,
+      ...origin,
       title: exampleTitle(parts.slice(0, index)),
     })
   }
@@ -897,7 +893,7 @@ function reflectionExamples(
             ownerId: reflection.id,
             ownerName: reflection.name,
             since,
-            sourceUrl,
+            ...origin,
             title: tag.name,
           })
         }
@@ -977,10 +973,4 @@ function blockTagText(
     .join("")
     .trim()
   return text.length > 0 ? text : undefined
-}
-
-function firstSourceUrl(
-  value: ReadonlyArray<JSONOutput.SourceReference> | undefined,
-): string | undefined {
-  return value?.find((source) => source.url !== undefined)?.url
 }

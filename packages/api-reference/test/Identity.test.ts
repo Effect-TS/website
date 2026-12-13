@@ -1,0 +1,151 @@
+import { assert, it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
+import { normalizePath } from "typedoc"
+import {
+  ApiReferenceDatasetManifest,
+  EffectRepository,
+} from "@website/domain/ApiReference"
+import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
+import { Manifest, releaseChannels } from "../src/Dataset.ts"
+import { verifyReleaseTag } from "../src/ReleaseTag.ts"
+import { firstSource, sourceUrl } from "../src/SourceLocation.ts"
+
+const revision = GitRevision.make("a".repeat(40))
+const release = "4.2.1"
+const pkg = {
+  name: "effect",
+  version: release,
+  slug: "effect",
+  description: "Core",
+  npmUrl: "",
+  source: { directory: "packages/effect" },
+  modules: [{ path: "Array", digest: "c".repeat(64) }],
+}
+const v4 = { revision, release, repository: EffectRepository, packages: [pkg] }
+const source = {
+  fileName: normalizePath("packages/effect/src/Array.ts"),
+  line: 17,
+  character: 5,
+}
+const blob = "https://github.com/Effect-TS/effect/blob/" + revision + "/"
+
+it("uses structured source positions and preserves third-party URLs", () => {
+  const ref = firstSource([{ ...source, url: blob + "old/path.ts#L1" }])
+  assert.deepEqual(ref.location, {
+    path: source.fileName,
+    line: 17,
+    character: 5,
+  })
+  assert.equal(
+    sourceUrl(revision, ref.location!),
+    blob + source.fileName + "#L17",
+  )
+  const url = "https://example.org/source/Array.ts"
+  assert.deepEqual(firstSource([{ ...source, url }]), { sourceUrl: url })
+  assert.equal(firstSource([source]).location?.line, 17)
+  assert.equal(
+    sourceUrl(revision, { ...source, path: "a b/#code.ts" }),
+    blob + "a%20b/%23code.ts#L17",
+  )
+})
+it("accepts legacy source URLs without trusting path escapes or unsafe protocols", () => {
+  const legacy = (url: string) =>
+    firstSource([{ ...source, fileName: undefined!, url }])
+  assert.equal(legacy(blob + "Array.ts#L2").location?.line, 2)
+  for (const url of [
+    blob + "%ff#L2",
+    blob + "..%2Fprivate#L1",
+    "javascript:alert(1)",
+  ]) {
+    assert.deepEqual(legacy(url), { sourceUrl: undefined })
+  }
+  assert.equal(
+    firstSource([{ ...source, fileName: normalizePath("../private") }])
+      .location,
+    undefined,
+  )
+})
+
+it("validates raw snapshot and compiled channel identity", () => {
+  const raw = {
+    ...v4,
+    channel: "v4",
+    datasetSchemaVersion: 1,
+    typedocVersion: "0.28.20",
+    typedocSchemaVersion: "2.0",
+    packages: [{ ...pkg, manifest: "effect/manifest.json" }],
+  }
+  const valid = Schema.is(ApiReferenceDatasetManifest)
+  assert.isTrue(valid(raw))
+  for (const change of [
+    { revision: "HEAD" },
+    { channel: "v3" },
+    { release: "4.2.0" },
+    { packages: [...raw.packages, ...raw.packages] },
+  ]) {
+    assert.isFalse(valid({ ...raw, ...change }))
+  }
+  const accepts = (channel: unknown) =>
+    Schema.is(Manifest)({ format: 3, channels: { v4: channel } })
+  assert.isTrue(accepts(v4))
+  assert.isFalse(accepts({ ...v4, revision: "main" }))
+  assert.isFalse(accepts({ ...v4, packages: [pkg, pkg] }))
+  assert.isFalse(
+    accepts({
+      ...v4,
+      packages: [{ ...pkg, modules: [...pkg.modules, ...pkg.modules] }],
+    }),
+  )
+  assert.isFalse(
+    accepts({
+      ...v4,
+      packages: [
+        { ...pkg, modules: [{ ...pkg.modules[0], path: "../other" }] },
+      ],
+    }),
+  )
+})
+
+it.effect(
+  "allows a package-only development build without selecting a release",
+  () =>
+    Effect.gen(function* () {
+      const partial = yield* Schema.decodeUnknownEffect(Manifest)({
+        format: 3,
+        channels: {
+          v4: {
+            ...v4,
+            release: undefined,
+            packages: [{ ...pkg, name: "@effect/platform", slug: "platform" }],
+          },
+        },
+      })
+      assert.equal(
+        (yield* Effect.flip(releaseChannels(partial, release)))._tag,
+        "ReleaseMismatch",
+      )
+    }),
+)
+
+it.effect(
+  "requires the peeled commit for annotated tags and exact matches for lightweight tags",
+  () =>
+    Effect.gen(function* () {
+      const tag = "refs/tags/effect@" + release
+      const other = "b".repeat(40)
+      const check = (stdout: string) =>
+        verifyReleaseTag(() => Effect.succeed(stdout), "v4", release, revision)
+      yield* check(revision + "\t" + tag + "\n")
+      yield* check(other + "\t" + tag + "\n" + revision + "\t" + tag + "^{}\n")
+      for (const stdout of [
+        "",
+        revision + "\t" + tag + ".1\n",
+        revision + "\t" + tag + "\n" + other + "\t" + tag + "^{}\n",
+      ]) {
+        assert.equal(
+          (yield* Effect.flip(check(stdout)))._tag,
+          "InvalidReleaseTag",
+        )
+      }
+    }),
+)

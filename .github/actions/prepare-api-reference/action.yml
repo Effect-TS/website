@@ -42,7 +42,7 @@ runs:
       uses: actions/cache@v5
       with:
         path: apps/web/.data/api-reference/v3
-        key: api-reference-v3-${{ runner.os }}-${{ steps.checkout-v3.outputs.commit }}-${{ hashFiles('packages/api-reference/src/Generate.ts', 'packages/api-reference/package.json', 'packages/domain/src/ApiReference.ts', 'pnpm-lock.yaml') }}
+        key: api-reference-v3-${{ runner.os }}-${{ steps.checkout-v3.outputs.commit }}-${{ hashFiles('packages/api-reference/src/Generate.ts', 'packages/api-reference/src/Fingerprint.ts', 'packages/api-reference/src/SourceLocation.ts', 'packages/api-reference/package.json', 'packages/domain/src/ApiReference.ts', 'packages/domain/src/ApiReferenceSnapshot.ts', 'packages/api-reference/src/Process.ts', 'pnpm-lock.yaml') }}
 
     - name: Restore v4 API reference cache
       if: inputs.cache == 'true'
@@ -50,7 +50,7 @@ runs:
       uses: actions/cache@v5
       with:
         path: apps/web/.data/api-reference/v4
-        key: api-reference-v4-${{ runner.os }}-${{ steps.checkout-v4.outputs.commit }}-${{ hashFiles('packages/api-reference/src/Generate.ts', 'packages/api-reference/package.json', 'packages/domain/src/ApiReference.ts', 'pnpm-lock.yaml') }}
+        key: api-reference-v4-${{ runner.os }}-${{ steps.checkout-v4.outputs.commit }}-${{ hashFiles('packages/api-reference/src/Generate.ts', 'packages/api-reference/src/Fingerprint.ts', 'packages/api-reference/src/SourceLocation.ts', 'packages/api-reference/package.json', 'packages/domain/src/ApiReference.ts', 'packages/domain/src/ApiReferenceSnapshot.ts', 'packages/api-reference/src/Process.ts', 'pnpm-lock.yaml') }}
 
     - name: Generate v3 API reference
       if: inputs.cache != 'true' || steps.cache-v3.outputs.cache-hit != 'true'

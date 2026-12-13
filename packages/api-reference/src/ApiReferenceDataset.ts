@@ -1,6 +1,9 @@
+import { PackageSource, packageSource } from "./SourceLocation.ts"
 import type { ApiReferenceEntry } from "@website/domain/ApiReference"
 import {
   ApiReferenceDatasetManifest,
+  ModulePath,
+  PackageSlug,
   ApiReferencePackageManifest,
 } from "@website/domain/ApiReference"
 import { Effect, FileSystem, Path, Schema } from "effect"
@@ -15,24 +18,8 @@ const decodeDataset = Schema.decodeEffect(
 const decodePackage = Schema.decodeEffect(
   Schema.fromJsonString(ApiReferencePackageManifest),
 )
-const slug = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/),
-  Schema.makeFilter(
-    (value) => value !== "releases" && value !== "releases.json",
-  ),
-)
-const modulePathSchema = Schema.NonEmptyString.check(
-  Schema.makeFilter((value) =>
-    value
-      .split("/")
-      .every(
-        (part) =>
-          part !== "" && part !== "." && part !== ".." && !part.includes("\\"),
-      ),
-  ),
-)
 const exportPathToModulePath = (value: string) =>
-  Schema.decodeEffect(modulePathSchema)(
+  Schema.decodeEffect(ModulePath)(
     value === "." ? "index" : value.replace(/^\.\//, ""),
   )
 
@@ -48,8 +35,10 @@ const safeResolve = Effect.fnUntraced(function* (base: string, file: string) {
 })
 
 export interface ApiReferenceDatasetEntry {
+  readonly fingerprint?: string | undefined
   readonly data: ApiReferenceEntry
   readonly id: string
+  readonly packageSource: PackageSource
   readonly reflectionPath: string
 }
 
@@ -100,20 +89,23 @@ export const loadApiReferenceDataset = Effect.fn(
           message: `API package manifest does not match its dataset entry: ${packageManifestPath}`,
         })
       }
-      const packageSlug = yield* Schema.decodeEffect(slug)(
+      const packageSlug = yield* Schema.decodeEffect(PackageSlug)(
         packageManifest.name.replace(/^@effect\//, ""),
       )
       const existingPackage = packageSlugs.get(packageSlug)
-      if (
-        existingPackage !== undefined &&
-        existingPackage !== packageManifest.name
-      ) {
+      if (existingPackage !== undefined) {
         return yield* new InvalidDataset({
           message: `API package slug ${JSON.stringify(packageSlug)} is shared by ${existingPackage} and ${packageManifest.name}`,
         })
       }
       packageSlugs.set(packageSlug, packageManifest.name)
 
+      const source = yield* Schema.decodeUnknownEffect(PackageSource)(
+        packageSource(
+          packageManifest.sourceDirectory,
+          packageManifest.sourceUrl,
+        ),
+      )
       const packageDirectory = dirname(packageManifestPath)
       const barrelExports = new Set(
         packageManifest.barrels.map((barrel) => barrel.export),
@@ -128,7 +120,9 @@ export const loadApiReferenceDataset = Effect.fn(
         const reflectionPath = yield* safeResolve(packageDirectory, module.json)
         const id = `${version}/${packageSlug}/${modulePath}`
         entries.push({
+          fingerprint: module.fingerprint,
           id,
+          packageSource: source,
           reflectionPath,
           data: {
             version,
