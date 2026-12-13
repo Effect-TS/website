@@ -1,3 +1,4 @@
+import * as BuildInputs from "./BuildInputs.ts"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import {
@@ -29,19 +30,6 @@ const SnapshotTag = Schema.String.check(
 const ManifestJson = Schema.fromJsonString(Manifest)
 
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url))
-const generatorFiles = [
-  "packages/api-reference/src/Generate.ts",
-  "packages/api-reference/src/Fingerprint.ts",
-  "packages/api-reference/src/SourceLocation.ts",
-  "packages/api-reference/src/Snapshot.ts",
-  "packages/api-reference/src/GitHub.ts",
-  "packages/api-reference/src/Process.ts",
-  "packages/api-reference/src/ReleaseTag.ts",
-  "packages/api-reference/package.json",
-  "packages/domain/src/ApiReference.ts",
-  "packages/domain/src/ApiReferenceSnapshot.ts",
-  "pnpm-lock.yaml",
-] as const
 
 export interface IdentityInput {
   readonly v3: string
@@ -156,7 +144,7 @@ export class Snapshot extends Context.Service<
       }
       const hashes = yield* process.run(
         "git",
-        ["hash-object", ...generatorFiles],
+        ["hash-object", ...BuildInputs.generator],
         { cwd: repositoryRoot },
       )
       return (yield* process.run("git", ["hash-object", "--stdin"], {
@@ -248,10 +236,11 @@ export class Snapshot extends Context.Service<
       })
       for (const channel of ["v3", "v4"] as const) {
         const expected = manifest.channels[channel].release
-        if (expected !== undefined && expected !== channels[channel].release)
+        if (expected !== undefined && expected !== channels[channel].release) {
           return yield* new SnapshotError({
             message: "Release mismatch for " + channel,
           })
+        }
       }
       return { id: manifest.snapshotId, channels }
     })
@@ -440,10 +429,11 @@ export class Snapshot extends Context.Service<
                 "--jq",
                 ".status",
               ])
-              if (status.trim() !== "ahead")
+              if (status.trim() !== "ahead") {
                 return yield* new SnapshotError({
                   message: `Refusing to move ${input.eventChannel} from ${prior} to ${revision} (${status.trim()}). Use a manual dispatch for a rollback.`,
                 })
+              }
             }
             v3 =
               input.eventChannel === "v3"

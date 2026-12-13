@@ -1,4 +1,4 @@
-import type { ModuleEntry as Entry } from "@website/api-reference/Artifacts"
+import type { ModuleEntry as Entry } from "@website/api-reference/ModuleDocument"
 import { digest, sortedRows } from "@/lib/cache-key"
 
 export interface ApiReferenceDigests {

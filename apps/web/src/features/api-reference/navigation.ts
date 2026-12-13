@@ -1,4 +1,4 @@
-import type { ModuleEntry } from "@website/api-reference/Artifacts"
+import type { ModuleEntry } from "@website/api-reference/ModuleDocument"
 import { apiRoot } from "@website/api-reference/Release"
 import { docsVersionLinks } from "@/lib/versions"
 
@@ -18,8 +18,9 @@ export function moduleName(path: string, group: string) {
 
 function section({ data }: ModuleEntry) {
   const parts = data.modulePath.split("/")
-  if (data.packageName === "effect" && parts[0] === "unstable")
+  if (data.packageName === "effect" && parts[0] === "unstable") {
     return "unstable/" + (parts[1] ?? "other")
+  }
   return parts.length === 1 ? "core" : (parts[0] ?? "core")
 }
 

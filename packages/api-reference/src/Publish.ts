@@ -8,7 +8,7 @@ import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
 import * as Schema from "effect/Schema"
-import * as Artifacts from "./Artifacts.ts"
+import * as Digest from "./Digest.ts"
 import type * as Dataset from "./Dataset.ts"
 import * as Process from "./Process.ts"
 import * as R2 from "./R2.ts"
@@ -71,7 +71,7 @@ export class PublicationStore extends Context.Service<
       key: string,
       bytes: Uint8Array,
       hash: string,
-    ) => Effect.Effect<void, R2.StorageError | Artifacts.IntegrityError>
+    ) => Effect.Effect<void, R2.StorageError | Digest.IntegrityError>
 
     /**
      * Publishes the updated catalog after all referenced files have been staged.
@@ -103,7 +103,7 @@ type PublishError =
   | RenderError
   | ImmutableRelease
   | CatalogConflict
-  | Artifacts.IntegrityError
+  | Digest.IntegrityError
   | Process.ProcessError
   | ReleaseTag.InvalidReleaseTag
   | R2.StorageError
@@ -139,7 +139,7 @@ const makePublisher = Effect.gen(function* () {
       coreVersion: ApiReference.Release,
       release: Schema.optional(ApiReference.Release),
       files: Schema.Array(
-        Schema.Struct({ path: Schema.NonEmptyString, hash: Artifacts.Digest }),
+        Schema.Struct({ path: Schema.NonEmptyString, hash: Digest.Digest }),
       ),
     }),
   )
@@ -182,8 +182,9 @@ const makePublisher = Effect.gen(function* () {
       for (const { slug, modules } of group.packages) {
         const pkg = base + "/" + slug
         paths.add(pkg + "/index.html")
-        for (const module of modules)
+        for (const module of modules) {
           paths.add(pkg + "/" + module.path + "/index.html")
+        }
       }
       const files = yield* Effect.forEach(
         [...paths].sort(),
@@ -195,7 +196,7 @@ const makePublisher = Effect.gen(function* () {
               message: "Empty render output",
             })
           }
-          return { path: name, hash: Artifacts.digest(bytes) }
+          return { path: name, hash: Digest.digest(bytes) }
         }),
         { concurrency: 4 },
       )
@@ -251,9 +252,7 @@ const makePublisher = Effect.gen(function* () {
       render.coreVersion,
       render.revision,
     )
-    const id = Release.RenderId.make(
-      Artifacts.digest(yield* encodeRender(render)),
-    )
+    const id = Release.RenderId.make(Digest.digest(yield* encodeRender(render)))
     const key = "catalog/" + channel + ".json"
     const { value, etag } = yield* store.catalog(key)
     const old = render.release ? value.releases[render.release] : value.current
@@ -267,7 +266,7 @@ const makePublisher = Effect.gen(function* () {
       render.files,
       Effect.fnUntraced(function* ({ path: name, hash }) {
         const bytes = yield* fs.readFile(path.join(dir, name))
-        yield* Artifacts.verify(name, bytes, hash)
+        yield* Digest.verify(name, bytes, hash)
         yield* store.stage(
           name.startsWith("api-assets/") ? name : "renders/" + id + "/" + name,
           bytes,
@@ -325,7 +324,7 @@ const makeR2 = Effect.gen(function* () {
         status: 404,
       })
     }
-    yield* Artifacts.verify(key, object.value.bytes, hash)
+    yield* Digest.verify(key, object.value.bytes, hash)
   })
 
   const commit = Effect.fn("PublicationStore.commit")(function* (

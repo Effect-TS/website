@@ -266,16 +266,16 @@ const compileCommand = Command.make("compile", {
   Command.withDescription("Compile a snapshot into reusable module documents"),
   Command.withHandler(({ data, output, previous }) =>
     Effect.gen(function* () {
-      const { compile } = yield* Effect.promise(() => import("./Compiler.ts"))
+      const Compiler = yield* Effect.promise(() => import("./Compiler.ts"))
       const { layerLocal, makeLocal } = yield* Effect.promise(
         () => import("./Artifacts.ts"),
       )
       const cache = Option.isSome(previous)
         ? yield* makeLocal(previous.value)
         : undefined
-      const { stats } = yield* compile(data, cache).pipe(
-        Effect.provide(layerLocal(output)),
-      )
+      const { stats } = yield* Compiler.Compiler.use((compiler) =>
+        compiler.compile({ data, previous: cache }),
+      ).pipe(Effect.provide(Compiler.layer), Effect.provide(layerLocal(output)))
       yield* write(JSON.stringify(stats) + "\n")
     }),
   ),

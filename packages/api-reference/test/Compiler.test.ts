@@ -3,21 +3,20 @@ import { fingerprint } from "../src/Fingerprint.ts"
 import { assert, layer } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Path } from "effect"
-import {
-  digest,
-  objectKey,
-  readDocument,
-  layerLocal,
-  makeLocal,
-} from "../src/Artifacts.ts"
-import { compile } from "../src/Compiler.ts"
-import {
-  loadDataset,
-  releaseChannels,
-  moduleEntries,
-  Manifest,
-} from "../src/Dataset.ts"
+import { objectKey, layerLocal, makeLocal } from "../src/Artifacts.ts"
+import { digest } from "../src/Digest.ts"
+import * as Compiler from "../src/Compiler.ts"
+import * as Dataset from "../src/Dataset.ts"
+import { releaseChannels, moduleEntries, Manifest } from "../src/Dataset.ts"
 import { Schema } from "effect"
+
+const compile = (
+  data: string,
+  previous?: Compiler.CompileOptions["previous"],
+) =>
+  Compiler.Compiler.use((service) => service.compile({ data, previous })).pipe(
+    Effect.provide(Compiler.layer),
+  )
 
 const snapshot = Effect.fnUntraced(function* (
   dir: string,
@@ -249,7 +248,10 @@ layer(NodeServices.layer)("Compiler", (it) => {
           assert.equal(b.stats.hits, 1)
           assert.equal(b.stats.written, 0)
           assert.notEqual(a.stats.dataset, b.stats.dataset)
-          const manifest = yield* loadDataset(b.stats.dataset)
+          const dataset = yield* Dataset.Dataset.pipe(
+            Effect.provide(Dataset.layer),
+          )
+          const manifest = yield* dataset.load(b.stats.dataset)
           const selected = yield* releaseChannels(manifest, "4.2.1")
           const entry = moduleEntries(selected)[0]!
           assert.deepEqual(selected.v4!.packages[0].modules[0], {
@@ -280,7 +282,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
           const bytes = yield* fs.readFileString(path)
           assert.notInclude(bytes, "b".repeat(40))
           assert.notInclude(bytes, '"id"')
-          const declaration = (yield* readDocument(
+          const declaration = (yield* dataset.readDocument(
             entry,
             "/docs/v4/api/releases/4.2.1",
           )).groups[0]!.declarations[0]!
@@ -299,7 +301,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
           )
           yield* fs.writeFileString(path, "{}")
           assert.equal(
-            (yield* Effect.flip(readDocument(entry)))._tag,
+            (yield* Effect.flip(dataset.readDocument(entry)))._tag,
             "IntegrityError",
           )
           assert.equal((yield* compile(dir)).stats.hits, 0)

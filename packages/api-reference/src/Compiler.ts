@@ -1,24 +1,74 @@
-import { EffectRepository } from "@website/domain/ApiReference"
-import { Manifest, manifestJson } from "./Dataset.ts"
-import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from "effect"
-import { ApiReference } from "./ApiReference.ts"
-import {
-  loadApiReferenceDataset,
-  InvalidDataset,
-  type ApiReferenceDatasetEntry,
-} from "./ApiReferenceDataset.ts"
-import {
-  ArtifactStore,
-  Digest,
-  ModuleDigest,
-  DatasetId,
-  ModuleDocument,
-  digest,
-  objectKey,
-  documentJson,
-} from "./Artifacts.ts"
-import { loadReflection } from "./Reflection.ts"
-import { createReflectionSymbolResolver } from "./ReflectionSymbolResolver.ts"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
+import type * as PlatformError from "effect/PlatformError"
+import type * as Artifacts from "./Artifacts.ts"
+import * as ApiReference from "./ApiReference.ts"
+import * as ApiReferenceDataset from "./ApiReferenceDataset.ts"
+import * as BuildInputs from "./BuildInputs.ts"
+import * as CompilationCache from "./CompilationCache.ts"
+import * as Dataset from "./Dataset.ts"
+import * as Digest from "./Digest.ts"
+import * as ModuleDocument from "./ModuleDocument.ts"
+import * as Reflection from "./Reflection.ts"
+import * as ReflectionSymbolResolver from "./ReflectionSymbolResolver.ts"
+
+export class Compiler extends Context.Service<
+  Compiler,
+  {
+    /** Compiles each channel independently. A previous store seeds only verified hits. */
+    readonly compile: (
+      options: CompileOptions,
+    ) => Effect.Effect<CompileResult, CompileError>
+  }
+>()("@website/api-reference/Compiler") {}
+
+export interface CompileOptions {
+  readonly data: string
+  readonly previous?: Artifacts.ArtifactStore["Service"] | undefined
+}
+
+export interface CompileResult {
+  readonly manifest: Dataset.Manifest
+  readonly stats: CompileStats
+}
+
+export interface CompileStats {
+  readonly dataset: Digest.DatasetId
+  readonly modules: number
+  readonly hits: number
+  /** Document bytes written, including copies promoted from another store. */
+  readonly written: number
+  readonly elapsedMs: number
+  readonly peakRssKiB: number
+}
+
+interface LinkIndex {
+  readonly ids: ReadonlySet<string>
+  readonly resolveSymbolHref: (
+    target: ReflectionSymbolResolver.ReflectionSymbolTarget,
+  ) => string | undefined
+}
+
+interface ModuleResult {
+  readonly written: number
+  readonly entry: Dataset.CompiledModule
+  readonly hit: boolean
+}
+
+type CompileError =
+  | ApiReferenceDataset.InvalidDataset
+  | DuplicateAnchor
+  | ModuleConversionError
+  | Digest.IntegrityError
+  | PlatformError.PlatformError
+  | Schema.SchemaError
+type Entry = ApiReferenceDataset.ApiReferenceDatasetEntry
 
 export class DuplicateAnchor extends Schema.TaggedError<DuplicateAnchor>()(
   "DuplicateAnchor",
@@ -29,271 +79,170 @@ export class ModuleConversionError extends Schema.TaggedError<ModuleConversionEr
   { module: Schema.String, cause: Schema.Defect() },
 ) {}
 
-const compilerId = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const inputs = yield* Effect.forEach(
-    [
-      "Compiler.ts",
-      "Fingerprint.ts",
-      "Artifacts.ts",
-      "SourceLocation.ts",
-      "Dataset.ts",
-      "../../domain/src/ApiReferenceSnapshot.ts",
-      "ApiReference.ts",
-      "CodeSnippet.ts",
-      "Reflection.ts",
-      "ReflectionSymbolResolver.ts",
-      "ApiReferenceDataset.ts",
-      "../../domain/src/ApiReference.ts",
-      "../../../pnpm-lock.yaml",
-    ],
-    Effect.fnUntraced(function* (file) {
-      const source = yield* path.fromFileUrl(new URL(file, import.meta.url))
-      return digest(yield* fs.readFile(source))
-    }),
-    { concurrency: 4 },
-  )
-  return digest(inputs.join(""))
-})
-
-function linkIndex(entries: ReadonlyArray<ApiReferenceDatasetEntry>) {
-  const modules = entries.map((entry) => entry.data)
-  const ids = new Set(entries.map((entry) => entry.id))
+function linkIndex(entries: ReadonlyArray<Entry>): LinkIndex {
   return {
-    ids,
-    resolveSymbolHref: createReflectionSymbolResolver(modules),
+    ids: new Set(entries.map((entry) => entry.id)),
+    resolveSymbolHref: ReflectionSymbolResolver.createReflectionSymbolResolver(
+      entries.map((entry) => entry.data),
+    ),
   }
 }
 
-const Target = Schema.Union([
-  Schema.String,
-  Schema.Struct({
-    packageName: Schema.String,
-    packagePath: Schema.String,
-    qualifiedName: Schema.String,
-  }),
-])
-type Target = typeof Target.Type
-const Lookup = Schema.Struct({
-  target: Target,
-  href: Schema.NullOr(Schema.String),
-})
-type Lookup = typeof Lookup.Type
-const RecordJson = Schema.fromJsonString(
-  Schema.Struct({
-    digest: ModuleDigest,
-    lookups: Schema.Array(Lookup),
-    checksum: Digest,
-  }),
-)
-const decodeRecord = Schema.decodeOption(RecordJson)
-const encodeRecord = Schema.encodeEffect(RecordJson)
-const checksum = (
-  key: string,
-  hash: ModuleDigest,
-  lookups: ReadonlyArray<Lookup>,
-) => digest(JSON.stringify([key, hash, lookups]))
-
-const encodeDocument = Schema.encodeEffect(documentJson)
-const decodeDocument = Schema.decodeUnknownEffect(ModuleDocument)
-const encodeManifest = Schema.encodeEffect(manifestJson)
-const convert = Effect.fn("ApiReference.convert")(function* (
-  entry: ApiReferenceDatasetEntry,
-  resolve: (target: Target) => string | undefined,
-) {
-  const {
-    id,
-    data: { modulePath },
-  } = entry
-  const lookups = new Map<string, Lookup>()
-  const track = (target: Target) => {
-    const href = resolve(target)
-    lookups.set(JSON.stringify(target), { target, href: href ?? null })
-    return href
-  }
-  const reflection = yield* loadReflection(entry)
-  const view = yield* Effect.try({
-    try: () =>
-      ApiReference.moduleView(reflection, {
-        modulePath,
-        moduleHref: track,
-        resolveSymbolHref: ({ packageName, packagePath, qualifiedName }) =>
-          track({ packageName, packagePath, qualifiedName }),
-      }),
-    catch: (cause) => new ModuleConversionError({ module: id, cause }),
-  })
-  const anchors = new Set<string>()
-  for (const group of view.groups)
-    for (const { anchor } of group.declarations) {
-      if (anchors.has(anchor))
-        return yield* new DuplicateAnchor({ module: id, anchor })
-      anchors.add(anchor)
+function resolver({ data }: Entry, index: LinkIndex): CompilationCache.Resolve {
+  return (target) => {
+    if (typeof target !== "string") {
+      return index.resolveSymbolHref(target)
     }
-  return {
-    bytes: yield* encodeDocument(yield* decodeDocument(view)),
-    lookups: [...lookups.values()],
-  }
-})
-
-const readCached = Effect.fnUntraced(function* (
-  cache: ArtifactStore["Service"],
-  key: string,
-  resolve: (target: Target) => string | undefined,
-) {
-  const previous = yield* cache.read(key)
-  if (Option.isNone(previous)) return
-  const record = decodeRecord(previous.value)
-  if (Option.isNone(record)) return
-  const { digest: hash, lookups, checksum: expected } = record.value
-  if (expected !== checksum(key, hash, lookups)) return
-  for (const { target, href } of lookups)
-    if ((resolve(target) ?? null) !== href) return
-  const bytes = yield* cache.read(objectKey(hash))
-  if (Option.isNone(bytes) || digest(bytes.value) !== hash) return
-  return { hash, bytes: bytes.value, record: previous.value }
-})
-
-const compileModule = Effect.fn("ApiReference.compileModule")(function* (
-  entry: ApiReferenceDatasetEntry,
-  compiler: Digest,
-  index: ReturnType<typeof linkIndex>,
-  cache: ArtifactStore["Service"],
-) {
-  const store = yield* ArtifactStore
-  const { id, data } = entry
-  yield* Effect.annotateCurrentSpan({ module: id })
-  const key =
-    "inputs/" +
-    digest(
-      JSON.stringify([
-        compiler,
-        id,
-        entry.fingerprint ?? data.reflectionDigest,
-      ]),
-    )
-  const resolve = (target: Target) => {
-    if (typeof target !== "string") return index.resolveSymbolHref(target)
     const { version, packageSlug } = data
     return index.ids.has(`${version}/${packageSlug}/${target}`)
       ? `/docs/${version}/api/${packageSlug}/${target}`
       : undefined
   }
-  const cached = yield* readCached(cache, key, resolve)
-  if (cached) {
-    if (cache !== store) {
-      yield* store.write(objectKey(cached.hash), cached.bytes)
-      yield* store.write(key, cached.record)
+}
+
+const make = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const dataset = yield* Dataset.Dataset
+  const cache = yield* CompilationCache.CompilationCache
+  const root = new URL("../../../", import.meta.url)
+  const inputs = yield* Effect.forEach(
+    BuildInputs.compiler,
+    Effect.fnUntraced(function* (file) {
+      const source = yield* path.fromFileUrl(new URL(file, root))
+      return Digest.digest(yield* fs.readFile(source))
+    }),
+    { concurrency: 4 },
+  )
+  const compilerId = Digest.digest(inputs.join(""))
+  const encodeDocument = Schema.encodeEffect(ModuleDocument.documentJson)
+  const decodeDocument = Schema.decodeUnknownEffect(
+    ModuleDocument.ModuleDocument,
+  )
+
+  const convert = Effect.fn("Compiler.convert")(function* (
+    entry: Entry,
+    resolve: CompilationCache.Resolve,
+  ) {
+    const {
+      id,
+      data: { modulePath },
+    } = entry
+    const lookups = new Map<string, CompilationCache.Lookup>()
+    const track = (target: CompilationCache.Target) => {
+      const href = resolve(target)
+      lookups.set(JSON.stringify(target), { target, href: href ?? null })
+      return href
+    }
+    const reflection = yield* Reflection.loadReflection(entry)
+    const view = yield* Effect.try({
+      try: () =>
+        ApiReference.ApiReference.moduleView(reflection, {
+          modulePath,
+          moduleHref: track,
+          resolveSymbolHref: ({ packageName, packagePath, qualifiedName }) =>
+            track({ packageName, packagePath, qualifiedName }),
+        }),
+      catch: (cause) => new ModuleConversionError({ module: id, cause }),
+    })
+    const anchors = new Set<string>()
+    for (const group of view.groups) {
+      for (const { anchor } of group.declarations) {
+        if (anchors.has(anchor)) {
+          return yield* new DuplicateAnchor({ module: id, anchor })
+        }
+        anchors.add(anchor)
+      }
     }
     return {
-      entry: {
-        id,
-        data,
-        packageSource: entry.packageSource,
-        digest: cached.hash,
-      },
-      hit: true,
-      written: cache === store ? 0 : Buffer.byteLength(cached.bytes),
+      bytes: yield* encodeDocument(yield* decodeDocument(view)),
+      lookups: [...lookups.values()],
     }
-  }
-  const { bytes, lookups } = yield* convert(entry, resolve)
-  const hash = ModuleDigest.make(digest(bytes))
-  const object = objectKey(hash)
-  const existing = yield* store.read(object)
-  const fresh = Option.isNone(existing) || existing.value !== bytes
-  if (fresh) yield* store.write(object, bytes)
-  yield* store.write(
-    key,
-    yield* encodeRecord({
-      digest: hash,
-      lookups,
-      checksum: checksum(key, hash, lookups),
-    }),
+  })
+
+  const compileModule = Effect.fn("Compiler.compileModule")(function* (
+    entry: Entry,
+    index: LinkIndex,
+    previous: CompileOptions["previous"],
+  ) {
+    const { id, data, packageSource } = entry
+    yield* Effect.annotateCurrentSpan({ module: id })
+    // Older snapshots have only the raw byte hash. Newer ones also identify
+    // equivalent renderer inputs across revisions and TypeDoc ID shifts.
+    const key =
+      "inputs/" +
+      Digest.digest(
+        JSON.stringify([
+          compilerId,
+          id,
+          entry.fingerprint ?? data.reflectionDigest,
+        ]),
+      )
+    const resolve = resolver(entry, index)
+    const cached = yield* cache.lookup(key, resolve, previous)
+    const stored = yield* Option.match(cached, {
+      onSome: Effect.succeed,
+      onNone: () =>
+        Effect.gen(function* () {
+          const { bytes, lookups } = yield* convert(entry, resolve)
+          return yield* cache.save(key, bytes, lookups)
+        }),
+    })
+    return {
+      entry: { data, packageSource, digest: stored.digest },
+      written: stored.written,
+      hit: Option.isSome(cached),
+    }
+  })
+
+  const compile = Effect.fn("Compiler.compile")(
+    function* ({ data, previous }: CompileOptions) {
+      const started = yield* Clock.currentTimeMillis
+      const entries = yield* ApiReferenceDataset.loadApiReferenceDataset(data)
+      if (!entries.length) {
+        return yield* new ApiReferenceDataset.InvalidDataset({
+          message: "Empty API dataset: " + data,
+        })
+      }
+      if (new Set(entries.map((entry) => entry.id)).size !== entries.length) {
+        return yield* new ApiReferenceDataset.InvalidDataset({
+          message: "Duplicate API module path",
+        })
+      }
+      const results: Array<ModuleResult> = []
+      for (const group of Map.groupBy(
+        entries,
+        (entry) => entry.data.version,
+      ).values()) {
+        const index = linkIndex(group)
+        const modules = yield* Effect.forEach(
+          group,
+          (entry) => compileModule(entry, index, previous),
+          { concurrency: 4 },
+        )
+        results.push(...modules)
+      }
+      const { manifest, id } = yield* dataset.save(
+        results.map((result) => result.entry),
+      )
+      const stats = {
+        dataset: id,
+        modules: entries.length,
+        hits: results.filter((result) => result.hit).length,
+        written: results.reduce((total, result) => total + result.written, 0),
+        elapsedMs: (yield* Clock.currentTimeMillis) - started,
+        peakRssKiB: process.resourceUsage().maxRSS,
+      }
+      yield* Effect.annotateCurrentSpan(stats)
+      return { manifest, stats }
+    },
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
   )
-  return {
-    entry: { id, data, packageSource: entry.packageSource, digest: hash },
-    hit: false,
-    written: fresh ? Buffer.byteLength(bytes) : 0,
-  }
+
+  return Compiler.of({ compile })
 })
 
-export const compile = Effect.fn("ApiReference.compile")(function* (
-  data: string,
-  previous?: ArtifactStore["Service"],
-) {
-  const started = yield* Clock.currentTimeMillis
-  const store = yield* ArtifactStore
-  const [entries, compiler] = yield* Effect.all(
-    [loadApiReferenceDataset(data), compilerId],
-    { concurrency: 2 },
-  )
-  if (!entries.length)
-    return yield* new InvalidDataset({ message: "Empty API dataset: " + data })
-  if (new Set(entries.map((entry) => entry.id)).size !== entries.length)
-    return yield* new InvalidDataset({ message: "Duplicate API module path" })
-  const results = yield* Stream.fromIterable(
-    Map.groupBy(entries, (e) => e.data.version).values(),
-  ).pipe(
-    Stream.flatMap((group) => {
-      const index = linkIndex(group)
-      return Stream.fromIterable(group).pipe(
-        Stream.mapEffect(
-          (entry) => compileModule(entry, compiler, index, previous ?? store),
-          {
-            concurrency: 4,
-          },
-        ),
-      )
-    }),
-    Stream.runCollect,
-  )
-  const byVersion = Map.groupBy(results, ({ entry }) => entry.data.version)
-  const channels = Object.fromEntries(
-    Array.from(byVersion, ([version, group]) => {
-      const packages = Array.from(
-        Map.groupBy(group, ({ entry }) => entry.data.packageSlug),
-        ([slug, modules]) => {
-          const { data, packageSource } = modules[0]!.entry
-          return {
-            slug,
-            name: data.packageName,
-            version: data.packageVersion,
-            description: data.packageDescription,
-            npmUrl: data.packageNpmUrl,
-            source: packageSource,
-            modules: modules.map(({ entry }) => ({
-              path: entry.data.modulePath,
-              digest: entry.digest,
-            })),
-          }
-        },
-      )
-      return [
-        version,
-        {
-          repository: EffectRepository,
-          revision: group[0]!.entry.data.revision,
-          release: packages.find((pkg) => pkg.name === "effect")?.version,
-          packages,
-        },
-      ]
-    }),
-  )
-  const manifest = yield* Schema.decodeUnknownEffect(Manifest)({
-    format: 3,
-    channels,
-  })
-  const bytes = yield* encodeManifest(manifest)
-  const dataset = DatasetId.make(digest(bytes))
-  yield* store.write(`datasets/${dataset}.json`, bytes)
-  const stats = {
-    dataset,
-    modules: entries.length,
-    hits: results.filter((result) => result.hit).length,
-    written: results.reduce((total, result) => total + result.written, 0),
-    elapsedMs: (yield* Clock.currentTimeMillis) - started,
-    peakRssKiB: process.resourceUsage().maxRSS,
-  }
-  yield* Effect.annotateCurrentSpan(stats)
-  return { manifest, stats }
-})
+export const layer = Layer.effect(Compiler, make).pipe(
+  Layer.provide(Layer.merge(CompilationCache.layer, Dataset.layer)),
+)

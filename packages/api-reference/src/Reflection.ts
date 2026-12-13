@@ -1,7 +1,7 @@
 import { Effect, FileSystem, PlatformError, Schema } from "effect"
 import { TypeDocProjectReflection } from "@website/domain/ApiReference"
 import type { ApiReferenceDatasetEntry } from "./ApiReferenceDataset.ts"
-import { verify, type IntegrityError } from "./Artifacts.ts"
+import { verify, type IntegrityError } from "./Digest.ts"
 
 const decodeReflection = Schema.decodeEffect(
   Schema.fromJsonString(TypeDocProjectReflection),

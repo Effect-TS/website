@@ -8,9 +8,11 @@ import {
   CommandRunner,
   layer as layerCommandRunner,
 } from "@website/api-reference/Process"
-import { DatasetId, layerLocal } from "@website/api-reference/Artifacts"
+import * as Digest from "@website/api-reference/Digest"
+import { layerLocal } from "@website/api-reference/Artifacts"
 import {
-  loadDataset,
+  Dataset,
+  layer as layerDataset,
   moduleEntries,
   releaseChannels,
 } from "@website/api-reference/Dataset"
@@ -24,7 +26,7 @@ const cli = fileURLToPath(
 // Run the adapter in a separate process so TypeDoc and its heap never enter
 // the renderer. CI can supply a verified dataset without the raw snapshot.
 const decodeStats = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ dataset: DatasetId })),
+  Schema.fromJsonString(Schema.Struct({ dataset: Digest.DatasetId })),
 )
 const services = layerCommandRunner.pipe(Layer.provideMerge(NodeServices.layer))
 const load = Effect.fn("ApiReferencePlugin.load")(function* (release?: string) {
@@ -37,8 +39,9 @@ const load = Effect.fn("ApiReferencePlugin.load")(function* (release?: string) {
     ),
   )
   const fs = yield* FileSystem.FileSystem
-  if (Option.isNone(configured) && !(yield* fs.exists(data)))
+  if (Option.isNone(configured) && !(yield* fs.exists(data))) {
     return { directory, channels: {}, release }
+  }
   const id = yield* Option.match(configured, {
     onSome: Effect.succeed,
     onNone: () =>
@@ -57,7 +60,8 @@ const load = Effect.fn("ApiReferencePlugin.load")(function* (release?: string) {
         return stats.dataset
       }),
   })
-  const manifest = yield* loadDataset(id).pipe(
+  const manifest = yield* Dataset.use((dataset) => dataset.load(id)).pipe(
+    Effect.provide(layerDataset),
     Effect.provide(layerLocal(directory)),
   )
   const channels = release
@@ -76,10 +80,11 @@ export function apiReferencePlugin(release?: string, metadataOnly = false) {
   const metadata = Effect.runSync(
     Effect.cached(
       Effect.gen(function* () {
-        if (metadataOnly)
+        if (metadataOnly) {
           return yield* loadApiReferenceDataset(data).pipe(
             Effect.provide(NodeServices.layer),
           )
+        }
         return yield* entries
       }),
     ),
@@ -87,8 +92,9 @@ export function apiReferencePlugin(release?: string, metadataOnly = false) {
   const plugin: Plugin = {
     name: "api-reference",
     resolveId(id) {
-      if (id === "virtual:api-vote-modules" || id === "virtual:api-dataset")
+      if (id === "virtual:api-vote-modules" || id === "virtual:api-dataset") {
         return "\0" + id
+      }
       return undefined
     },
     async load(id) {

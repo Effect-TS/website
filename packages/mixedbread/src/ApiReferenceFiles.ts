@@ -5,13 +5,10 @@ import {
   MAX_MIXEDBREAD_TEXT_LENGTH,
 } from "./Config.ts"
 import { UnknownError } from "./Error.ts"
-import {
-  readDocument,
-  type ApiDeclaration,
-  layerLocal,
-} from "@website/api-reference/Artifacts"
-import { compile } from "@website/api-reference/Compiler"
-import { loadDataset, moduleEntries } from "@website/api-reference/Dataset"
+import * as Artifacts from "@website/api-reference/Artifacts"
+import type { ApiDeclaration } from "@website/api-reference/ModuleDocument"
+import * as Compiler from "@website/api-reference/Compiler"
+import * as Dataset from "@website/api-reference/Dataset"
 
 export interface LocalFile {
   readonly externalId: string
@@ -36,7 +33,8 @@ export const generateApiReferenceFiles = Effect.fn(
       ),
     )
     return yield* generate(apiReferenceDir, hash).pipe(
-      Effect.provide(layerLocal(directory)),
+      Effect.provide(Dataset.layer),
+      Effect.provide(Artifacts.layerLocal(directory)),
     )
   },
   Effect.mapError((cause) =>
@@ -51,10 +49,13 @@ const generate = Effect.fn("ApiReferenceFiles.chunks")(function* (
   const current = yield* Config.option(
     Config.String("API_REFERENCE_CURRENT_DATASET"),
   )
+  const dataset = yield* Dataset.Dataset
   const { channels } = Option.isSome(current)
-    ? yield* loadDataset(current.value)
-    : (yield* compile(apiReferenceDir)).manifest
-  const entries = moduleEntries(channels)
+    ? yield* dataset.load(current.value)
+    : (yield* Compiler.Compiler.use((service) =>
+        service.compile({ data: apiReferenceDir }),
+      ).pipe(Effect.provide(Compiler.layer))).manifest
+  const entries = Dataset.moduleEntries(channels)
   if (entries.length === 0) {
     return yield* new UnknownError({
       cause: new Error(`No API reference dataset found in ${apiReferenceDir}`),
@@ -75,7 +76,7 @@ const generate = Effect.fn("ApiReferenceFiles.chunks")(function* (
       const nestedChunks = yield* Effect.forEach(
         packageEntries,
         Effect.fnUntraced(function* (entry) {
-          const moduleView = yield* readDocument(entry)
+          const moduleView = yield* dataset.readDocument(entry)
           const declarations = moduleView.groups.flatMap(
             (group) => group.declarations,
           )
@@ -196,7 +197,9 @@ function metadataLines(options: DeclarationMarkdownOptions): Array<string> {
     `Category: ${declaration.category}`,
     `API reference: ${options.declarationHref}`,
   ]
-  if (declaration.since !== undefined) lines.push(`Since: ${declaration.since}`)
+  if (declaration.since !== undefined) {
+    lines.push(`Since: ${declaration.since}`)
+  }
   return lines
 }
 
@@ -230,7 +233,9 @@ export function declarationMarkdown(
   const lines = [`# ${options.declaration.name}`]
   const sections = bodySections(options.declaration)
   const prose = sections.filter((section) => section._tag === "Prose")
-  for (const section of prose) lines.push("", section.text)
+  for (const section of prose) {
+    lines.push("", section.text)
+  }
   lines.push("", ...metadataLines(options))
   for (const section of sections) {
     if (section._tag === "Code") {
@@ -259,7 +264,9 @@ export function declarationChunkTexts(
   maxLength: number = MAX_MIXEDBREAD_TEXT_LENGTH,
 ): ReadonlyArray<string> {
   const whole = declarationMarkdown(options)
-  if (whole.length <= maxLength) return [whole]
+  if (whole.length <= maxLength) {
+    return [whole]
+  }
 
   const meta = metadataLines(options).join("\n")
   const header = (part: number | string, count: number | string) =>
@@ -299,7 +306,9 @@ export function declarationChunkTexts(
     current.push(block)
     currentLength += length
   }
-  if (current.length > 0) groups.push(current)
+  if (current.length > 0) {
+    groups.push(current)
+  }
 
   return groups.map(
     (group, index) =>
@@ -322,7 +331,9 @@ export function splitText(text: string, budget: number): Array<string> {
     const newline = text.lastIndexOf("\n", position + budget - 1)
     let cut = newline >= position ? newline + 1 : position + budget
     const code = text.charCodeAt(cut - 1)
-    if (newline < position && code >= 0xd800 && code <= 0xdbff) cut -= 1
+    if (newline < position && code >= 0xd800 && code <= 0xdbff) {
+      cut -= 1
+    }
     fragments.push(text.slice(position, cut))
     position = cut
   }

@@ -13,9 +13,9 @@ runs:
     - id: cache
       if: inputs.snapshot != ''
       shell: bash
-      env:
-        COMPILER: ${{ hashFiles('packages/api-reference/src/**', 'packages/domain/src/ApiReference.ts', 'packages/domain/src/ApiReferenceSnapshot.ts', 'pnpm-lock.yaml') }}
-      run: echo "prefix=compiled-api-v3-$RUNNER_OS-$COMPILER-" >> "$GITHUB_OUTPUT"
+      run: |
+        digest=$(node --input-type=module -e 'import { compiler } from "./packages/api-reference/src/BuildInputs.ts"; console.log(compiler.join("\n"))' | git hash-object --stdin-paths | git hash-object --stdin)
+        echo "prefix=compiled-api-v3-$RUNNER_OS-$digest-" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v5
       id: compiled
       if: inputs.snapshot != ''
