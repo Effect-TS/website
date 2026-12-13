@@ -7,7 +7,6 @@ import { objectKey, layerLocal, makeLocal } from "../src/Artifacts.ts"
 import { digest } from "../src/Digest.ts"
 import * as Compiler from "../src/Compiler.ts"
 import * as Dataset from "../src/Dataset.ts"
-import { releaseChannels, moduleEntries, Manifest } from "../src/Dataset.ts"
 import { Schema } from "effect"
 
 const compile = (
@@ -154,7 +153,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
           )
           return {
             hits: result.stats.hits,
-            hash: moduleEntries(result.manifest.channels)[0]!.digest,
+            hash: Dataset.moduleEntries(result.manifest.channels)[0]!.digest,
           }
         })
         const unrelated = ["String", "src/String.ts"] as const
@@ -252,8 +251,8 @@ layer(NodeServices.layer)("Compiler", (it) => {
             Effect.provide(Dataset.layer),
           )
           const manifest = yield* dataset.load(b.stats.dataset)
-          const selected = yield* releaseChannels(manifest, "4.2.1")
-          const entry = moduleEntries(selected)[0]!
+          const selected = yield* Dataset.releaseChannels(manifest, "4.2.1")
+          const entry = Dataset.moduleEntries(selected)[0]!
           assert.deepEqual(selected.v4!.packages[0].modules[0], {
             path: "Array",
             digest: entry.digest,
@@ -265,18 +264,19 @@ layer(NodeServices.layer)("Compiler", (it) => {
             `https://github.com/Effect-TS/effect/tree/${"b".repeat(40)}/packages/effect`,
           )
           assert.isFalse(
-            Schema.is(Manifest)({
+            Schema.is(Dataset.Manifest)({
               ...manifest,
               channels: { v4: { ...selected.v4, release: "4.2.2" } },
             }),
           )
           assert.equal(
-            (yield* Effect.flip(releaseChannels(manifest, "4.2.0")))._tag,
+            (yield* Effect.flip(Dataset.releaseChannels(manifest, "4.2.0")))
+              ._tag,
             "ReleaseMismatch",
           )
           assert.equal(
             entry.digest,
-            moduleEntries(a.manifest.channels)[0]!.digest,
+            Dataset.moduleEntries(a.manifest.channels)[0]!.digest,
           )
           const path = join(dir, objectKey(entry.digest))
           const bytes = yield* fs.readFileString(path)
@@ -308,7 +308,8 @@ layer(NodeServices.layer)("Compiler", (it) => {
           assert.equal(yield* fs.readFileString(path), bytes)
           yield* snapshot(dir, "b".repeat(40), 200, "flatMap")
           assert.notEqual(
-            moduleEntries((yield* compile(dir)).manifest.channels)[0]!.digest,
+            Dataset.moduleEntries((yield* compile(dir)).manifest.channels)[0]!
+              .digest,
             entry.digest,
           )
         }).pipe(Effect.provide(layerLocal(dir)))

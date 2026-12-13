@@ -2,6 +2,13 @@
 
 The snapshot CLI generates and verifies TypeDoc snapshots. The compiler resolves module links within each major version and writes a dataset that Astro and Mixedbread can read independently.
 
+## Where to make changes
+
+- Start in `Compiler.ts` for the order of compilation and the limits on parallel work. `CompilationCache.ts` decides whether a module can be reused from this build or a previous one.
+- `Dataset.ts` owns the manifest and selects channels for a release. `ModuleDocument.ts` defines the serialized module. Both the renderer and search read documents through the dataset service.
+- `Artifacts.ts` handles local reads, integrity checks and atomic writes. A missing cache entry can be rebuilt. A missing document referenced by a published manifest is an error.
+- Update `BuildInputs.ts` when adding files that affect generated snapshots or compiled output. The local tools and CI use these lists to invalidate cached work.
+
 ## How versions share documentation
 
 The compiled manifest stores one record per channel. For example, `channels.v4` holds the Effect repository, Git commit, core release and packages. Each package has its own version and metadata. A module in that package needs only its path and the SHA-256 digest of its document.
