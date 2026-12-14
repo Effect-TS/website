@@ -2,7 +2,7 @@ import * as TypeDoc from "../src/TypeDoc.ts"
 import * as Schema from "effect/Schema"
 import { assert, test } from "vite-plus/test"
 import { ReflectionKind } from "typedoc"
-import { ApiReference } from "../src/ApiReference.ts"
+import * as ApiReference from "../src/ApiReference.ts"
 
 test("renders GFM module comments without empty table rows", () => {
   const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
@@ -292,7 +292,7 @@ test("extracts module, declaration, and signature examples without losing prose"
   const fromSignature = declarations.find(
     (declaration) => declaration.name === "fromSignature",
   )
-  assert.equal(fromSignature?.examples[0]?.ownerId, 4)
+  assert.equal(fromSignature?.examples[0]?.ownerName, "fromSignature")
   assert.equal(fromSignature?.examples[0]?.title, "Signature")
 
   const unsupported = declarations.find(

@@ -4,11 +4,11 @@ import remarkGfm from "remark-gfm"
 import remarkParse from "remark-parse"
 import remarkRehype from "remark-rehype"
 import type { JSONOutput } from "typedoc"
-
 import { unified } from "unified"
 import * as Projection from "./Projection.ts"
 import { firstSource } from "./SourceLocation.ts"
-import type { ApiCodeExample } from "./ApiReference.ts"
+import type { ApiCodeExample } from "./ModuleDocument.ts"
+
 export interface ApiReferenceOptions {
   moduleHref?: (modulePath: string) => string | undefined
   modulePath?: string | undefined
@@ -326,7 +326,6 @@ function retargetExamples(
   const ownerSource = firstSource(owner.sources)
   return examples.map((example) => ({
     ...example,
-    ownerId: owner.id,
     ownerName: owner.name,
     since: example.since ?? ownerSince,
     ...(example.sourceUrl || example.location ? {} : ownerSource),
@@ -360,7 +359,6 @@ function reflectionExamples(
 
     examples.push({
       ...fencedCode,
-      ownerId: reflection.id,
       ownerName: reflection.name,
       since,
       ...origin,
@@ -381,7 +379,6 @@ function reflectionExamples(
         if (fencedCode !== undefined) {
           examples.push({
             ...fencedCode,
-            ownerId: reflection.id,
             ownerName: reflection.name,
             since,
             ...origin,

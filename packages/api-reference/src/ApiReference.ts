@@ -1,65 +1,14 @@
 import * as Projection from "./Projection.ts"
 import * as Documentation from "./Documentation.ts"
-import type { SourceLocation } from "./SourceLocation.ts"
+import type * as ModuleDocument from "./ModuleDocument.ts"
 import type { JSONOutput } from "typedoc"
 import { ReflectionKind } from "typedoc/models"
 import * as Signature from "./Signature.ts"
-import type { CodeSnippetLanguage } from "./CodeSnippet.ts"
 
-export interface ApiCodeExample {
-  language: CodeSnippetLanguage
-  ownerId: number
-  ownerName: string
-  since: string | undefined
-  source: string
-  location?: SourceLocation | undefined
-  sourceUrl: string | undefined
-  title: string | undefined
-}
-
-export interface ApiDeclaration {
-  anchor: string
-  category: string
-  commentHtml: string | undefined
-  commentMarkdown: string | undefined
-  examples: ReadonlyArray<ApiCodeExample>
-  id: number
-  kind: string
-  name: string
-  signature: string | undefined
-  since: string | undefined
-  location?: SourceLocation | undefined
-  sourceUrl: string | undefined
-  stability: string | undefined
-  typeKind: string | undefined
-}
-
-export interface ApiDeclarationGroup {
-  declarations: ReadonlyArray<ApiDeclaration>
-  name: string
-  slug: string
-}
-
-export interface ApiModule {
-  commentHtml: string | undefined
-  commentMarkdown: string | undefined
-  declarationCount: number
-  examples: ReadonlyArray<ApiCodeExample>
-  groups: ReadonlyArray<ApiDeclarationGroup>
-  since: string | undefined
-  location?: SourceLocation | undefined
-  sourceUrl: string | undefined
-  stability: string | undefined
-}
-
-export const ApiReference = {
-  moduleView,
-} as const
-
-function moduleView(
+export function moduleView(
   reflection: JSONOutput.ProjectReflection,
   options: Documentation.ApiReferenceOptions = {},
-): ApiModule {
+): ModuleDocument.ModuleDocument {
   const moduleReflection = Projection.moduleReflectionOf(reflection)
   const children = moduleReflection?.children ?? []
   const declarationAnchors = new Set<string>()
@@ -92,14 +41,16 @@ function moduleView(
   const ids = new Set(declarationAnchors)
   const sortedGroups = [...groups]
     .map(([name, groupedDeclarations]) => ({
-      declarations: groupedDeclarations.toSorted(
-        (left, right) =>
-          left.name.localeCompare(right.name) ||
-          Number(left.typeKind !== undefined) -
-            Number(right.typeKind !== undefined) ||
-          (left.typeKind ?? "").localeCompare(right.typeKind ?? "") ||
-          left.id - right.id,
-      ),
+      declarations: groupedDeclarations
+        .toSorted(
+          (left, right) =>
+            left.name.localeCompare(right.name) ||
+            Number(left.typeKind !== undefined) -
+              Number(right.typeKind !== undefined) ||
+            (left.typeKind ?? "").localeCompare(right.typeKind ?? "") ||
+            left.id - right.id,
+        )
+        .map(({ id: _id, ...declaration }) => declaration),
       name: titleCase(
         groupedDeclarations.find((d) => /[A-Z]{2}/.test(d.category))
           ?.category ??

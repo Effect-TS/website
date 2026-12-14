@@ -135,7 +135,7 @@ const make = Effect.gen(function* () {
     const reflection = yield* reflections.loadReflection(entry)
     const view = yield* Effect.try({
       try: () =>
-        ApiReference.ApiReference.moduleView(reflection, {
+        ApiReference.moduleView(reflection, {
           modulePath,
           moduleHref: track,
           resolveSymbolHref: ({ packageName, packagePath, qualifiedName }) =>
