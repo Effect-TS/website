@@ -188,6 +188,7 @@ jobs:
       # text and no secrets. prepare-api reports its own API metrics.
       - name: Summarize preview
         if: always() && steps.verify.outputs.verified == 'true'
+        continue-on-error: true
         env:
           PULL_REQUEST: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -200,34 +201,8 @@ jobs:
           CACHE_MATCHED: ${{ steps.astro-cache.outputs.cache-matched-key != '' }}
           SEARCH_CHANGED: ${{ steps.search-changes.outputs.changed }}
           DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
-        run: |
-          if [[ "$API_TAG" =~ ^api-reference-[0-9a-f]{64}$ ]]; then api="active snapshot \`$API_TAG\`"
-          elif [[ "$API_SOURCE" == generated ]]; then api="generated from source"
-          else api="not prepared"; fi
-          if [[ "$CACHE_OUTCOME" == skipped ]]; then cache="not restored (generated API data)"
-          elif [[ "$CACHE_OUTCOME" != success ]]; then cache="not restored"
-          elif [[ "$CACHE_HIT" == true ]]; then cache="production cache for the base commit"
-          elif [[ "$CACHE_MATCHED" == true ]]; then cache="production cache for an earlier commit"
-          else cache="miss"; fi
-          if [[ "$DEPLOY_OUTCOME" != success ]]; then build="deploy ${DEPLOY_OUTCOME:-not run}"
-          elif [[ -d apps/web/dist/client ]]; then build="built and deployed"
-          else build="skipped, deployment unchanged"; fi
-          case "$SEARCH_CHANGED" in
-            true) search="preview store for changed content" ;;
-            false) search="production store, content unchanged" ;;
-            *) search="not detected" ;;
-          esac
-          {
-            echo "## Preview for PR #$PULL_REQUEST ($MODE)"
-            echo
-            echo "| | |"
-            echo "| --- | --- |"
-            echo "| Website commit | \`$HEAD_SHA\` on base \`$BASE_SHA\` |"
-            echo "| API reference | $api |"
-            echo "| Astro cache | $cache |"
-            echo "| Website build | $build |"
-            echo "| Search | $search |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          DIST_DIR: apps/web/dist/client
+        run: node .github/scripts/workflow-summary.mjs preview
 
       # alchemy.run.ts only comments on success. Skipped and denied runs never
       # start this job, cancelled runs are not failures, and refused runs fail

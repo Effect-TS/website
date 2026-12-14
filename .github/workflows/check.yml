@@ -1,4 +1,8 @@
 name: Check
+run-name: >-
+  Check ${{ github.event_name == 'pull_request'
+  && format('#{0}: {1}', github.event.pull_request.number, github.event.pull_request.title)
+  || format('{0} at {1}', github.ref_name, github.sha) }}
 
 # Runs on pull requests and on demand. Pushes to main run it through
 # production.yml, which calls it with the exact revision it is about to deploy

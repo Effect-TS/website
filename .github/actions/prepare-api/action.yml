@@ -139,11 +139,13 @@ runs:
         persist-credentials: false
 
     - name: Generate v3 API reference
+      id: generate-v3
       if: steps.source.outputs.generate == 'true'
       shell: bash
       run: vp run api-reference:generate --version v3 --repo .effect-source-v3
 
     - name: Generate v4 API reference
+      id: generate-v4
       if: steps.source.outputs.generate == 'true'
       shell: bash
       run: vp run api-reference:generate --version v4 --repo .effect-source-v4
@@ -193,8 +195,10 @@ runs:
         echo "$stats"
         dataset=$(jq -er .dataset <<< "$stats")
         echo "dataset=$dataset" >> "$GITHUB_OUTPUT"
+        jq -r '"modules=\(.modules)", "hits=\(.hits)", "written=\(.written)", "elapsed-ms=\(.elapsedMs)"' <<< "$stats" >> "$GITHUB_OUTPUT"
 
     - name: Save compiled API reference
+      id: save
       if: >-
         github.event_name != 'pull_request_target' &&
         (inputs.mode == 'production' || inputs.mode == 'archive') &&
@@ -205,3 +209,44 @@ runs:
       with:
         path: apps/web/.data/api-compiled
         key: compiled-api-v3-${{ runner.os }}-${{ steps.plan.outputs.compiler }}-${{ steps.identity.outputs.tag }}
+
+    # Runs after a failure too, so the summary shows how far preparation got.
+    # The script lives in the checkout this action came from.
+    - name: Summarize API reference preparation
+      if: always()
+      continue-on-error: true
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        SOURCE: ${{ steps.identity.outputs.source }}
+        RESTORE_MISMATCH: ${{ steps.restore.outputs.restored == 'false' }}
+        TAG: ${{ steps.identity.outputs.tag }}
+        SNAPSHOT_ID: ${{ steps.identity.outputs.snapshot-id }}
+        GENERATOR: ${{ steps.identity.outputs.generator }}
+        V3_RELEASE: ${{ steps.identity.outputs.v3-release }}
+        V3_REVISION: ${{ steps.identity.outputs.v3-revision }}
+        V4_RELEASE: ${{ steps.identity.outputs.v4-release }}
+        V4_REVISION: ${{ steps.identity.outputs.v4-revision }}
+        COMPILE: ${{ steps.plan.outputs.compile }}
+        COMPILER: ${{ steps.plan.outputs.compiler }}
+        DATASET: ${{ steps.compile.outputs.dataset }}
+        MODULES: ${{ steps.compile.outputs.modules }}
+        HITS: ${{ steps.compile.outputs.hits }}
+        WRITTEN: ${{ steps.compile.outputs.written }}
+        ELAPSED_MS: ${{ steps.compile.outputs.elapsed-ms }}
+        CACHE_OUTCOME: ${{ steps.compiled.outcome }}
+        CACHE_HIT: ${{ steps.compiled.outputs.cache-hit }}
+        CACHE_MATCHED_KEY: ${{ steps.compiled.outputs.cache-matched-key }}
+        SAVE_OUTCOME: ${{ steps.save.outcome }}
+        OUTCOMES: >-
+          plan=${{ steps.plan.outcome }}
+          restore=${{ steps.restore.outcome }}
+          checkout-v3=${{ steps.checkout-v3.outcome }}
+          checkout-v4=${{ steps.checkout-v4.outcome }}
+          generate-v3=${{ steps.generate-v3.outcome }}
+          generate-v4=${{ steps.generate-v4.outcome }}
+          identify=${{ steps.identity.outcome }}
+          restore-compiled=${{ steps.compiled.outcome }}
+          compile=${{ steps.compile.outcome }}
+          save-compiled=${{ steps.save.outcome }}
+      run: node "$GITHUB_ACTION_PATH/../../scripts/workflow-summary.mjs" prepare-api

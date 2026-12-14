@@ -365,9 +365,11 @@ jobs:
           fi
 
       # Only validated values and step outcomes, never secrets or free text.
+      # The script validates them again and prints the search retry only for a
+      # well-formed revision and scope.
       - name: Summarize deployment
         if: always()
-        shell: bash
+        continue-on-error: true
         env:
           DEPLOY_PLANNED: ${{ steps.plan.outputs.deploy }}
           PLAN_OUTCOME: ${{ steps.plan.outcome }}
@@ -386,42 +388,4 @@ jobs:
           RECORD_OUTCOME: ${{ steps.record.outcome }}
           SEARCH_SCOPE: ${{ steps.plan.outputs.search_scope }}
           SEARCH_OUTCOME: ${{ steps.search.outcome }}
-        run: |
-          tag() {
-            if [[ "$1" =~ ^api-reference-[0-9a-f]{64}$ ]]; then echo "\`$1\`"; else echo "${2:-none}"; fi
-          }
-          outcome() { echo "${1:-not run}"; }
-          if [[ "$PLAN_OUTCOME" != success ]]; then mode="not planned"
-          elif [[ "$DEPLOY_PLANNED" != true ]]; then mode="search-only retry"
-          elif [[ -n "$PINNED" ]]; then mode="pinned snapshot deploy"
-          elif [[ "$FORCE" == true ]]; then mode="full rebuild"
-          else mode="deploy"; fi
-          if [[ "$FORCE" == true ]]; then cache="discarded"
-          elif [[ "$CACHE_OUTCOME" != success ]]; then cache="not restored"
-          elif [[ "$CACHE_HIT" == true ]]; then cache="exact match"
-          elif [[ "$CACHE_MATCHED" == true ]]; then cache="earlier revision"
-          else cache="miss"; fi
-          if [[ "$BUILT" == true ]]; then build="built"
-          elif [[ "$BUILT" == false ]]; then build="skipped, deployment unchanged"
-          else build="not deployed"; fi
-          if [[ -n "$SEARCH_SCOPE" ]]; then search="$SEARCH_SCOPE, $(outcome "$SEARCH_OUTCOME")"; else search="not planned"; fi
-          {
-            echo "## Production $mode"
-            echo
-            echo "| | |"
-            echo "| --- | --- |"
-            echo "| Website commit | \`$WEBSITE_REVISION\` |"
-            echo "| Active snapshot before | $(tag "$PRIOR_TAG") (${PRIOR_SOURCE:-unknown}) |"
-            echo "| Target snapshot | $(tag "$TARGET_TAG") |"
-            echo "| Astro cache | $cache; save $(outcome "$CACHE_SAVE_OUTCOME") |"
-            echo "| Website build | $build; deploy $(outcome "$DEPLOY_OUTCOME") |"
-            echo "| API channels | $(outcome "$CHANNELS_OUTCOME") |"
-            echo "| Marker write | $(outcome "$RECORD_OUTCOME") |"
-            echo "| Search | $search |"
-            if [[ "$SEARCH_OUTCOME" == failure ]]; then
-              echo
-              echo "Search is out of date. Retry it without redeploying:"
-              echo
-              echo "    gh workflow run production.yml --ref main -f search_only_revision=$WEBSITE_REVISION -f mixedbread_scope=$SEARCH_SCOPE"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: node .github/scripts/workflow-summary.mjs production

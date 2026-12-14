@@ -1,4 +1,8 @@
 name: Publish
+run-name: >-
+  Publish API reference: ${{ github.event_name == 'repository_dispatch'
+  && format('{0} at {1} (dispatch)', github.event.client_payload.channel, github.event.client_payload.revision)
+  || format('v3 at {0}, v4 at {1}', inputs.v3_revision, inputs.v4_revision) }}
 
 on:
   repository_dispatch:
@@ -72,6 +76,7 @@ jobs:
       # one here would switch it even if the deploy below fails. The first
       # release (none yet) and a re-deploy of an existing one write nothing.
       - name: Require an active snapshot marker
+        id: marker
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,6 +98,21 @@ jobs:
               exit 1
               ;;
           esac
+
+      - name: Summarize snapshot decision
+        continue-on-error: true
+        if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
+        env:
+          EVENT_CHANNEL: ${{ github.event.client_payload.channel }}
+          TAG: ${{ steps.snapshot.outputs.tag }}
+          PUBLISHED: ${{ steps.snapshot.outputs.published }}
+          BASE: ${{ steps.snapshot.outputs.base }}
+          V3_REVISION: ${{ steps.snapshot.outputs.v3 }}
+          V4_REVISION: ${{ steps.snapshot.outputs.v4 }}
+          GENERATOR: ${{ steps.snapshot.outputs.generator }}
+          ACTIVE_FILE: ${{ runner.temp }}/active
+          MARKER: ${{ steps.marker.outcome }}
+        run: node .github/scripts/workflow-summary.mjs snapshot
 
   publish-snapshot:
     needs: resolve-snapshot
@@ -150,6 +170,7 @@ jobs:
             --expected-id "$SNAPSHOT_ID"
 
       - name: Publish API reference snapshot
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           V3_REVISION: ${{ needs.resolve-snapshot.outputs.v3_revision }}
@@ -164,6 +185,14 @@ jobs:
             --v4 "$V4_REVISION" \
             --generator "$GENERATOR_HASH" \
             --expected-id "$SNAPSHOT_ID"
+
+      - name: Summarize publication
+        continue-on-error: true
+        if: ${{ !cancelled() }}
+        env:
+          TAG: ${{ needs.resolve-snapshot.outputs.snapshot_tag }}
+          OUTCOME: ${{ steps.publish.outcome }}
+        run: node .github/scripts/workflow-summary.mjs publication
 
   # publish-snapshot is skipped when the snapshot already exists. A skipped
   # need skips every job after it, transitively, so this job and
@@ -187,6 +216,11 @@ jobs:
           ref: main
       - id: revision
         run: echo "value=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Summarize deployment target
+        continue-on-error: true
+        env:
+          REVISION: ${{ steps.revision.outputs.value }}
+        run: node .github/scripts/workflow-summary.mjs deployment
 
   # A called workflow gets at most these permissions; production's deploy
   # job needs deployments: write to record the active snapshot. base makes

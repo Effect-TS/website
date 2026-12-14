@@ -1,4 +1,5 @@
 name: Publish historical API reference
+run-name: Archive API reference ${{ inputs.release }} from ${{ inputs.snapshot }}
 on:
   workflow_dispatch:
     inputs:
@@ -47,6 +48,7 @@ jobs:
           vp -C apps/web exec astro build --root api-renderer
           node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist-api
       - name: Publish verified archive
+        id: publish
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           API_REFERENCE_BUCKET: ${{ vars.API_REFERENCE_BUCKET }}
@@ -54,4 +56,17 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           API_REFERENCE_RELEASE: ${{ inputs.release }}
         run: |
-          vp exec api-reference publish-render --data apps/web/dist-api --version "v${API_REFERENCE_RELEASE%%.*}"
+          render=$(vp exec api-reference publish-render --data apps/web/dist-api --version "v${API_REFERENCE_RELEASE%%.*}")
+          echo "$render"
+          echo "render=$render" >> "$GITHUB_OUTPUT"
+      # Inputs are untrusted text; the script prints anything unexpected as
+      # "invalid" rather than as Markdown.
+      - name: Summarize archive
+        continue-on-error: true
+        if: ${{ !cancelled() }}
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
+          RELEASE: ${{ inputs.release }}
+          RENDER: ${{ steps.publish.outputs.render }}
+          OUTCOME: ${{ steps.publish.outcome }}
+        run: node .github/scripts/workflow-summary.mjs archive
