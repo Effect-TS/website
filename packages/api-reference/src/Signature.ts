@@ -1,10 +1,42 @@
 import type { JSONOutput } from "typedoc"
 import { ReflectionKind } from "typedoc/models"
-import { CodeSnippet } from "./CodeSnippet.ts"
+
+// Reserved words may be exported, but cannot be local binding names.
+const reserved = new Set(
+  `await break case catch class const continue debugger default delete do else enum
+  export extends false finally for function if implements import in instanceof
+  interface let new null package private protected public return static super switch
+  this throw true try typeof var void while with yield`.split(/\s+/),
+)
+
+const identifier = /^[$_\p{ID_Start}][$_\u200C\u200D\p{ID_Continue}]*$/u
+const computedProperty = /^\[[^\]\r\n]+\]$/
+
+function typescriptPropertyName(name: string): string {
+  return identifier.test(name) || computedProperty.test(name)
+    ? name
+    : JSON.stringify(name)
+}
 
 export function declaration(
   declaration: JSONOutput.DeclarationReflection,
 ): string | undefined {
+  const { name } = declaration
+  const isIdentifier = identifier.test(name)
+  if (!reserved.has(name) && isIdentifier) {
+    return formatDeclaration(declaration, name)
+  }
+  const binding = isIdentifier ? "_" + name : "_export"
+  const signature = formatDeclaration(declaration, binding)
+  return signature
+    ? `${signature}\nexport { ${binding} as ${isIdentifier ? name : JSON.stringify(name)} }`
+    : undefined
+}
+
+function formatDeclaration(
+  declaration: JSONOutput.DeclarationReflection,
+  name: string,
+) {
   const typeParameters = formatTypeParameters(declaration.typeParameters)
 
   switch (declaration.kind) {
@@ -12,39 +44,69 @@ export function declaration(
       return declaration.signatures
         ?.map(
           (signature) =>
-            `declare function ${declaration.name}${formatDeclarationSignature(signature)}`,
+            `declare function ${name}${formatDeclarationSignature(signature)}`,
         )
         .join("\n")
     case ReflectionKind.Variable:
       return declaration.type === undefined
         ? undefined
-        : `declare const ${declaration.name}: ${formatType(declaration.type)}`
-    case ReflectionKind.Interface: {
-      const extended = formatHeritageClause(
-        "extends",
-        declaration.extendedTypes,
-      )
-      return `interface ${declaration.name}${typeParameters}${extended} ${formatObjectBody(declaration)}`
-    }
-    case ReflectionKind.Class: {
-      const extended = formatHeritageClause(
-        "extends",
-        declaration.extendedTypes,
-      )
-      const implemented = formatHeritageClause(
-        "implements",
-        declaration.implementedTypes,
-      )
-      return `declare class ${declaration.name}${typeParameters}${extended}${implemented} ${formatObjectBody(declaration)}`
-    }
+        : `declare const ${name}: ${formatType(declaration.type)}`
+    case ReflectionKind.Interface:
+    case ReflectionKind.Class:
+      return formatObjectDeclaration(declaration, name, typeParameters)
     case ReflectionKind.TypeAlias:
       if (declaration.type !== undefined) {
-        return `type ${declaration.name}${typeParameters} = ${formatType(declaration.type)}`
+        return `type ${name}${typeParameters} = ${formatType(declaration.type)}`
       }
-      return `type ${declaration.name}${typeParameters} = ${formatObjectBody(declaration)}`
+      return `type ${name}${typeParameters} = ${body(formatMembers(declaration))}`
     default:
       return undefined
   }
+}
+
+// A mixin can leave TypeDoc with a structural instance type instead of a
+// superclass constructor. Merge it into the instance side of the declaration
+// without inventing a runtime superclass or dropping constructor/static members.
+function formatObjectDeclaration(
+  declaration: JSONOutput.DeclarationReflection,
+  name: string,
+  parameters: string,
+) {
+  const head = name + parameters
+  const args = declaration.typeParameters?.map((parameter) => parameter.name)
+  const self = args?.length ? `${name}<${args.join(", ")}>` : name
+  const members = formatMembers(declaration)
+  const inherited: Array<string> = []
+  const references: Array<string> = []
+  let structural = false
+  function addBase(base: JSONOutput.SomeType): void {
+    switch (base.type) {
+      case "intersection":
+        structural = true
+        base.types.forEach(addBase)
+        break
+      case "reflection":
+        structural = true
+        inherited.push(...formatMembers(base.declaration))
+        break
+      case "reference":
+        references.push(formatReference(base, 0, self))
+        break
+      // An unresolved base such as intrinsic "any" names no constructor.
+    }
+  }
+  declaration.extendedTypes?.forEach(addBase)
+  const extended = references.length ? ` extends ${references.join(", ")}` : ""
+  if (declaration.kind === ReflectionKind.Interface) {
+    return `interface ${head}${extended} ${body([...inherited, ...members])}`
+  }
+  const implemented = declaration.implementedTypes?.length
+    ? ` implements ${declaration.implementedTypes.map((type) => formatType(type)).join(", ")}`
+    : ""
+  const value = `declare class ${head}${structural ? "" : extended}${implemented} ${body(members)}`
+  return structural && (inherited.length || extended)
+    ? `${value}\ninterface ${head}${extended} ${body(inherited)}`
+    : value
 }
 
 function formatDeclarationSignature(
@@ -94,20 +156,25 @@ function formatTypeParameter(
   return `${variance}${parameter.name}${constraint}${defaultType}`
 }
 
-function formatHeritageClause(
-  keyword: "extends" | "implements",
-  types: ReadonlyArray<JSONOutput.SomeType> | undefined,
-): string {
-  return types === undefined || types.length === 0
-    ? ""
-    : ` ${keyword} ${types.map((type) => formatType(type)).join(", ")}`
+function formatReference(
+  value: JSONOutput.ReferenceType,
+  depth: number,
+  self: string | undefined,
+) {
+  if (!value.typeArguments?.length) {
+    return value.name
+  }
+  // A heritage clause cannot refer to the instance using polymorphic "this".
+  const args = value.typeArguments.map((argument) =>
+    self && argument.type === "intrinsic" && argument.name === "this"
+      ? self
+      : formatType(argument, depth + 1),
+  )
+  return `${value.name}<${args.join(", ")}>`
 }
 
-function formatObjectBody(
-  declaration: JSONOutput.DeclarationReflection,
-  depth = 0,
-): string {
-  const members = [
+function formatMembers(declaration: JSONOutput.DeclarationReflection) {
+  return [
     ...(declaration.signatures ?? []).map(
       (signature) => `${formatDeclarationSignature(signature)};`,
     ),
@@ -116,7 +183,10 @@ function formatObjectBody(
       .filter((child) => child.flags.isInherited !== true)
       .flatMap(formatMember),
   ]
-  if (members.length === 0 || depth > 12) {
+}
+
+function body(members: ReadonlyArray<string>) {
+  if (members.length === 0) {
     return "{}"
   }
   return `{\n${members.map((member) => indent(member)).join("\n")}\n}`
@@ -132,7 +202,7 @@ function formatIndexSignature(
 function formatMember(
   member: JSONOutput.DeclarationReflection,
 ): ReadonlyArray<string> {
-  const name = CodeSnippet.typescriptPropertyName(member.name)
+  const name = typescriptPropertyName(member.name)
   const optional = member.flags.isOptional === true ? "?" : ""
   const readonly = member.flags.isReadonly === true ? "readonly " : ""
   const staticModifier = member.flags.isStatic === true ? "static " : ""
@@ -192,14 +262,12 @@ function formatType(
   }
   switch (value.type) {
     case "intrinsic":
-    case "unknown":
       return value.name
-    case "reference": {
-      const args = value.typeArguments ?? []
-      return args.length === 0
-        ? value.name
-        : `${value.name}<${args.map((argument) => formatType(argument, depth + 1)).join(", ")}>`
-    }
+    case "unknown":
+      // TypeDoc emits an ellipsis when its conversion depth limit is reached.
+      return value.name === "..." ? "unknown /*…*/" : value.name
+    case "reference":
+      return formatReference(value, depth, undefined)
     case "union":
     case "intersection": {
       const level = precedence[value.type]
@@ -239,7 +307,7 @@ function formatType(
           ? "unknown"
           : wrap(formatFunctionType(signature), precedence.conditional)
       }
-      return formatObjectBody(value.declaration, depth + 1)
+      return body(formatMembers(value.declaration))
     }
     case "optional":
       return `${formatType(value.elementType, depth + 1, precedence.indexed)}?`
