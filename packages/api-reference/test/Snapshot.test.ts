@@ -1,349 +1,845 @@
 /**
  * Snapshot service behavior, run in process against a fake `gh` and `git`
- * and the real `tar`. snapshot.test.mjs runs every CLI command end to end.
+ * and the real `tar`. snapshot.test.mjs runs CLI smoke tests end to end.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, layer } from "@effect/vitest"
-import {
-  appendFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import * as Crypto from "node:crypto"
+import * as Fs from "node:fs"
+import * as Path from "node:path"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as TestConsole from "effect/testing/TestConsole"
-import { formatOutputs } from "../src/Snapshot.ts"
+import * as GitHub from "../src/GitHub.ts"
+import * as Process from "../src/Process.ts"
+import * as Snapshot from "../src/Snapshot.ts"
 import type { FakeEnvironment } from "./fixtures/fake-gh.ts"
 import {
+  fakeRunner,
   generator,
   makeSnapshot,
   nextV3,
+  nextV4,
   published,
   publishedManifest,
+  releaseItem,
   repository,
+  snapshotIdFor,
   v3,
   v4,
   websiteRevision,
   writeDataset,
 } from "./fixtures/snapshot.ts"
 
-const digest = /^[a-f0-9]{64}$/
-
-/** Fail unless the effect fails with an error whose report matches. */
 const failure = Effect.fnUntraced(function* <R>(
   pattern: RegExp,
   effect: Effect.Effect<unknown, unknown, R>,
 ) {
-  const error = yield* Effect.flip(effect)
-  const report = Cause.pretty(Cause.fail(error))
+  const report = Cause.pretty(Cause.fail(yield* Effect.flip(effect)))
   assert.match(report, pattern, report)
 })
 
-const temporaryDirectory = Effect.fnUntraced(function* (prefix: string) {
-  const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix })
-})
+const writePair = (dir: string, v3Rev: string = v3, v4Rev: string = v4) => {
+  writeDataset(dir, "v3", v3Rev)
+  writeDataset(dir, "v4", v4Rev)
+}
+
+const state = (isDraft: boolean, isPrerelease: boolean) =>
+  JSON.stringify({ isDraft, isPrerelease })
+
+const withSnapshot = <A, E>(
+  env: FakeEnvironment,
+  use: (snapshot: Snapshot.Snapshot["Service"]) => Effect.Effect<A, E>,
+) => Effect.flatMap(makeSnapshot(env), use)
 
 const packageAssets = Effect.fnUntraced(function* (
-  directory: string,
+  dir: string,
   id: string,
+  v3Rev: string = v3,
+  v4Rev: string = v4,
 ) {
-  const data = join(directory, "api-reference")
-  const assets = join(directory, "assets")
-  writeDataset(data, "v3", v3)
-  writeDataset(data, "v4", v4)
-  const snapshot = yield* makeSnapshot({})
-  yield* snapshot.package({
-    data,
-    output: assets,
-    v3,
-    v4,
-    generator,
-    websiteRevision,
-    expectedId: id,
-  })
+  const data = Path.join(dir, "api-reference")
+  const assets = Path.join(dir, "assets")
+  writePair(data, v3Rev, v4Rev)
+  yield* withSnapshot({}, (s) =>
+    s.package({
+      data,
+      output: assets,
+      v3: v3Rev,
+      v4: v4Rev,
+      generator,
+      websiteRevision,
+      expectedId: id,
+    }),
+  )
   return assets
 })
 
-/** A temporary directory, a gh call log and the snapshot ID of v3 and v4. */
-const release = Effect.gen(function* () {
-  const directory = yield* temporaryDirectory("api-reference-release-")
-  const log = join(directory, "gh.log")
-  const baseEnvironment: FakeEnvironment = { GH_LOG: log }
-  const id = yield* (yield* makeSnapshot(baseEnvironment)).id({
-    v3,
-    v4,
-    generator,
-  })
-  return { directory, log, id, tag: `api-reference-${id}`, baseEnvironment }
-})
-
 /**
- * Two published snapshots: `tag` (v3 = a…) and a newer `nextTag` (v3 = e…).
- * Markers live in a file the fake gh appends to, as GitHub deployments would.
+ * Temporary workspace with a `gh` log, deployments store, and two published
+ * snapshots: `tag` (v3 = a…) and a newer `nextTag` (v3 = e…).
  */
-const active = Effect.gen(function* () {
-  const context = yield* release
-  const { directory, id, tag, baseEnvironment } = context
-  const nextId = yield* (yield* makeSnapshot(baseEnvironment)).id({
-    v3: nextV3,
-    v4,
-    generator,
-  })
+const setup = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: "api-ref-snap-" })
+  const log = Path.join(dir, "gh.log")
+  const deployments = Path.join(dir, "deployments.json")
+  const id = snapshotIdFor(v3, v4)
+  const tag = `api-reference-${id}`
+  const nextId = snapshotIdFor(nextV3, v4)
   const nextTag = `api-reference-${nextId}`
-  const deployments = join(directory, "deployments.json")
+  const baseEnv: FakeEnvironment = { GH_LOG: log }
   const env: FakeEnvironment = {
-    ...baseEnvironment,
+    ...baseEnv,
     GH_DEPLOYMENTS: deployments,
     GH_RELEASE_STATE: published,
     GH_MANIFESTS: JSON.stringify({
       [tag]: publishedManifest(id, v3),
       [nextTag]: publishedManifest(nextId, nextV3),
     }),
-    GH_RELEASES: JSON.stringify(
-      [tag, nextTag].map((tag_name, index) => ({
-        draft: false,
-        prerelease: false,
-        published_at: `2026-08-2${index + 1}T00:00:00Z`,
-        tag_name,
-      })),
-    ),
+    GH_RELEASES: JSON.stringify([
+      releaseItem(tag, "2026-08-21T00:00:00Z"),
+      releaseItem(nextTag, "2026-08-22T00:00:00Z"),
+    ]),
   }
-  const record = (
-    environment: FakeEnvironment,
-    recordTag: string,
-    revision = websiteRevision,
-  ) =>
-    Effect.flatMap(makeSnapshot(environment), (snapshot) =>
-      snapshot.recordActive({
-        repository,
-        tag: recordTag,
-        websiteRevision: revision,
-      }),
-    )
-  const activeSnapshot = (
-    environment: FakeEnvironment,
-    options?: { readonly allowEmpty?: boolean },
-  ) =>
-    Effect.flatMap(makeSnapshot(environment), (snapshot) =>
-      snapshot.active(repository, options),
-    )
-  const resolve = (environment: FakeEnvironment, resolveTag?: string) =>
-    Effect.flatMap(makeSnapshot(environment), (snapshot) =>
-      snapshot.resolve(repository, resolveTag),
-    )
-  const dispatch = (
-    environment: FakeEnvironment,
-    channel: string,
-    revision: string,
-  ) =>
-    Effect.flatMap(makeSnapshot(environment), (snapshot) =>
-      snapshot.prepare({
-        eventName: "repository_dispatch",
-        eventRepository: "Effect-TS/effect",
-        eventChannel: channel,
-        eventRevision: revision,
-        repository,
-        v3: "",
-        v4: "",
-        generator,
-      }),
-    )
+  const readLog = () => (Fs.existsSync(log) ? Fs.readFileSync(log, "utf8") : "")
   return {
-    ...context,
-    nextTag,
+    dir,
+    log,
     deployments,
+    id,
+    tag,
+    nextId,
+    nextTag,
+    baseEnv,
     env,
-    record,
-    active: activeSnapshot,
-    resolve,
-    dispatch,
+    readLog,
+    clearLog: () => Fs.writeFileSync(log, ""),
+    deploymentReads: () =>
+      readLog()
+        .split("\n")
+        .filter((line) => line.includes("/deployments?")).length,
+    record: (e: FakeEnvironment, t: string, rev: string = websiteRevision) =>
+      withSnapshot(e, (s) =>
+        s.recordActive({ repository, tag: t, websiteRevision: rev }),
+      ),
+    active: (e: FakeEnvironment, allowEmpty = false) =>
+      withSnapshot(e, (s) => s.active(repository, { allowEmpty })),
+    dispatch: (
+      e: FakeEnvironment,
+      channel: string,
+      revision: string,
+      overrides: Partial<Snapshot.PrepareInput> = {},
+    ) =>
+      withSnapshot(e, (s) =>
+        s.prepare({
+          eventName: "repository_dispatch",
+          eventRepository: "Effect-TS/effect",
+          eventChannel: channel,
+          eventRevision: revision,
+          repository,
+          v3: "",
+          v4: "",
+          generator,
+          ...overrides,
+        }),
+      ),
+    manualPrepare: (e: FakeEnvironment, v3Rev: string, v4Rev: string) =>
+      withSnapshot(e, (s) =>
+        s.prepare({
+          eventName: "workflow_dispatch",
+          repository,
+          v3: v3Rev,
+          v4: v4Rev,
+          generator,
+        }),
+      ),
+    restore: (
+      e: FakeEnvironment,
+      data: string,
+      opts: { readonly tag?: string; readonly requireGenerator?: string } = {},
+    ) => withSnapshot(e, (s) => s.restore({ repository, data, ...opts })),
   }
 })
 
 layer(NodeServices.layer)("Snapshot", (it) => {
-  it.effect("rejects symbolic links in snapshots before packaging", () =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectory("api-reference-link-")
-      const data = join(directory, "api-reference")
-      writeDataset(data, "v3", v3)
-      writeDataset(data, "v4", v4)
-      symlinkSync("manifest.json", join(data, "v4", "module.json"))
-      const snapshot = yield* makeSnapshot({})
-      yield* failure(
-        /SymbolicLink/,
-        snapshot.create({
+  it.effect(
+    "packages verified datasets without untarring and enforces revisions, ID and tree safety",
+    () =>
+      Effect.gen(function* () {
+        const { dir, id } = yield* setup
+        const data = Path.join(dir, "api-reference")
+        const assets = Path.join(dir, "assets")
+        writePair(data)
+
+        const tarCalls: Array<ReadonlyArray<string>> = []
+        const base = yield* fakeRunner({})
+        const runner = Process.CommandRunner.of({
+          ...base,
+          run: (cmd, args, opts) => {
+            if (cmd === "tar") tarCalls.push(args)
+            return base.run(cmd, args, opts)
+          },
+        })
+        const github = yield* GitHub.GitHub.make.pipe(
+          Effect.provideService(Process.CommandRunner, runner),
+        )
+        const snapshot = yield* Snapshot.Snapshot.make.pipe(
+          Effect.provideService(Process.CommandRunner, runner),
+          Effect.provideService(GitHub.GitHub, github),
+        )
+
+        const input = {
           data,
-          output: join(directory, "manifest.json"),
+          output: assets,
           v3,
           v4,
           generator,
           websiteRevision,
-        }),
-      )
-    }),
-  )
-
-  it.effect(
-    "advances only the dispatched channel and rejects stale revisions",
-    () =>
-      Effect.gen(function* () {
-        const {
-          id: previousId,
-          tag: previousTag,
-          baseEnvironment,
-        } = yield* release
-        const dispatchWith = (comparison: string) =>
-          Effect.flatMap(
-            makeSnapshot({
-              ...baseEnvironment,
-              GH_COMPARISON: comparison,
-              GH_RELEASE_STATES: JSON.stringify({ [previousTag]: published }),
-              GH_MANIFEST: publishedManifest(previousId, v3),
-              GH_RELEASES: JSON.stringify([
-                {
-                  draft: false,
-                  prerelease: false,
-                  published_at: "2026-08-21T00:00:00Z",
-                  tag_name: previousTag,
-                },
-              ]),
-            }),
-            (snapshot) =>
-              snapshot.prepare({
-                eventName: "repository_dispatch",
-                eventRepository: "Effect-TS/effect",
-                eventChannel: "v3",
-                eventRevision: nextV3,
-                repository,
-                v3: "",
-                v4: "",
-                generator,
-              }),
-          )
-        const dispatch = yield* dispatchWith("ahead")
-        yield* failure(/Refusing to move v3/, dispatchWith("behind"))
-        assert.equal(dispatch.v3, nextV3)
-        assert.equal(dispatch.v4, v4)
-        assert.isFalse(dispatch.published)
-      }),
-  )
-
-  it.effect(
-    "rejects tampered, mislabeled and unpublished snapshots without touching data",
-    () =>
-      Effect.gen(function* () {
-        const { directory, id, tag, baseEnvironment } = yield* release
-        const assets = yield* packageAssets(directory, id)
-        const target = join(directory, "web", "api-reference")
-        const env: FakeEnvironment = {
-          ...baseEnvironment,
-          GH_ASSETS: assets,
-          GH_RELEASE_STATE: published,
+          expectedId: id,
         }
-        const restore = (
-          environment: FakeEnvironment,
-          restoreTag: string,
-          requireGenerator?: string,
-        ) =>
-          Effect.flatMap(makeSnapshot(environment), (snapshot) =>
-            snapshot.restore({
-              repository,
-              data: target,
-              tag: restoreTag,
-              requireGenerator,
-            }),
-          )
-        yield* restore(env, tag)
-        const expectFailure = Effect.fnUntraced(function* (
-          pattern: RegExp,
-          environment: FakeEnvironment,
-          restoreTag: string,
-          requireGenerator?: string,
-        ) {
-          yield* failure(
-            pattern,
-            restore(environment, restoreTag, requireGenerator),
-          )
-          assert.isTrue(existsSync(join(target, "v3", "manifest.json")))
-        })
+        assert.equal(yield* snapshot.package(input), id)
+        assert.lengthOf(tarCalls, 1)
+        assert.equal(tarCalls[0][0], "-czf")
 
-        const tampered = join(directory, "tampered")
-        cpSync(assets, tampered, { recursive: true })
-        appendFileSync(join(tampered, "api-reference.tar.gz"), "x")
-        yield* expectFailure(
-          /checksum mismatch/,
-          { ...env, GH_ASSETS: tampered },
-          tag,
+        const manifest = JSON.parse(
+          Fs.readFileSync(Path.join(assets, "manifest.json"), "utf8"),
         )
-        yield* expectFailure(
-          /does not match its release tag/,
-          env,
-          "api-reference-" + "0".repeat(64),
+        assert.equal(manifest.snapshotId, id)
+        assert.equal(manifest.channels.v3.release, "3.1.0")
+        assert.equal(manifest.channels.v4.release, "4.1.0")
+        const sha = Crypto.createHash("sha256")
+          .update(Fs.readFileSync(Path.join(assets, "api-reference.tar.gz")))
+          .digest("hex")
+        assert.equal(
+          Fs.readFileSync(Path.join(assets, "api-reference.sha256"), "utf8"),
+          `${sha}  api-reference.tar.gz\n`,
         )
-        yield* expectFailure(
-          /published, non-prerelease/,
-          {
-            ...env,
-            GH_RELEASE_STATE: JSON.stringify({
-              isDraft: false,
-              isPrerelease: true,
-            }),
-          },
-          tag,
-        )
-        yield* expectFailure(/Invalid --tag/, env, "latest")
-        yield* expectFailure(/require-generator/, env, tag, "main")
-      }),
-  )
 
-  it.effect(
-    "refuses to replace unrelated directories or the working directory",
-    () =>
-      Effect.gen(function* () {
-        const { directory, id, tag, baseEnvironment } = yield* release
-        const snapshot = yield* makeSnapshot({
-          ...baseEnvironment,
-          GH_ASSETS: yield* packageAssets(directory, id),
-          GH_RELEASE_STATE: published,
-        })
-        const unrelated = join(directory, "project")
-        mkdirSync(join(unrelated, "v4"), { recursive: true })
-        writeFileSync(join(unrelated, "package.json"), "{}")
-        for (const [target, pattern] of [
-          [unrelated, /unexpected entries package\.json/],
-          [".", /contains the working directory/],
-          [dirname(process.cwd()), /contains the working directory/],
+        const mismatched = Path.join(dir, "mismatch", "api-reference")
+        writePair(mismatched, v3, nextV3)
+        const linked = Path.join(dir, "linked", "api-reference")
+        writePair(linked)
+        Fs.symlinkSync("manifest.json", Path.join(linked, "v4", "module.json"))
+
+        for (const [pattern, overrides] of [
+          [/ID changed before packaging/, { expectedId: "0".repeat(64) }],
+          [/--data must identify an api-reference directory/, { data: dir }],
+          [/revision mismatch for v4/, { data: mismatched }],
+          [/SymbolicLink/, { data: linked }],
         ] as const) {
           yield* failure(
             pattern,
-            snapshot.restore({ repository, data: target, tag }),
+            snapshot.package({
+              ...input,
+              output: Path.join(dir, "rejected"),
+              ...overrides,
+            }),
           )
         }
-        assert.deepEqual(readdirSync(unrelated).sort(), ["package.json", "v4"])
-        assert.deepEqual(readdirSync(join(unrelated, "v4")), [])
-        assert.deepEqual(readdirSync(directory).sort(), [
-          "api-reference",
-          "assets",
-          "gh.log",
-          "project",
+      }),
+  )
+
+  it.effect(
+    "verifies packaged assets, expected ID, release tags and release states before publishing",
+    () =>
+      Effect.gen(function* () {
+        const { dir, log, id, tag, baseEnv, readLog, clearLog } = yield* setup
+        const assets = yield* packageAssets(dir, id)
+        const publish = (
+          e: FakeEnvironment,
+          overrides: Partial<Snapshot.PublishInput> = {},
+        ) =>
+          withSnapshot(e, (s) =>
+            s.publish({
+              repository,
+              assets,
+              v3,
+              v4,
+              generator,
+              expectedId: id,
+              ...overrides,
+            }),
+          )
+
+        const tamperedArchive = Path.join(dir, "tampered-archive")
+        Fs.cpSync(assets, tamperedArchive, { recursive: true })
+        Fs.appendFileSync(
+          Path.join(tamperedArchive, "api-reference.tar.gz"),
+          "x",
+        )
+
+        const tamperedManifest = Path.join(dir, "tampered-manifest")
+        Fs.cpSync(assets, tamperedManifest, { recursive: true })
+        const manifestFile = Path.join(tamperedManifest, "manifest.json")
+        const bad = JSON.parse(Fs.readFileSync(manifestFile, "utf8"))
+        bad.channels.v4.release = "4.9.9"
+        Fs.writeFileSync(manifestFile, JSON.stringify(bad))
+
+        const unverifiedId = snapshotIdFor(nextV3, v4)
+        const unverified = yield* packageAssets(
+          Path.join(dir, "unverified"),
+          unverifiedId,
+          nextV3,
+        )
+
+        for (const [pattern, overrides] of [
+          [/ID changed before publishing/, { expectedId: "0".repeat(64) }],
+          [/checksum mismatch/, { assets: tamperedArchive }],
+          [/Release mismatch for v4/, { assets: tamperedManifest }],
+          [
+            /InvalidReleaseTag/,
+            { assets: unverified, v3: nextV3, expectedId: unverifiedId },
+          ],
+        ] as const) {
+          yield* failure(pattern, publish(baseEnv, overrides))
+        }
+        assert.isFalse(Fs.existsSync(log))
+
+        yield* failure(
+          /is a prerelease/,
+          publish({ ...baseEnv, GH_RELEASE_STATE: state(false, true) }),
+        )
+        assert.equal(
+          yield* publish({ ...baseEnv, GH_RELEASE_STATE: state(true, false) }),
+          tag,
+        )
+        const calls = readLog()
+        for (const verb of ["delete", "create", "upload", "edit"]) {
+          assert.match(calls, new RegExp(`release ${verb} ${tag}`))
+        }
+        clearLog()
+        assert.equal(
+          yield* publish({ ...baseEnv, GH_RELEASE_STATE: published }),
+          tag,
+        )
+        assert.notMatch(readLog(), /release (create|upload)/)
+      }),
+  )
+
+  it.effect(
+    "verifies snapshots on restore, handles generator mismatch and guards target paths",
+    () =>
+      Effect.gen(function* () {
+        const { dir, id, tag, baseEnv, readLog, restore } = yield* setup
+        const assets = yield* packageAssets(dir, id)
+        // GH_DEPLOYMENTS_FAIL proves explicit --tag never reads the marker.
+        const env: FakeEnvironment = {
+          ...baseEnv,
+          GH_ASSETS: assets,
+          GH_RELEASE_STATE: published,
+          GH_DEPLOYMENTS_FAIL: "1",
+        }
+        const parent = Path.join(dir, "web", ".data")
+        const target = Path.join(parent, "api-reference")
+        Fs.mkdirSync(Path.join(target, "v3"), { recursive: true })
+        Fs.writeFileSync(Path.join(target, "v3", "stale.json"), "{}")
+
+        assert.deepEqual(
+          yield* restore(env, target, {
+            tag,
+            requireGenerator: "f".repeat(64),
+          }),
+          { restored: false, tag },
+        )
+        assert.notMatch(readLog(), /api-reference\.tar\.gz/)
+        assert.isTrue(Fs.existsSync(Path.join(target, "v3", "stale.json")))
+
+        assert.deepEqual(
+          yield* restore(env, target, { tag, requireGenerator: generator }),
+          { restored: true, tag },
+        )
+        assert.isFalse(Fs.existsSync(Path.join(target, "v3", "stale.json")))
+        assert.isTrue(Fs.existsSync(Path.join(target, "v4", "manifest.json")))
+        assert.deepEqual(Fs.readdirSync(parent), ["api-reference"])
+        assert.notMatch(readLog(), /deployments/)
+
+        const tampered = Path.join(dir, "tampered")
+        Fs.cpSync(assets, tampered, { recursive: true })
+        Fs.appendFileSync(Path.join(tampered, "api-reference.tar.gz"), "x")
+
+        for (const [pattern, e, opts] of [
+          [/checksum mismatch/, { ...env, GH_ASSETS: tampered }, { tag }],
+          [
+            /does not match its release tag/,
+            env,
+            { tag: "api-reference-" + "0".repeat(64) },
+          ],
+          [
+            /published, non-prerelease/,
+            { ...env, GH_RELEASE_STATE: state(false, true) },
+            { tag },
+          ],
+          [/Invalid --tag/, env, { tag: "latest" }],
+          [/require-generator/, env, { tag, requireGenerator: "main" }],
+        ] as const) {
+          yield* failure(pattern, restore(e, target, opts))
+          assert.isTrue(Fs.existsSync(Path.join(target, "v3", "manifest.json")))
+        }
+
+        const unrelated = Path.join(dir, "project")
+        Fs.mkdirSync(Path.join(unrelated, "v4"), { recursive: true })
+        Fs.writeFileSync(Path.join(unrelated, "package.json"), "{}")
+        for (const [bad, pattern] of [
+          [unrelated, /unexpected entries package\.json/],
+          [".", /contains the working directory/],
+          [Path.dirname(process.cwd()), /contains the working directory/],
+        ] as const) {
+          yield* failure(pattern, restore(env, bad, { tag }))
+        }
+        assert.deepEqual(Fs.readdirSync(unrelated).sort(), [
+          "package.json",
+          "v4",
         ])
+        assert.deepEqual(Fs.readdirSync(Path.join(unrelated, "v4")), [])
+      }),
+  )
+
+  it.effect(
+    "prepares manual and dispatched snapshots with bootstrap protection and single marker read",
+    () =>
+      Effect.gen(function* () {
+        const {
+          env,
+          tag,
+          nextTag,
+          readLog,
+          clearLog,
+          deploymentReads,
+          record,
+          dispatch,
+          manualPrepare,
+        } = yield* setup
+        const once = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          Effect.gen(function* () {
+            clearLog()
+            const result = yield* effect
+            assert.equal(deploymentReads(), 1)
+            return result
+          })
+
+        // 1. First publication (source=none): manual allowed, single-channel dispatch refused.
+        assert.deepInclude<object>(
+          yield* once(
+            manualPrepare(
+              { ...env, GH_RELEASES: "[]", GH_RELEASE_STATE: undefined },
+              v3,
+              v4,
+            ),
+          ),
+          { activeSource: "none", published: false, base: undefined },
+        )
+        yield* failure(
+          /No published API reference snapshot is available/,
+          dispatch(
+            { ...env, GH_DEPLOYMENTS: undefined, GH_RELEASES: "[]" },
+            "v3",
+            nextV3,
+          ),
+        )
+
+        // 2. Pre-marker releases (source=latest): new releases refused, pins and replays allowed.
+        const latestOnly: FakeEnvironment = {
+          ...env,
+          GH_RELEASE_STATES: JSON.stringify({
+            [tag]: published,
+            [nextTag]: published,
+          }),
+        }
+        const guidance =
+          /Run Production Deployment on main once.*gh workflow run production\.yml --ref main/
+        for (const attempt of [
+          manualPrepare(latestOnly, v3, nextV4),
+          dispatch(latestOnly, "v4", nextV4),
+        ]) {
+          yield* once(failure(guidance, attempt))
+        }
+        for (const [attempt, expected] of [
+          [
+            manualPrepare(latestOnly, v3, v4),
+            { activeSource: "latest", published: true, base: undefined },
+          ],
+          [
+            dispatch(latestOnly, "v3", nextV3),
+            { activeSource: "latest", published: true, base: nextTag },
+          ],
+        ] as const) {
+          assert.deepInclude<object>(yield* once(attempt), expected)
+        }
+
+        // 3. Recorded marker (source=marker): new manual and forward dispatches allowed.
+        yield* record(env, tag)
+        assert.deepInclude<object>(
+          yield* once(manualPrepare(latestOnly, v3, nextV4)),
+          { activeSource: "marker", published: false, base: undefined },
+        )
+        assert.notMatch(readLog(), /releases\?per_page/)
+
+        const dispatchV3 = (comparison: string, revision = nextV3) =>
+          dispatch(
+            {
+              ...env,
+              GH_COMPARISON: comparison,
+              GH_RELEASE_STATES: JSON.stringify({ [tag]: published }),
+            },
+            "v3",
+            revision,
+          )
+        assert.deepInclude<object>(yield* dispatchV3("ahead"), {
+          v3: nextV3,
+          v4,
+          published: false,
+          base: tag,
+          activeSource: "marker",
+        })
+        yield* failure(/Refusing to move v3/, dispatchV3("behind"))
+        // Replay succeeds without checking git compare.
+        assert.deepInclude<object>(yield* dispatchV3("behind", v3), {
+          v3,
+          v4,
+          published: true,
+          base: tag,
+          activeSource: "marker",
+        })
+        for (const [pattern, overrides] of [
+          [/Effect-TS\/effect/, { eventRepository: "other/effect" }],
+          [/must be v3 or v4/, { eventChannel: "v2" }],
+        ] as const) {
+          yield* failure(pattern, dispatch(env, "v3", nextV3, overrides))
+        }
+
+        // 4. Unreadable markers fail closed.
+        yield* failure(
+          /Unable to read the active/,
+          manualPrepare({ ...latestOnly, GH_DEPLOYMENTS_FAIL: "1" }, v3, v4),
+        )
+      }),
+  )
+
+  it.effect(
+    "tracks active snapshots across latest fallback, marker recording, rollback and allowEmpty",
+    () =>
+      Effect.gen(function* () {
+        const {
+          dir,
+          deployments,
+          env,
+          id,
+          tag,
+          nextId,
+          nextTag,
+          readLog,
+          clearLog,
+          record,
+          active,
+          dispatch,
+          restore,
+        } = yield* setup
+        const statuses = deployments + ".statuses"
+        const empty = { ...env, GH_RELEASES: "[]" }
+        const restoreAuto = (assets: string, name: string) =>
+          restore(
+            { ...env, GH_MANIFESTS: undefined, GH_ASSETS: assets },
+            Path.join(dir, name, "api-reference"),
+          )
+
+        // Before any marker: falls back to latest; allowEmpty returns none only when empty.
+        assert.deepEqual<object>(yield* active(env), {
+          tag: nextTag,
+          source: "latest",
+          websiteRevision: undefined,
+        })
+        const nextAssets = yield* packageAssets(
+          Path.join(dir, "next"),
+          nextId,
+          nextV3,
+        )
+        assert.deepEqual(yield* restoreAuto(nextAssets, "latest"), {
+          restored: true,
+          tag: nextTag,
+        })
+        assert.deepEqual<object>(yield* active(empty, true), {
+          tag: "",
+          source: "none",
+          websiteRevision: undefined,
+        })
+        yield* failure(
+          /No valid published API reference snapshot/,
+          active(empty),
+        )
+        yield* failure(
+          /No valid published API reference snapshot/,
+          restore(empty, Path.join(dir, "empty", "api-reference")),
+        )
+
+        // Recording a marker writes deployment + status without listing deployments.
+        clearLog()
+        assert.equal(yield* record(env, tag), tag)
+        assert.notMatch(readLog(), /deployments\?/)
+        assert.deepInclude(
+          JSON.parse(Fs.readFileSync(deployments, "utf8"))[0],
+          {
+            ref: websiteRevision,
+            task: "api-reference-active",
+            environment: "Production",
+            auto_merge: false,
+            required_contexts: [],
+            payload: { schemaVersion: 1, tag, websiteRevision },
+          },
+        )
+        assert.deepEqual(JSON.parse(Fs.readFileSync(statuses, "utf8").trim()), {
+          id: 100,
+          state: "success",
+          auto_inactive: false,
+          description: `API reference ${tag}`,
+        })
+        // Marker wins even when releases disappear, and restore picks it over newer nextTag.
+        assert.deepEqual<object>(yield* active(empty, true), {
+          tag,
+          source: "marker",
+          websiteRevision,
+        })
+        assert.deepEqual(
+          yield* restoreAuto(yield* packageAssets(dir, id), "marker"),
+          { restored: true, tag },
+        )
+
+        // Rollback moves active and dispatch pairing back without listing releases.
+        yield* record(env, nextTag)
+        assert.equal((yield* dispatch(env, "v4", nextV4)).v3, nextV3)
+        const rollbackRev = "9".repeat(40)
+        yield* record(env, tag, rollbackRev)
+        assert.deepEqual<object>(yield* active(env), {
+          tag,
+          source: "marker",
+          websiteRevision: rollbackRev,
+        })
+        clearLog()
+        assert.deepInclude<object>(yield* dispatch(env, "v4", nextV4), {
+          v3,
+          v4: nextV4,
+          base: tag,
+          activeSource: "marker",
+        })
+        assert.notMatch(readLog(), /releases\?per_page/)
+
+        // Status failure keeps the marker and only warns.
+        Fs.rmSync(statuses)
+        const warnedRev = "8".repeat(40)
+        assert.equal(
+          yield* record({ ...env, GH_STATUSES_FAIL: "1" }, tag, warnedRev),
+          tag,
+        )
+        const warnings = (yield* TestConsole.errorLines).join("\n")
+        assert.match(
+          warnings,
+          /Warning: .*marker 103 .*could not mark it successful/,
+        )
+        assert.match(warnings, /HTTP 502/)
+        assert.isFalse(Fs.existsSync(statuses))
+        assert.equal((yield* active(env)).websiteRevision, warnedRev)
+      }),
+  )
+
+  it.effect(
+    "validates marker recording inputs and creation responses before writing statuses",
+    () =>
+      Effect.gen(function* () {
+        const { deployments, env, tag, nextTag, record } = yield* setup
+        const { GH_RELEASE_STATE: _, ...unpublished } = env
+        const manifests = JSON.parse(env.GH_MANIFESTS!)
+
+        for (const [pattern, e, t, rev] of [
+          [/published, non-prerelease/, unpublished, tag, websiteRevision],
+          [
+            /does not match its release tag/,
+            {
+              ...env,
+              GH_MANIFESTS: JSON.stringify({ [tag]: manifests[nextTag] }),
+            },
+            tag,
+            websiteRevision,
+          ],
+          [/Invalid --tag/, env, "latest", websiteRevision],
+          [/Invalid --tag/, env, nextTag + "\nx=y", websiteRevision],
+          [/website-revision/, env, tag, "main"],
+        ] as const) {
+          yield* failure(pattern, record(e, t, rev))
+        }
+        assert.isFalse(Fs.existsSync(deployments))
+
+        const baseCreated = {
+          id: 102,
+          sha: websiteRevision,
+          task: GitHub.ActiveTask,
+          environment: GitHub.ActiveEnvironment,
+          payload: { schemaVersion: 1, tag, websiteRevision },
+        }
+        const created = (overrides: object) =>
+          JSON.stringify({ ...baseCreated, ...overrides })
+        const payload = (overrides: object) =>
+          created({ payload: { ...baseCreated.payload, ...overrides } })
+
+        for (const [pattern, raw] of [
+          [/invalid deployment/, "{}"],
+          [/invalid deployment/, '{"id":"102"}'],
+          [/invalid deployment/, '{"id":0}'],
+          [/invalid deployment/, '{"id":-1}'],
+          [/invalid deployment/, "not json"],
+          [/invalid deployment/, created({ task: "deploy" })],
+          [/invalid deployment/, created({ environment: "Preview" })],
+          [/invalid deployment/, payload({ schemaVersion: 2 })],
+          [/does not match/, payload({ tag: nextTag })],
+          [/does not match/, created({ sha: "9".repeat(40) })],
+          [/does not match/, payload({ websiteRevision: "9".repeat(40) })],
+        ] as const) {
+          yield* failure(
+            pattern,
+            record({ ...env, GH_DEPLOYMENT_CREATED: raw }, tag),
+          )
+        }
+        assert.isFalse(Fs.existsSync(deployments + ".statuses"))
+      }),
+  )
+
+  it.effect(
+    "paginates markers and releases and fails closed on malformed or unavailable data",
+    () =>
+      Effect.gen(function* () {
+        const {
+          dir,
+          deployments,
+          env,
+          tag,
+          nextTag,
+          readLog,
+          record,
+          active,
+          dispatch,
+          restore,
+        } = yield* setup
+        const restoreActive = (e: FakeEnvironment) =>
+          restore(e, Path.join(dir, "restored", "api-reference"))
+
+        // Multi-page markers: newest ID wins regardless of page or list order.
+        yield* record(env, nextTag)
+        yield* record(env, tag, "9".repeat(40))
+        const pagedMarkers = { ...env, GH_DEPLOYMENTS_PAGE_SIZE: "1" }
+        const newest = {
+          tag,
+          source: "marker",
+          websiteRevision: "9".repeat(40),
+        }
+        assert.deepEqual<object>(yield* active(pagedMarkers), newest)
+        const [older, newer] = JSON.parse(Fs.readFileSync(deployments, "utf8"))
+        Fs.writeFileSync(deployments, JSON.stringify([newer, older]))
+        assert.deepEqual<object>(yield* active(pagedMarkers), newest)
+        assert.match(
+          readLog(),
+          /^api --paginate --slurp repos\/effect-ts\/website\/deployments\?/m,
+        )
+
+        // Malformed newest marker fails closed across active, allowEmpty, restore and dispatch.
+        for (const bad of [
+          { ...newer, id: 999, payload: { ...newer.payload, tag: "latest" } },
+          { ...newer, id: 999, payload: "{}" },
+          { ...newer, id: 999, sha: "1".repeat(40) },
+          { ...newer, id: 999, task: "deploy" },
+        ]) {
+          Fs.writeFileSync(deployments, JSON.stringify([bad, newer]))
+          for (const check of [
+            active(env),
+            active({ ...env, GH_RELEASES: "[]" }, true),
+            restoreActive(env),
+            dispatch(env, "v4", nextV4),
+          ]) {
+            yield* failure(/active API reference snapshot marker/i, check)
+          }
+        }
+        Fs.writeFileSync(deployments, "{")
+        yield* failure(
+          /active API reference snapshot marker/i,
+          restoreActive(env),
+        )
+        for (const pages of [
+          JSON.stringify([[older], { id: 999 }]),
+          JSON.stringify([[older], [{ id: "999" }]]),
+          JSON.stringify([older, newer]),
+          "{}",
+        ]) {
+          yield* failure(
+            /active API reference snapshot marker/i,
+            active({ ...env, GH_DEPLOYMENT_PAGES: pages }, true),
+          )
+        }
+        for (const check of [
+          restoreActive({ ...env, GH_DEPLOYMENTS_FAIL: "1" }),
+          active({ ...env, GH_RELEASES: "[]", GH_DEPLOYMENTS_FAIL: "1" }, true),
+        ]) {
+          yield* failure(/Unable to read the active/, check)
+        }
+
+        // Multi-page releases: skips drafts/prereleases/non-snapshots, picks newest published_at.
+        const noMarker = { ...env, GH_DEPLOYMENTS: undefined }
+        const pagedReleases = (items: ReadonlyArray<unknown>) => ({
+          ...noMarker,
+          GH_RELEASES: JSON.stringify(items),
+          GH_RELEASES_PAGE_SIZE: "1",
+        })
+        const r = releaseItem
+        const r1 = r(tag, "2026-08-21T00:00:00Z")
+        const r2 = r(nextTag, "2026-08-22T00:00:00Z")
+        assert.deepEqual<object>(
+          yield* active(
+            pagedReleases([
+              r(nextTag, "2026-08-23T00:00:00Z", { draft: true }),
+              r(nextTag, "2026-08-23T00:00:00Z", { prerelease: true }),
+              r("v1.0.0", "2026-08-23T00:00:00Z"),
+              r1,
+            ]),
+            true,
+          ),
+          { tag, source: "latest", websiteRevision: undefined },
+        )
+        assert.match(
+          readLog(),
+          /^api --paginate --slurp repos\/effect-ts\/website\/releases\?/m,
+        )
+        for (const pair of [
+          [r2, r1],
+          [r1, r2],
+        ]) {
+          assert.equal((yield* active(pagedReleases(pair), true)).tag, nextTag)
+        }
+        assert.deepEqual<object>(
+          yield* active({ ...noMarker, GH_RELEASE_PAGES: "[[]]" }, true),
+          { tag: "", source: "none", websiteRevision: undefined },
+        )
+        yield* failure(
+          /Unable to (read the active|list releases)/,
+          active({ ...noMarker, GH_RELEASES_FAIL: "1" }, true),
+        )
+        for (const pages of [
+          [[r1], {}],
+          [[r1], [{ ...r1, published_at: 1 }]],
+          [r1],
+        ]) {
+          yield* failure(
+            /invalid release list/,
+            active(
+              { ...noMarker, GH_RELEASE_PAGES: JSON.stringify(pages) },
+              true,
+            ),
+          )
+        }
       }),
   )
 
   it.effect("refuses outputs that span lines", () =>
     Effect.gen(function* () {
       assert.equal(
-        yield* formatOutputs({
+        yield* Snapshot.formatOutputs({
           release: "4.1.0",
           published: false,
           tag: undefined,
@@ -351,559 +847,11 @@ layer(NodeServices.layer)("Snapshot", (it) => {
         "release=4.1.0\npublished=false\ntag=\n",
       )
       for (const release of ["4.1.0\ninjected=true", "4.1.0\rinjected=true"]) {
-        const failure = yield* Effect.flip(
-          formatOutputs({ "v4-release": release }),
+        const error = yield* Effect.flip(
+          Snapshot.formatOutputs({ "v4-release": release }),
         )
-        assert.match(failure.message, /v4-release must be a single line/)
+        assert.match(error.message, /v4-release must be a single line/)
       }
     }),
-  )
-
-  it.effect("identifies generated data against the checked-out revisions", () =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectory("api-reference-describe-")
-      const data = join(directory, "api-reference")
-      writeDataset(data, "v3", v3)
-      writeDataset(data, "v4", v4)
-      const snapshot = yield* makeSnapshot({})
-      const id = yield* snapshot.id({ v3, v4, generator })
-      const describe = (input: {
-        readonly tag?: string
-        readonly v3?: string
-        readonly v4?: string
-      }) => snapshot.describe({ data, generator, ...input })
-
-      assert.deepInclude<object>(yield* describe({ v3, v4 }), {
-        source: "generated",
-        tag: undefined,
-        id,
-        cacheIdentity: "generated",
-      })
-      for (const [pattern, input] of [
-        [/revision mismatch for v4/, { v3, v4: "e".repeat(40) }],
-        [/both --v3 and --v4/, { v3 }],
-        [/Invalid --v3/, { v3: "v3", v4 }],
-        [/does not match snapshot/, { tag: "api-reference-" + "0".repeat(64) }],
-      ] as const) {
-        yield* failure(pattern, describe(input))
-      }
-    }),
-  )
-
-  it.effect("plans each preparation mode from explicit inputs", () =>
-    Effect.gen(function* () {
-      const tag = "api-reference-" + "a".repeat(64)
-      const snapshot = yield* makeSnapshot({})
-      const plan = (input: Partial<Parameters<typeof snapshot.plan>[0]>) =>
-        snapshot.plan({
-          mode: "",
-          snapshot: "",
-          v3: "",
-          v4: "",
-          compile: "",
-          ...input,
-        })
-
-      const preview = yield* plan({ mode: "preview" })
-      assert.deepInclude(preview, {
-        restore: true,
-        generate: true,
-        v3Ref: "v3",
-        v4Ref: "main",
-        compile: true,
-      })
-      assert.match(preview.generator!, digest)
-      assert.match(preview.compiler!, digest)
-
-      assert.deepInclude(yield* plan({ mode: "production" }), {
-        snapshot: "",
-        restore: true,
-        generate: false,
-        compile: false,
-        generator: undefined,
-        compiler: undefined,
-      })
-      const production = yield* plan({
-        mode: "production",
-        snapshot: tag,
-        compile: "true",
-      })
-      assert.equal(production.snapshot, tag)
-      assert.match(production.compiler!, digest)
-
-      assert.deepInclude(yield* plan({ mode: "publish", v3, v4 }), {
-        restore: false,
-        generate: true,
-        v3Ref: v3,
-        v4Ref: v4,
-        compile: false,
-        compiler: undefined,
-      })
-      assert.deepInclude(yield* plan({ mode: "archive", snapshot: tag }), {
-        snapshot: tag,
-        restore: true,
-        generate: false,
-        compile: true,
-      })
-
-      for (const [pattern, input] of [
-        [/Invalid --mode/, { mode: "deploy" }],
-        [/Invalid --v3/, { mode: "publish", v3: "v3", v4 }],
-        [/Invalid --v4/, { mode: "publish", v3 }],
-        [
-          /--snapshot does not apply to preview/,
-          { mode: "preview", snapshot: tag },
-        ],
-        [/--v3 does not apply to production/, { mode: "production", v3 }],
-        [
-          /--compile does not apply to archive/,
-          { mode: "archive", snapshot: tag, compile: "false" },
-        ],
-        [/Invalid --compile/, { mode: "production", compile: "yes" }],
-        [/Invalid --snapshot/, { mode: "production", snapshot: "latest" }],
-        [/Archive mode requires/, { mode: "archive" }],
-      ] as const) {
-        yield* failure(pattern, plan(input))
-      }
-    }),
-  )
-
-  it.effect(
-    "caches only compiled data from trusted production and archive runs",
-    () =>
-      Effect.sync(() => {
-        const action = readFileSync(
-          fileURLToPath(
-            new URL(
-              "../../../.github/actions/prepare-api/action.yml",
-              import.meta.url,
-            ),
-          ),
-          "utf8",
-        )
-        assert.notMatch(action, /actions\/cache@/)
-        assert.notMatch(action, /GITHUB_ENV/)
-        const steps = action.split(/\n    - /).slice(1)
-        const saves = steps.filter((step) =>
-          step.includes("actions/cache/save@"),
-        )
-        assert.lengthOf(saves, 1)
-        const condition = saves[0].match(/if: >-\n((?: {8}.*\n)+)/)![1]
-        assert.deepEqual(condition.trim().split(/\s*&&\s*/), [
-          "github.event_name != 'pull_request_target'",
-          "(inputs.mode == 'production' || inputs.mode == 'archive')",
-          "steps.identity.outputs.source == 'snapshot'",
-          "steps.compile.outcome == 'success'",
-          "steps.compiled.outputs.cache-hit != 'true'",
-        ])
-        const restores = steps.filter((step) =>
-          step.includes("actions/cache/restore@"),
-        )
-        assert.lengthOf(restores, 1)
-        assert.match(restores[0], /path: apps\/web\/\.data\/api-compiled/)
-        assert.notMatch(action, /save-cache/)
-      }),
-  )
-
-  it.effect(
-    "falls back to the latest published snapshot only before any marker exists",
-    () =>
-      Effect.gen(function* () {
-        const { env, nextTag, active: read, resolve } = yield* active
-        assert.deepEqual<object>(yield* read(env), {
-          tag: nextTag,
-          source: "latest",
-          websiteRevision: undefined,
-        })
-        assert.equal(yield* resolve(env), nextTag)
-        yield* failure(
-          /No valid published API reference snapshot/,
-          resolve({ ...env, GH_RELEASES: "[]" }),
-        )
-      }),
-  )
-
-  it.effect(
-    "records a verified published snapshot and keeps it when a later release is not deployed",
-    () =>
-      Effect.gen(function* () {
-        const {
-          env,
-          tag,
-          nextTag,
-          deployments,
-          log,
-          record,
-          active: read,
-          resolve,
-          dispatch,
-        } = yield* active
-        // Recorded before the next release, so its failed deployment cannot drift.
-        assert.equal(yield* record(env, tag), tag)
-        const [marker] = JSON.parse(readFileSync(deployments, "utf8"))
-        assert.deepInclude(marker, {
-          ref: websiteRevision,
-          task: "api-reference-active",
-          environment: "Production",
-          auto_merge: false,
-          required_contexts: [],
-          payload: { schemaVersion: 1, tag, websiteRevision },
-        })
-        assert.deepEqual<object>(yield* read(env), {
-          tag,
-          source: "marker",
-          websiteRevision,
-        })
-        // nextTag is the latest published release, but no deployment recorded it.
-        assert.equal(yield* resolve(env), tag)
-        assert.notInclude(yield* resolve(env), nextTag)
-        // A v4 dispatch pairs with the active v3, not the undeployed one.
-        const prepared = yield* dispatch(env, "v4", "f".repeat(40))
-        assert.equal(prepared.v3, v3)
-        assert.equal(prepared.v4, "f".repeat(40))
-        assert.equal(prepared.base, tag)
-        assert.notMatch(readFileSync(log, "utf8"), /releases\?per_page/)
-      }),
-  )
-
-  it.effect(
-    "moves the active snapshot back on a rollback to an older release",
-    () =>
-      Effect.gen(function* () {
-        const {
-          env,
-          tag,
-          nextTag,
-          record,
-          active: read,
-          resolve,
-          dispatch,
-        } = yield* active
-        yield* record(env, nextTag)
-        assert.equal(yield* resolve(env), nextTag)
-        assert.equal((yield* dispatch(env, "v4", "f".repeat(40))).v3, nextV3)
-        yield* record(env, tag, "9".repeat(40))
-        assert.deepEqual<object>(yield* read(env), {
-          tag,
-          source: "marker",
-          websiteRevision: "9".repeat(40),
-        })
-        assert.equal(yield* resolve(env), tag)
-        assert.equal((yield* dispatch(env, "v4", "f".repeat(40))).v3, v3)
-      }),
-  )
-
-  it.effect(
-    "refuses to record unpublished, mislabeled or malformed inputs",
-    () =>
-      Effect.gen(function* () {
-        const { env, tag, nextTag, deployments, record } = yield* active
-        const { GH_RELEASE_STATE: _, ...unpublished } = env
-        yield* failure(/published, non-prerelease/, record(unpublished, tag))
-        // The release under this tag carries another snapshot's manifest.
-        const manifests = JSON.parse(env.GH_MANIFESTS!)
-        yield* failure(
-          /does not match its release tag/,
-          record(
-            {
-              ...env,
-              GH_MANIFESTS: JSON.stringify({ [tag]: manifests[nextTag] }),
-            },
-            tag,
-          ),
-        )
-        yield* failure(/Invalid --tag/, record(env, "latest"))
-        yield* failure(/Invalid --tag/, record(env, nextTag + "\nx=y"))
-        yield* failure(/website-revision/, record(env, tag, "main"))
-        assert.isFalse(existsSync(deployments))
-      }),
-  )
-
-  it.effect(
-    "fails closed when the newest marker is malformed or markers are unavailable",
-    () =>
-      Effect.gen(function* () {
-        const {
-          env,
-          tag,
-          deployments,
-          record,
-          active: read,
-          resolve,
-          dispatch,
-        } = yield* active
-        yield* record(env, tag)
-        const [valid] = JSON.parse(readFileSync(deployments, "utf8"))
-        for (const newest of [
-          { ...valid, id: 999, payload: { ...valid.payload, tag: "latest" } },
-          { ...valid, id: 999, payload: "{}" },
-          { ...valid, id: 999, sha: "9".repeat(40) },
-          { ...valid, id: 999, task: "deploy" },
-        ]) {
-          writeFileSync(deployments, JSON.stringify([newest, valid]))
-          yield* failure(/active API reference snapshot marker/i, read(env))
-          yield* failure(/active API reference snapshot marker/i, resolve(env))
-          yield* failure(
-            /active API reference snapshot marker/i,
-            dispatch(env, "v4", "f".repeat(40)),
-          )
-        }
-        writeFileSync(deployments, "{")
-        yield* failure(/active API reference snapshot marker/i, resolve(env))
-        yield* failure(
-          /Unable to read the active/,
-          resolve({ ...env, GH_DEPLOYMENTS_FAIL: "1" }),
-        )
-      }),
-  )
-
-  it.effect("lets explicit pins skip the marker entirely", () =>
-    Effect.gen(function* () {
-      const { env, tag, log, resolve } = yield* active
-      writeFileSync(log, "")
-      const unavailable = { ...env, GH_DEPLOYMENTS_FAIL: "1" }
-      assert.equal(yield* resolve(unavailable, tag), tag)
-      const snapshot = yield* makeSnapshot(unavailable)
-      const prepared = yield* snapshot.prepare({
-        eventName: "workflow_dispatch",
-        repository,
-        v3,
-        v4,
-        generator,
-      })
-      assert.isTrue(prepared.published)
-      assert.isUndefined(prepared.base)
-      assert.notMatch(readFileSync(log, "utf8"), /deployments/)
-    }),
-  )
-
-  it.effect(
-    "reads every page of markers and fails closed on a malformed page",
-    () =>
-      Effect.gen(function* () {
-        const {
-          env,
-          tag,
-          nextTag,
-          deployments,
-          log,
-          record,
-          active: read,
-        } = yield* active
-        yield* record(env, nextTag)
-        yield* record(env, tag, "9".repeat(40))
-        const paged = { ...env, GH_DEPLOYMENTS_PAGE_SIZE: "1" }
-        const newest = {
-          tag,
-          source: "marker",
-          websiteRevision: "9".repeat(40),
-        }
-        // The newest marker is alone on the second page.
-        assert.deepEqual<object>(yield* read(paged), newest)
-        // And GitHub's order does not matter either.
-        const [older, newer] = JSON.parse(readFileSync(deployments, "utf8"))
-        writeFileSync(deployments, JSON.stringify([newer, older]))
-        assert.deepEqual<object>(yield* read(paged), newest)
-        assert.match(
-          readFileSync(log, "utf8"),
-          /^api --paginate --slurp repos\/effect-ts\/website\/deployments\?/m,
-        )
-        for (const pages of [
-          JSON.stringify([[older], { id: 999 }]),
-          JSON.stringify([[older], [{ id: "999" }]]),
-          // A single unslurped page is not a list of pages.
-          JSON.stringify([older, newer]),
-        ]) {
-          yield* failure(
-            /active API reference snapshot marker/i,
-            read({ ...env, GH_DEPLOYMENT_PAGES: pages }),
-          )
-        }
-      }),
-  )
-
-  it.effect(
-    "allows an empty active snapshot only when nothing was ever published",
-    () =>
-      Effect.gen(function* () {
-        const {
-          env,
-          tag,
-          nextTag,
-          deployments,
-          record,
-          active: read,
-        } = yield* active
-        const allowEmpty = (environment: FakeEnvironment) =>
-          read(environment, { allowEmpty: true })
-        const empty = { ...env, GH_RELEASES: "[]" }
-        assert.deepEqual<object>(yield* allowEmpty(empty), {
-          tag: "",
-          source: "none",
-          websiteRevision: undefined,
-        })
-        // Without the flag, the same repository still fails.
-        yield* failure(/No valid published API reference snapshot/, read(empty))
-        assert.deepEqual<object>(yield* allowEmpty(env), {
-          tag: nextTag,
-          source: "latest",
-          websiteRevision: undefined,
-        })
-        // Read failures are never mistaken for absence.
-        yield* failure(
-          /Unable to read the active/,
-          allowEmpty({ ...empty, GH_DEPLOYMENTS_FAIL: "1" }),
-        )
-        yield* failure(
-          /Unable to (read the active|list releases)/,
-          allowEmpty({ ...empty, GH_RELEASES_FAIL: "1" }),
-        )
-        yield* failure(
-          /active API reference snapshot marker/i,
-          allowEmpty({ ...empty, GH_DEPLOYMENT_PAGES: "{}" }),
-        )
-        yield* record(env, tag)
-        // A marker wins even when the releases have since disappeared.
-        assert.deepEqual<object>(yield* allowEmpty(empty), {
-          tag,
-          source: "marker",
-          websiteRevision,
-        })
-        writeFileSync(
-          deployments,
-          JSON.stringify([
-            {
-              ...JSON.parse(readFileSync(deployments, "utf8"))[0],
-              id: 999,
-              task: "deploy",
-            },
-          ]),
-        )
-        yield* failure(
-          /active API reference snapshot marker/i,
-          allowEmpty(empty),
-        )
-      }),
-  )
-
-  it.effect("reads every page of releases before falling back to none", () =>
-    Effect.gen(function* () {
-      const { env, tag, nextTag, log, active: read } = yield* active
-      const allowEmpty = (environment: FakeEnvironment) =>
-        read(environment, { allowEmpty: true })
-      const release = (
-        tag_name: string,
-        published_at: unknown,
-        flags: object = {},
-      ) => ({
-        draft: false,
-        prerelease: false,
-        published_at,
-        tag_name,
-        ...flags,
-      })
-      const paged = (releases: ReadonlyArray<unknown>) => ({
-        ...env,
-        GH_RELEASES: JSON.stringify(releases),
-        GH_RELEASES_PAGE_SIZE: "1",
-      })
-      // The only eligible snapshot is alone on the last page.
-      assert.deepEqual<object>(
-        yield* allowEmpty(
-          paged([
-            release(nextTag, "2026-08-23T00:00:00Z", { draft: true }),
-            release(nextTag, "2026-08-23T00:00:00Z", { prerelease: true }),
-            release("v1.0.0", "2026-08-23T00:00:00Z"),
-            release(tag, "2026-08-21T00:00:00Z"),
-          ]),
-        ),
-        { tag, source: "latest", websiteRevision: undefined },
-      )
-      assert.match(
-        readFileSync(log, "utf8"),
-        /^api --paginate --slurp repos\/effect-ts\/website\/releases\?/m,
-      )
-      // The newest publication wins whichever page it is on.
-      for (const releases of [
-        [
-          release(nextTag, "2026-08-22T00:00:00Z"),
-          release(tag, "2026-08-21T00:00:00Z"),
-        ],
-        [
-          release(tag, "2026-08-21T00:00:00Z"),
-          release(nextTag, "2026-08-22T00:00:00Z"),
-        ],
-      ]) {
-        assert.equal((yield* allowEmpty(paged(releases))).tag, nextTag)
-      }
-      assert.deepEqual<object>(
-        yield* allowEmpty({ ...env, GH_RELEASE_PAGES: "[[]]" }),
-        { tag: "", source: "none", websiteRevision: undefined },
-      )
-      const valid = release(tag, "2026-08-21T00:00:00Z")
-      for (const pages of [
-        [[valid], {}],
-        [[valid], [{ ...valid, published_at: 1 }]],
-        // A single unslurped page is not a list of pages.
-        [valid],
-      ]) {
-        yield* failure(
-          /invalid release list/,
-          allowEmpty({ ...env, GH_RELEASE_PAGES: JSON.stringify(pages) }),
-        )
-      }
-    }),
-  )
-
-  it.effect(
-    "marks a recorded marker successful without deactivating other deployments",
-    () =>
-      Effect.gen(function* () {
-        const { env, tag, deployments, record, active: read } = yield* active
-        const statuses = deployments + ".statuses"
-        assert.equal(yield* record(env, tag), tag)
-        assert.deepEqual(
-          readFileSync(statuses, "utf8")
-            .trim()
-            .split("\n")
-            .map((line) => JSON.parse(line)),
-          [
-            {
-              id: 100,
-              state: "success",
-              auto_inactive: false,
-              description: `API reference ${tag}`,
-            },
-          ],
-        )
-        rmSync(statuses)
-
-        // A status failure keeps the marker and only warns.
-        assert.equal(
-          yield* record({ ...env, GH_STATUSES_FAIL: "1" }, tag, "9".repeat(40)),
-          tag,
-        )
-        const warnings = (yield* TestConsole.errorLines).join("\n")
-        assert.match(
-          warnings,
-          /Warning: .*marker 101 .*could not mark it successful/,
-        )
-        assert.match(warnings, /HTTP 502/)
-        assert.isFalse(existsSync(statuses))
-        assert.deepEqual<object>(yield* read(env), {
-          tag,
-          source: "marker",
-          websiteRevision: "9".repeat(40),
-        })
-
-        // An unusable creation response fails before any status is written.
-        for (const created of ["{}", '{"id":"102"}', '{"id":0}', "not json"]) {
-          yield* failure(
-            /invalid deployment/,
-            record({ ...env, GH_DEPLOYMENT_CREATED: created }, tag),
-          )
-        }
-        assert.isFalse(existsSync(statuses))
-      }),
   )
 })

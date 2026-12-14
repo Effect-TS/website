@@ -66,58 +66,6 @@ const identity = (flags: {
   generator: Option.getOrUndefined(flags.generator),
 })
 
-const idCommand = Command.make("id", { v3, v4, generator }).pipe(
-  Command.withDescription("Compute a deterministic snapshot ID"),
-  Command.withHandler(
-    Effect.fnUntraced(function* (flags) {
-      const snapshot = yield* Snapshot.Snapshot
-      const snapshotId = yield* snapshot.id(identity(flags))
-      return yield* write(snapshotId)
-    }),
-  ),
-  Command.provide(Snapshot.layer),
-)
-
-const createCommand = Command.make("create", {
-  data,
-  output,
-  v3,
-  v4,
-  generator,
-  websiteRevision,
-}).pipe(
-  Command.withDescription("Create a snapshot manifest"),
-  Command.withHandler(
-    Effect.fnUntraced(function* (flags) {
-      const snapshot = yield* Snapshot.Snapshot
-      yield* snapshot.create({
-        ...identity(flags),
-        data: flags.data,
-        output: flags.output,
-        websiteRevision: flags.websiteRevision,
-      })
-    }),
-  ),
-  Command.provide(Snapshot.layer),
-)
-
-const validateCommand = Command.make("validate", {
-  data,
-  manifest: Flag.String("manifest").pipe(
-    Flag.withDescription("Snapshot manifest path"),
-  ),
-}).pipe(
-  Command.withDescription("Validate a snapshot manifest and datasets"),
-  Command.withHandler(
-    Effect.fnUntraced(function* ({ data, manifest }) {
-      const snapshot = yield* Snapshot.Snapshot
-      const snapshotId = yield* snapshot.validate(data, manifest)
-      return yield* write(snapshotId)
-    }),
-  ),
-  Command.provide(Snapshot.layer),
-)
-
 const prepareCommand = Command.make("prepare", {
   eventName: Flag.String("event-name"),
   eventRepository: optionalString("event-repository", "Dispatch repository"),
@@ -150,6 +98,7 @@ const prepareCommand = Command.make("prepare", {
         tag: prepared.tag,
         published: prepared.published,
         base: prepared.base,
+        "active-source": prepared.activeSource,
       })
     }),
   ),
@@ -165,7 +114,7 @@ const packageCommand = Command.make("package", {
   websiteRevision,
   expectedId,
 }).pipe(
-  Command.withDescription("Create and verify snapshot release assets"),
+  Command.withDescription("Package snapshot release assets"),
   Command.withHandler(
     Effect.fnUntraced(function* (flags) {
       const snapshot = yield* Snapshot.Snapshot
@@ -202,24 +151,6 @@ const publishCommand = Command.make("publish", {
         assets: flags.assets,
         expectedId: flags.expectedId,
       })
-      return yield* write(snapshotId)
-    }),
-  ),
-  Command.provide(Snapshot.layer),
-)
-
-const resolveCommand = Command.make("resolve", {
-  repository,
-  tag: optionalString("tag", "Requested snapshot release tag"),
-}).pipe(
-  Command.withDescription("Resolve a published snapshot tag"),
-  Command.withHandler(
-    Effect.fnUntraced(function* ({ repository, tag }) {
-      const snapshot = yield* Snapshot.Snapshot
-      const snapshotId = yield* snapshot.resolve(
-        repository,
-        Option.getOrUndefined(tag),
-      )
       return yield* write(snapshotId)
     }),
   ),
@@ -278,36 +209,6 @@ const action = (name: string, description: string) =>
     Flag.withDefault(""),
   )
 
-const planCommand = Command.make("plan", {
-  mode: Flag.String("mode").pipe(
-    Flag.withDescription("preview, production, publish or archive"),
-  ),
-  snapshot: action("snapshot", "Exact snapshot tag"),
-  v3: action("v3", "Full Effect v3 Git commit SHA to generate"),
-  v4: action("v4", "Full Effect v4 Git commit SHA to generate"),
-  compile: action("compile", "Compile a production snapshot: true or false"),
-}).pipe(
-  Command.withDescription("Validate API preparation inputs for a mode"),
-  Command.withHandler(
-    Effect.fnUntraced(function* (flags) {
-      const snapshot = yield* Snapshot.Snapshot
-      const plan = yield* snapshot.plan(flags)
-      return yield* writeOutputs({
-        mode: plan.mode,
-        snapshot: plan.snapshot,
-        restore: plan.restore,
-        generate: plan.generate,
-        "v3-ref": plan.v3Ref,
-        "v4-ref": plan.v4Ref,
-        compile: plan.compile,
-        generator: plan.generator,
-        compiler: plan.compiler,
-      })
-    }),
-  ),
-  Command.provide(Snapshot.layer),
-)
-
 const restoreCommand = Command.make("restore", {
   repository,
   data,
@@ -322,41 +223,9 @@ const restoreCommand = Command.make("restore", {
     Effect.fnUntraced(function* (flags) {
       const snapshot = yield* Snapshot.Snapshot
       const restored = yield* snapshot.restore(flags)
-      return yield* writeOutputs(
-        restored.restored
-          ? { ...restored }
-          : { restored: false, tag: restored.tag },
-      )
-    }),
-  ),
-  Command.provide(Snapshot.layer),
-)
-
-const describeCommand = Command.make("describe", {
-  data,
-  generator,
-  tag: action("tag", "Snapshot tag the data was restored from"),
-  v3: action("v3", "Expected Effect v3 Git commit SHA"),
-  v4: action("v4", "Expected Effect v4 Git commit SHA"),
-}).pipe(
-  Command.withDescription("Identify restored or generated snapshot data"),
-  Command.withHandler(
-    Effect.fnUntraced(function* (flags) {
-      const snapshot = yield* Snapshot.Snapshot
-      const description = yield* snapshot.describe({
-        ...flags,
-        generator: Option.getOrUndefined(flags.generator),
-      })
       return yield* writeOutputs({
-        source: description.source,
-        tag: description.tag,
-        "snapshot-id": description.id,
-        generator: description.generator,
-        "v3-revision": description.channels.v3.revision,
-        "v4-revision": description.channels.v4.revision,
-        "v3-release": description.channels.v3.release,
-        "v4-release": description.channels.v4.release,
-        "cache-identity": description.cacheIdentity,
+        restored: restored.restored,
+        tag: restored.tag,
       })
     }),
   ),
@@ -366,18 +235,12 @@ const describeCommand = Command.make("describe", {
 const snapshotCommand = Command.make("snapshot").pipe(
   Command.withDescription("Manage API reference snapshots"),
   Command.withSubcommands([
-    idCommand,
-    createCommand,
-    validateCommand,
     prepareCommand,
     packageCommand,
     publishCommand,
-    resolveCommand,
     activeCommand,
     recordActiveCommand,
-    planCommand,
     restoreCommand,
-    describeCommand,
   ]),
 )
 

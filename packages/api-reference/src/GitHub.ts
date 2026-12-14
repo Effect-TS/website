@@ -32,11 +32,11 @@ export class GitHub extends Context.Service<
       repository: string,
     ) => Effect.Effect<ActiveSnapshot | undefined, GitHubError>
 
-    /** Record the snapshot a verified production deployment serves. */
+    /** Record the snapshot a verified production deployment serves and verify the created marker. */
     readonly recordActiveSnapshot: (
       repository: string,
       active: ActiveSnapshot,
-    ) => Effect.Effect<void, GitHubError>
+    ) => Effect.Effect<ActiveSnapshot, GitHubError>
 
     /** Download only the named release assets, so callers can inspect the manifest before the archive. */
     readonly downloadAssets: (
@@ -75,7 +75,9 @@ export class GitHub extends Context.Service<
     const decodeDeploymentPages = Schema.decodeEffect(
       Schema.fromJsonString(Schema.Array(Schema.Array(Deployment))),
     )
-    const decodeCreated = Schema.decodeEffect(Schema.fromJsonString(Deployment))
+    const decodeCreated = Schema.decodeEffect(
+      Schema.fromJsonString(ActiveMarker),
+    )
     const decodeMarker = Schema.decodeUnknownEffect(ActiveMarker)
 
     const mapError = <A>(effect: Effect.Effect<A, unknown>, message: string) =>
@@ -237,6 +239,15 @@ export class GitHub extends Context.Service<
               }),
           ),
         )
+        if (
+          created.payload.tag !== active.tag ||
+          created.sha !== active.websiteRevision ||
+          created.payload.websiteRevision !== active.websiteRevision
+        ) {
+          return yield* new GitHubError({
+            message: `GitHub returned a deployment that does not match active API reference snapshot ${active.tag}`,
+          })
+        }
         // The marker is only created after a verified deployment, so it is
         // already the record. A success status just keeps it from looking
         // pending. auto_inactive stays off, so the deployments Actions
@@ -267,6 +278,7 @@ export class GitHub extends Context.Service<
               ),
             ),
           )
+        return { tag: created.payload.tag, websiteRevision: created.sha }
       },
     )
 
@@ -428,13 +440,14 @@ export interface ActiveSnapshot {
   readonly websiteRevision: Snapshot.GitRevision
 }
 
-const Deployment = Schema.StructWithRest(
-  Schema.Struct({ id: Schema.Int.check(Schema.isGreaterThan(0)) }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
-)
+const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
+
+const Deployment = Schema.StructWithRest(Schema.Struct({ id: PositiveInt }), [
+  Schema.Record(Schema.String, Schema.Unknown),
+])
 
 const ActiveMarker = Schema.Struct({
-  id: Schema.Int,
+  id: PositiveInt,
   sha: Snapshot.GitRevision,
   task: Schema.Literal(ActiveTask),
   environment: Schema.Literal(ActiveEnvironment),

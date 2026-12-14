@@ -1,24 +1,51 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import * as ApiReferenceSnapshot from "@website/domain/ApiReferenceSnapshot"
 import * as Effect from "effect/Effect"
-import { GitHub } from "../../src/GitHub.ts"
-import { CommandRunner, ProcessError } from "../../src/Process.ts"
-import { Snapshot } from "../../src/Snapshot.ts"
+import * as GitHub from "../../src/GitHub.ts"
+import * as Process from "../../src/Process.ts"
+import * as Snapshot from "../../src/Snapshot.ts"
 import { type FakeEnvironment, fakeGh, fakeGit } from "./fake-gh.ts"
 
-export const v3 = "a".repeat(40)
-export const v4 = "b".repeat(40)
-export const nextV3 = "e".repeat(40)
+export const v3 = ApiReferenceSnapshot.GitRevision.make("a".repeat(40))
+export const v4 = ApiReferenceSnapshot.GitRevision.make("b".repeat(40))
+export const nextV3 = ApiReferenceSnapshot.GitRevision.make("e".repeat(40))
+export const nextV4 = ApiReferenceSnapshot.GitRevision.make("f".repeat(40))
 export const generator = "c".repeat(40)
-export const websiteRevision = "d".repeat(40)
+export const websiteRevision = ApiReferenceSnapshot.GitRevision.make(
+  "d".repeat(40),
+)
 export const repository = "effect-ts/website"
 export const published = JSON.stringify({ isDraft: false, isPrerelease: false })
+
+export const snapshotIdFor = (
+  v3Revision: string = v3,
+  v4Revision: string = v4,
+  generatorDigest: string = generator,
+) =>
+  Snapshot.snapshotId(
+    generatorDigest,
+    ApiReferenceSnapshot.GitRevision.make(v3Revision),
+    ApiReferenceSnapshot.GitRevision.make(v4Revision),
+  )
 
 /** Peeled Effect release tags that `git ls-remote` reports. */
 export const releaseTags: Readonly<Record<string, string>> = {
   "refs/tags/effect@3.1.0": v3,
   "refs/tags/effect@4.1.0": v4,
 }
+
+export const releaseItem = (
+  tag_name: string,
+  published_at: unknown,
+  flags: object = {},
+) => ({
+  draft: false,
+  prerelease: false,
+  published_at,
+  tag_name,
+  ...flags,
+})
 
 export function writeDataset(
   directory: string,
@@ -75,29 +102,28 @@ export function outputs(text: string): Record<string, string> {
  * `tar`, for real.
  */
 export const fakeRunner = Effect.fnUntraced(function* (env: FakeEnvironment) {
-  const real = yield* CommandRunner.make
-  const execute: CommandRunner["Service"]["execute"] = (
+  const real = yield* Process.CommandRunner.make
+  const execute: Process.CommandRunner["Service"]["execute"] = (
     command,
     arguments_,
     options = {},
-  ) => {
-    if (command === "gh") {
-      return Effect.sync(() =>
-        fakeGh(arguments_, () => options.input ?? "", env),
-      )
-    }
-    if (command === "git") {
-      return Effect.sync(() => fakeGit(arguments_, releaseTags))
-    }
-    return real.execute(command, arguments_, options)
-  }
-  const run: CommandRunner["Service"]["run"] = (command, arguments_, options) =>
+  ) =>
+    command === "gh"
+      ? Effect.sync(() => fakeGh(arguments_, () => options.input ?? "", env))
+      : command === "git"
+        ? Effect.sync(() => fakeGit(arguments_, releaseTags))
+        : real.execute(command, arguments_, options)
+  const run: Process.CommandRunner["Service"]["run"] = (
+    command,
+    arguments_,
+    options,
+  ) =>
     command === "gh" || command === "git"
       ? Effect.flatMap(execute(command, arguments_, options), (result) =>
           result.exitCode === 0
             ? Effect.succeed(result.stdout)
             : Effect.fail(
-                new ProcessError({
+                new Process.ProcessError({
                   command: [command, ...arguments_].join(" "),
                   exitCode: result.exitCode,
                   stderr: result.stderr,
@@ -105,17 +131,17 @@ export const fakeRunner = Effect.fnUntraced(function* (env: FakeEnvironment) {
               ),
         )
       : real.run(command, arguments_, options)
-  return CommandRunner.of({ execute, run, inherit: real.inherit })
+  return Process.CommandRunner.of({ execute, run, inherit: real.inherit })
 })
 
 /** The Snapshot service as the CLI builds it, with the fake `gh` and `git`. */
 export const makeSnapshot = Effect.fnUntraced(function* (env: FakeEnvironment) {
   const runner = yield* fakeRunner(env)
-  const github = yield* GitHub.make.pipe(
-    Effect.provideService(CommandRunner, runner),
+  const github = yield* GitHub.GitHub.make.pipe(
+    Effect.provideService(Process.CommandRunner, runner),
   )
-  return yield* Snapshot.make.pipe(
-    Effect.provideService(CommandRunner, runner),
-    Effect.provideService(GitHub, github),
+  return yield* Snapshot.Snapshot.make.pipe(
+    Effect.provideService(Process.CommandRunner, runner),
+    Effect.provideService(GitHub.GitHub, github),
   )
 })
