@@ -2,9 +2,10 @@ name: Prepare API reference
 description: Restore or generate API reference data for one workflow mode, then compile it when the mode needs a dataset.
 
 # Modes:
-#   preview     Restore the latest snapshot when this checkout's generator built
+#   preview     Restore the active snapshot when this checkout's generator built
 #               it, otherwise generate Effect v3 and main. Always compiles.
-#   production  Restore the latest or an exact snapshot. Compiles on request.
+#   production  Restore the active or an exact snapshot. Compiles on request.
+# Reading the active snapshot without an exact tag needs deployments: read.
 #   publish     Generate from the supplied v3 and v4 commits. Never compiles.
 #   archive     Restore an exact snapshot and compile it.
 # Generated data is never cached. Only production and archive, outside
@@ -15,7 +16,7 @@ inputs:
     description: preview, production, publish or archive
     required: true
   snapshot:
-    description: Exact snapshot tag. Production restores the latest when empty; archive requires it
+    description: Exact snapshot tag. Production restores the active snapshot when empty; archive requires it
     required: false
     default: ""
   v3-revision:
@@ -111,7 +112,7 @@ runs:
         MISMATCH: ${{ steps.restore.outputs.restored == 'false' }}
       run: |
         if [[ "$MISMATCH" == true ]]; then
-          echo "::notice::The API reference generator changed since the latest snapshot; generating from source."
+          echo "::notice::The API reference generator changed since the active snapshot; generating from source."
         fi
         echo "generate=$GENERATE" >> "$GITHUB_OUTPUT"
 

@@ -23,7 +23,7 @@ run-name: "Preview PR #${{ github.event.pull_request.number }} at ${{ github.eve
 #
 # Caches: pull_request_target runs in main's cache scope, which production
 # restores from, so this workflow never saves a cache. prepare-api restores
-# the latest snapshot only when this checkout's generator built it; then the
+# the active snapshot only when this checkout's generator built it; then the
 # only caches restored are that snapshot's compiled modules and production's
 # Astro cache for it. Otherwise prepare-api generates fresh data, which no
 # cache matches, so no cache is restored. The setup action turns off
@@ -77,9 +77,11 @@ jobs:
     if: needs.authorize.outputs.mode == 'trusted' || needs.authorize.outputs.mode == 'fork'
     environment: ${{ needs.authorize.outputs.mode == 'fork' && 'fork' || '' }}
     runs-on: ubuntu-latest
+    # deployments: read lets prepare-api read the active snapshot marker.
     permissions:
       contents: read
       actions: read
+      deployments: read
       pull-requests: write
     steps:
       - name: Check out trusted preview scripts

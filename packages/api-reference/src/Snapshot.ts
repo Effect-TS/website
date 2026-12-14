@@ -65,6 +65,24 @@ export interface PreparedSnapshot {
   readonly id: SnapshotId
   readonly tag: string
   readonly published: boolean
+  /** Active snapshot a dispatch paired its other channel with. */
+  readonly base: string | undefined
+}
+
+export interface Active {
+  readonly tag: string
+  /**
+   * `marker` when production recorded it, `latest` before any marker exists,
+   * and `none`, with an empty tag, only when allowed and neither exists.
+   */
+  readonly source: "marker" | "latest" | "none"
+  readonly websiteRevision: GitRevision | undefined
+}
+
+export interface RecordActiveInput {
+  readonly repository: string
+  readonly tag: string
+  readonly websiteRevision: string
 }
 
 /** Workflows that prepare API reference data, each with its own inputs. */
@@ -190,9 +208,23 @@ export class Snapshot extends Context.Service<
     readonly publish: (
       input: PublishInput,
     ) => Effect.Effect<string, SnapshotError>
+    /** Resolve an exact tag, or the active snapshot when none is given. */
     readonly resolve: (
       repository: string,
       tag?: string,
+    ) => Effect.Effect<string, SnapshotError>
+    /**
+     * Identify the snapshot production serves, without checking its release.
+     * With allowEmpty, a repository with neither a marker nor a published
+     * snapshot yields source `none` instead of failing. Read failures still fail.
+     */
+    readonly active: (
+      repository: string,
+      options?: { readonly allowEmpty?: boolean },
+    ) => Effect.Effect<Active, SnapshotError>
+    /** Mark a published snapshot as the one a verified deployment serves. */
+    readonly recordActive: (
+      input: RecordActiveInput,
     ) => Effect.Effect<string, SnapshotError>
     /** Validate action inputs for one mode and select its steps. */
     readonly plan: (input: PlanInput) => Effect.Effect<Plan, SnapshotError>
@@ -538,6 +570,7 @@ export class Snapshot extends Context.Service<
         Effect.gen(function* () {
           let v3 = input.v3
           let v4 = input.v4
+          let base: string | undefined
           if (input.eventName === "repository_dispatch") {
             if (input.eventRepository !== EffectRepository) {
               return yield* new SnapshotError({
@@ -554,15 +587,14 @@ export class Snapshot extends Context.Service<
                 message: "API reference dispatch channel must be v3 or v4",
               })
             }
-            const previousTag = yield* github.latestPublishedSnapshot(
+            // Pair with what production serves, not the newest release, so a
+            // release whose deployment failed cannot carry the other channel.
+            const previousTag = yield* resolve_(
               input.repository,
+              undefined,
+              "No published API reference snapshot is available. Run this workflow manually with both released revisions to create the initial snapshot.",
             )
-            if (previousTag === undefined) {
-              return yield* new SnapshotError({
-                message:
-                  "No published API reference snapshot is available. Run this workflow manually with both released revisions to create the initial snapshot.",
-              })
-            }
+            base = previousTag
             const previous = yield* Effect.scoped(
               Effect.gen(function* () {
                 const directory = yield* fs.makeTempDirectoryScoped({
@@ -619,6 +651,7 @@ export class Snapshot extends Context.Service<
               release !== undefined &&
               !release.isDraft &&
               !release.isPrerelease,
+            base,
           }
         }),
       )
@@ -717,32 +750,121 @@ export class Snapshot extends Context.Service<
         }),
       )
 
-    const resolve_ = (repository: string, requested?: string) =>
+    const unpublished =
+      "No valid published API reference snapshot is available. Publish one with the API reference workflow before deploying."
+
+    // Undefined only when neither a marker nor a published snapshot exists.
+    const findActive = Effect.fn("Snapshot.findActive")(function* (
+      repository: string,
+    ) {
+      const marker = yield* github.activeSnapshot(repository)
+      if (marker !== undefined) {
+        return { ...marker, source: "marker" } satisfies Active
+      }
+      // Before production records its first marker, keep the old behavior.
+      const latest = yield* github.latestPublishedSnapshot(repository)
+      if (latest === undefined) {
+        return undefined
+      }
+      return {
+        tag: latest,
+        source: "latest",
+        websiteRevision: undefined,
+      } satisfies Active
+    })
+
+    const activeSnapshot = Effect.fn("Snapshot.activeSnapshot")(function* (
+      repository: string,
+      missing = unpublished,
+    ) {
+      const found = yield* findActive(repository)
+      if (found === undefined) {
+        return yield* new SnapshotError({ message: missing })
+      }
+      return found
+    })
+
+    const active = (
+      repository: string,
+      options?: { readonly allowEmpty?: boolean },
+    ) =>
+      mapSnapshotError(
+        "Unable to read the active API reference snapshot",
+        options?.allowEmpty === true
+          ? Effect.map(
+              findActive(repository),
+              (found): Active =>
+                found ?? {
+                  tag: "",
+                  source: "none",
+                  websiteRevision: undefined,
+                },
+            )
+          : activeSnapshot(repository),
+      )
+
+    // An explicit tag never reads the marker, so archives and rollbacks work
+    // even when the marker is missing or unreadable.
+    const resolve_ = (
+      repository: string,
+      requested?: string,
+      missing?: string,
+    ) =>
+      Effect.gen(function* () {
+        const tag =
+          requested === undefined || requested.length === 0
+            ? (yield* activeSnapshot(repository, missing)).tag
+            : yield* decode(SnapshotTag, requested, "--tag")
+        const release = yield* github.releaseState(repository, tag)
+        if (release === undefined || release.isDraft || release.isPrerelease) {
+          return yield* new SnapshotError({
+            message: `API reference snapshot must be a published, non-prerelease release: ${tag}`,
+          })
+        }
+        return tag
+      })
+
+    const resolvePublished = (repository: string, requested?: string) =>
       mapSnapshotError(
         "Unable to resolve API reference snapshot",
+        resolve_(repository, requested),
+      )
+
+    const recordActive = (input: RecordActiveInput) =>
+      mapSnapshotError(
+        "Unable to record the active API reference snapshot",
         Effect.gen(function* () {
-          const tag =
-            requested === undefined || requested.length === 0
-              ? yield* github.latestPublishedSnapshot(repository)
-              : yield* decode(SnapshotTag, requested, "--tag")
-          if (tag === undefined) {
-            return yield* new SnapshotError({
-              message:
-                "No valid published API reference snapshot is available. Publish one with the API reference workflow before deploying.",
-            })
-          }
-          const release = yield* github.releaseState(repository, tag)
+          const tag = yield* decode(SnapshotTag, input.tag, "--tag")
+          const websiteRevision = yield* decodeRevision(
+            input.websiteRevision,
+            "website-revision",
+          )
+          yield* resolvePublished(input.repository, tag)
+          const directory = yield* fs.makeTempDirectoryScoped({
+            prefix: "api-reference-manifest-",
+          })
+          yield* github.downloadAssets(input.repository, tag, directory, [
+            "manifest.json",
+          ])
+          yield* readPublishedManifest(
+            path.join(directory, "manifest.json"),
+            tag,
+          )
+          yield* github.recordActiveSnapshot(input.repository, {
+            tag,
+            websiteRevision,
+          })
+          const recorded = yield* github.activeSnapshot(input.repository)
           if (
-            release === undefined ||
-            release.isDraft ||
-            release.isPrerelease
+            recorded?.tag !== tag ||
+            recorded.websiteRevision !== websiteRevision
           ) {
             return yield* new SnapshotError({
-              message: `API reference snapshot must be a published, non-prerelease release: ${tag}`,
+              message: `Active API reference snapshot reads back as ${recorded?.tag ?? "missing"} after recording ${tag}`,
             })
           }
           return tag
-        }),
+        }).pipe(Effect.scoped),
       )
 
     const ActionBoolean = Schema.Literals(["", "true", "false"])
@@ -834,7 +956,7 @@ export class Snapshot extends Context.Service<
       mapSnapshotError(
         "Unable to restore API reference snapshot",
         Effect.gen(function* () {
-          const tag = yield* resolve_(input.repository, input.tag)
+          const tag = yield* resolvePublished(input.repository, input.tag)
           const required =
             input.requireGenerator === undefined ||
             input.requireGenerator.length === 0
@@ -926,6 +1048,7 @@ export class Snapshot extends Context.Service<
       )
 
     return {
+      active,
       create,
       describe,
       id,
@@ -933,7 +1056,8 @@ export class Snapshot extends Context.Service<
       plan,
       prepare,
       publish,
-      resolve: resolve_,
+      recordActive,
+      resolve: resolvePublished,
       restore,
       validate,
     }

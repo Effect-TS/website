@@ -1,6 +1,7 @@
 import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import * as Domain from "@website/domain/ApiReference"
 import * as Snapshot from "@website/domain/ApiReferenceSnapshot"
+import * as Console from "effect/Console"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
@@ -18,10 +19,24 @@ export class GitHub extends Context.Service<
       revision: Snapshot.GitRevision,
     ) => Effect.Effect<void, GitHubError | InvalidReleaseTag>
 
-    /** Select the most recently published stable API snapshot from the releases returned by GitHub. */
+    /** Select the most recently published stable API snapshot across every page of releases. */
     readonly latestPublishedSnapshot: (
       repository: string,
     ) => Effect.Effect<string | undefined, GitHubError>
+
+    /**
+     * Read the newest active snapshot marker. Return undefined only when no
+     * marker exists; a malformed newest marker fails rather than falling back.
+     */
+    readonly activeSnapshot: (
+      repository: string,
+    ) => Effect.Effect<ActiveSnapshot | undefined, GitHubError>
+
+    /** Record the snapshot a verified production deployment serves. */
+    readonly recordActiveSnapshot: (
+      repository: string,
+      active: ActiveSnapshot,
+    ) => Effect.Effect<void, GitHubError>
 
     /** Download only the named release assets, so callers can inspect the manifest before the archive. */
     readonly downloadAssets: (
@@ -51,10 +66,17 @@ export class GitHub extends Context.Service<
 >()("@website/api-reference/GitHub", {
   make: Effect.gen(function* () {
     const process = yield* Process.CommandRunner
-    const decodeReleases = Schema.decodeEffect(
-      Schema.fromJsonString(Schema.Array(Release)),
-    )
     const decodeState = Schema.decodeEffect(Schema.fromJsonString(ReleaseState))
+    // --slurp wraps every page in one array, so a malformed page fails the
+    // whole read instead of being skipped.
+    const decodeReleasePages = Schema.decodeEffect(
+      Schema.fromJsonString(Schema.Array(Schema.Array(Release))),
+    )
+    const decodeDeploymentPages = Schema.decodeEffect(
+      Schema.fromJsonString(Schema.Array(Schema.Array(Deployment))),
+    )
+    const decodeCreated = Schema.decodeEffect(Schema.fromJsonString(Deployment))
+    const decodeMarker = Schema.decodeUnknownEffect(ActiveMarker)
 
     const mapError = <A>(effect: Effect.Effect<A, unknown>, message: string) =>
       effect.pipe(
@@ -96,11 +118,15 @@ export class GitHub extends Context.Service<
         const output = yield* mapError(
           process.run("gh", [
             "api",
+            "--paginate",
+            "--slurp",
             `repos/${repository}/releases?per_page=100`,
           ]),
           `Unable to list releases for ${repository}`,
         )
-        const releases = yield* decodeReleases(output).pipe(
+        // An older eligible snapshot can sit past the first page, so every
+        // page is read and validated before choosing.
+        const releases = (yield* decodeReleasePages(output).pipe(
           Effect.mapError(
             (cause) =>
               new GitHubError({
@@ -108,7 +134,7 @@ export class GitHub extends Context.Service<
                 cause,
               }),
           ),
-        )
+        )).flat()
         return releases
           .filter(
             (
@@ -123,6 +149,124 @@ export class GitHub extends Context.Service<
             left.published_at.localeCompare(right.published_at),
           )
           .at(-1)?.tag_name
+      },
+    )
+
+    const activeSnapshot = Effect.fn("GitHub.activeSnapshot")(function* (
+      repository: string,
+    ) {
+      const output = yield* mapError(
+        process.run("gh", [
+          "api",
+          "--paginate",
+          "--slurp",
+          `repos/${repository}/deployments?task=${ActiveTask}&environment=${ActiveEnvironment}&per_page=100`,
+        ]),
+        `Unable to read the active API reference snapshot for ${repository}`,
+      )
+      const invalid = (cause: unknown) =>
+        new GitHubError({
+          message: `GitHub returned an invalid active API reference snapshot marker for ${repository}`,
+          cause,
+        })
+      // Deployment IDs increase, so the newest marker does not depend on the
+      // order GitHub lists them in, which it does not document. Every page is
+      // read; only the newest marker must be well formed.
+      const deployments = (yield* decodeDeploymentPages(output).pipe(
+        Effect.mapError(invalid),
+      )).flat()
+      const newest = deployments.reduce<
+        (typeof deployments)[number] | undefined
+      >(
+        (newest, deployment) =>
+          newest === undefined || deployment.id > newest.id
+            ? deployment
+            : newest,
+        undefined,
+      )
+      if (newest === undefined) {
+        return undefined
+      }
+      const marker = yield* decodeMarker(newest).pipe(Effect.mapError(invalid))
+      if (marker.sha !== marker.payload.websiteRevision) {
+        return yield* new GitHubError({
+          message: `Active API reference snapshot marker ${String(marker.id)} does not match its website revision`,
+        })
+      }
+      return { tag: marker.payload.tag, websiteRevision: marker.sha }
+    })
+
+    const recordActiveSnapshot = Effect.fn("GitHub.recordActiveSnapshot")(
+      function* (repository: string, active: ActiveSnapshot) {
+        // Without auto_merge and required_contexts, GitHub neither merges into
+        // the ref nor waits for commit statuses. Only the website revision moves.
+        const body = JSON.stringify({
+          ref: active.websiteRevision,
+          task: ActiveTask,
+          environment: ActiveEnvironment,
+          auto_merge: false,
+          required_contexts: [],
+          description: `API reference ${active.tag}`,
+          payload: {
+            schemaVersion: 1,
+            tag: active.tag,
+            websiteRevision: active.websiteRevision,
+          },
+        })
+        const output = yield* mapError(
+          process.run(
+            "gh",
+            [
+              "api",
+              "--method",
+              "POST",
+              `repos/${repository}/deployments`,
+              "--input",
+              "-",
+            ],
+            { input: body },
+          ),
+          `Unable to record active API reference snapshot ${active.tag}`,
+        )
+        const created = yield* decodeCreated(output).pipe(
+          Effect.mapError(
+            (cause) =>
+              new GitHubError({
+                message: `GitHub returned an invalid deployment after recording active API reference snapshot ${active.tag}`,
+                cause,
+              }),
+          ),
+        )
+        // The marker is only created after a verified deployment, so it is
+        // already the record. A success status just keeps it from looking
+        // pending. auto_inactive stays off, so the deployments Actions
+        // records in the same environment keep their state.
+        yield* process
+          .run(
+            "gh",
+            [
+              "api",
+              "--method",
+              "POST",
+              `repos/${repository}/deployments/${String(created.id)}/statuses`,
+              "--input",
+              "-",
+            ],
+            {
+              input: JSON.stringify({
+                state: "success",
+                auto_inactive: false,
+                description: `API reference ${active.tag}`,
+              }),
+            },
+          )
+          .pipe(
+            Effect.catch((cause) =>
+              Console.error(
+                `Warning: recorded active API reference snapshot marker ${String(created.id)} for ${active.tag}, but could not mark it successful. It still counts as active. ${cause.stderr.trim()}`,
+              ),
+            ),
+          )
       },
     )
 
@@ -257,10 +401,12 @@ export class GitHub extends Context.Service<
     })
 
     return {
+      activeSnapshot,
       deleteRelease,
       downloadAssets,
       latestPublishedSnapshot,
       publishRelease,
+      recordActiveSnapshot,
       releaseState,
       verifyReleaseTag,
     }
@@ -268,6 +414,36 @@ export class GitHub extends Context.Service<
 }) {}
 
 const snapshotTagPattern = /^api-reference-[a-f0-9]{64}$/
+
+/**
+ * Deployment task and environment that identify active snapshot markers.
+ * Production already exists, so recording a marker creates no environment,
+ * and the task keeps markers apart from the deployments Actions records.
+ */
+export const ActiveTask = "api-reference-active"
+export const ActiveEnvironment = "Production"
+
+export interface ActiveSnapshot {
+  readonly tag: string
+  readonly websiteRevision: Snapshot.GitRevision
+}
+
+const Deployment = Schema.StructWithRest(
+  Schema.Struct({ id: Schema.Int.check(Schema.isGreaterThan(0)) }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+)
+
+const ActiveMarker = Schema.Struct({
+  id: Schema.Int,
+  sha: Snapshot.GitRevision,
+  task: Schema.Literal(ActiveTask),
+  environment: Schema.Literal(ActiveEnvironment),
+  payload: Schema.Struct({
+    schemaVersion: Schema.Literal(1),
+    tag: Schema.String.check(Schema.isPattern(snapshotTagPattern)),
+    websiteRevision: Snapshot.GitRevision,
+  }),
+})
 
 const Release = Schema.Struct({
   draft: Schema.Boolean,

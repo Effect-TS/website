@@ -19,6 +19,9 @@ const fail = (where, message) => {
 const WRITE_PERMISSIONS = new Set([
   "publish.yml publish-snapshot contents",
   "preview.yml deploy pull-requests",
+  // The active snapshot marker. The caller grants what production.yml uses.
+  "production.yml deploy deployments",
+  "publish.yml deploy-production deployments",
 ])
 
 // The clause that turns a step off under pull_request_target, which runs in
@@ -401,6 +404,41 @@ for (const { file, id, job, workflow, where, steps, triggers } of jobs) {
           "publishes rendered API pages without restricting the job to main",
         )
       }
+    }
+  }
+
+  // 14. Only the prod deploy job records the active snapshot, after the
+  // deploy and its link verification and before search indexes it, and only
+  // it changes the production search index.
+  const recordIndex = steps.findIndex((entry) =>
+    /api-reference\s+snapshot\s+record-active\b/.test(runText(entry)),
+  )
+  const syncIndexes = steps.flatMap((entry, index) =>
+    /mixedbread\s+sync\b/.test(runText(entry)) ? [index] : [],
+  )
+  if ((recordIndex !== -1 || syncIndexes.length > 0) && !deploysProduction) {
+    fail(
+      where,
+      "records the active snapshot or synchronizes search outside the prod deploy job",
+    )
+  }
+  if (recordIndex !== -1 && deploysProduction) {
+    const verified = steps
+      .slice(deployIndex + 1, recordIndex)
+      .some((entry) =>
+        runText(entry).includes("verify-api-reference-links.mjs"),
+      )
+    if (!verified) {
+      fail(
+        where,
+        "records the active snapshot before deploying and verifying API reference links",
+      )
+    }
+    if (syncIndexes.some((index) => index < recordIndex)) {
+      fail(where, "synchronizes search before recording the active snapshot")
+    }
+    if (steps[recordIndex].step["continue-on-error"] !== undefined) {
+      fail(where, "records the active snapshot with continue-on-error")
     }
   }
 

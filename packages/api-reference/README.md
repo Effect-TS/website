@@ -61,6 +61,20 @@ The [compiler](./src/Compiler.ts) stores each module once by content hash. Two r
 
 For a current release rollback, run [Publish](../../.github/workflows/publish.yml) manually with both released commit SHAs. Check the unaffected channel before submitting.
 
+### Active snapshot
+
+Current pages and previews use the **active** snapshot, the one production last deployed and verified. It isn't necessarily the newest published release: when a deployment fails, the active snapshot stays where it was. A dispatch for one channel pairs with the other channel of the active snapshot.
+
+Production records it after deploying and verifying links:
+
+```sh
+vp exec api-reference snapshot record-active --repository effect-ts/website --tag api-reference-<id> --website-revision <sha>
+```
+
+The marker is a GitHub deployment in the `Production` environment with task `api-reference-active`. Recording needs `deployments: write`, and reading it needs `deployments: read`. After creating the marker, recording marks it successful with `auto_inactive: false`, so Actions' own production deployments stay active. If that status update fails, the marker still counts and the command warns on stderr.
+
+`snapshot active` prints the active tag. It reads every page of markers and picks the highest deployment ID. Its `source` is `latest` until the first marker exists, and only then does it fall back to the newest published snapshot. With `--allow-empty`, a repository with neither prints `source=none` and an empty tag instead of failing. A malformed or unreadable marker or page fails the run, with or without the flag. An explicit `--tag` never reads the marker.
+
 ### Configure production storage
 
 1. Deploy with `API_REFERENCE_REMOTE` unset to provision the R2 bucket. The website serves current pages.

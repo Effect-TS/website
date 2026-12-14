@@ -378,8 +378,8 @@ void describe("check-workflow-invariants", () => {
         [
           {
             file: PUBLISH,
-            from: "      !cancelled() &&\n      needs.resolve-snapshot.result == 'success' &&\n      needs.resolve-website-revision.result == 'success'\n    uses:",
-            to: "      always() &&\n      needs.resolve-snapshot.result == 'success' &&\n      needs.resolve-website-revision.result == 'success'\n    uses:",
+            from: "      !cancelled() &&\n      needs.resolve-snapshot.result == 'success' &&\n      needs.resolve-website-revision.result == 'success'\n    permissions:",
+            to: "      always() &&\n      needs.resolve-snapshot.result == 'success' &&\n      needs.resolve-website-revision.result == 'success'\n    permissions:",
           },
         ],
         /jobs\.deploy-production: calls production\.yml without `!cancelled\(\) &&`/,
@@ -404,8 +404,8 @@ void describe("check-workflow-invariants", () => {
         [
           {
             file: PUBLISH,
-            from: "    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-latest\n    outputs:",
-            to: "    runs-on: ubuntu-latest\n    outputs:",
+            from: "    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-latest\n    permissions:",
+            to: "    runs-on: ubuntu-latest\n    permissions:",
           },
           {
             file: PUBLISH,
@@ -414,6 +414,84 @@ void describe("check-workflow-invariants", () => {
           },
         ],
         /jobs\.publish-snapshot: writes the repository without/,
+      )
+    })
+  })
+
+  void describe("active snapshot marker", () => {
+    const RECORD = "      - name: Record active API reference snapshot\n"
+    const ARCHIVE_PUBLISH = '--version "v${API_REFERENCE_RELEASE%%.*}"'
+
+    for (const [name, command] of [
+      [
+        "a marker write",
+        "vp exec api-reference snapshot record-active --repository r --tag t --website-revision w",
+      ],
+      ["a search sync", "vp exec mixedbread sync --scope all --sha w"],
+    ]) {
+      void test(`rejects ${name} outside the prod deploy job`, () => {
+        rejects(
+          [
+            {
+              file: ARCHIVE,
+              from: ARCHIVE_PUBLISH,
+              to: `${ARCHIVE_PUBLISH}\n          ${command}`,
+            },
+          ],
+          /jobs\.archive: records the active snapshot or synchronizes search outside the prod deploy job/,
+        )
+      })
+    }
+
+    void test("rejects a marker write without link verification", () => {
+      rejects(
+        [
+          {
+            file: PRODUCTION,
+            from: "node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist/client",
+            to: "echo skipped",
+          },
+        ],
+        /before deploying and verifying API reference links/,
+      )
+    })
+
+    void test("rejects a search sync before the marker write", () => {
+      rejects(
+        [
+          {
+            file: PRODUCTION,
+            from: RECORD,
+            to: `      - run: vp exec mixedbread sync --scope all\n${RECORD}`,
+          },
+        ],
+        /synchronizes search before recording the active snapshot/,
+      )
+    })
+
+    void test("rejects a marker write that may fail silently", () => {
+      rejects(
+        [
+          {
+            file: PRODUCTION,
+            from: RECORD,
+            to: `${RECORD}        continue-on-error: true\n`,
+          },
+        ],
+        /records the active snapshot with continue-on-error/,
+      )
+    })
+
+    void test("rejects an unlisted deployments: write", () => {
+      rejects(
+        [
+          {
+            file: PREVIEW,
+            from: "      deployments: read\n",
+            to: "      deployments: write\n",
+          },
+        ],
+        /jobs\.deploy: grants deployments: write/,
       )
     })
   })

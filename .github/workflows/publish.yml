@@ -28,14 +28,19 @@ concurrency:
 
 jobs:
   # repository_dispatch always runs on main; a manual run must too.
+  # deployments: read reads the active snapshot marker.
   resolve-snapshot:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
     outputs:
       snapshot_tag: ${{ steps.snapshot.outputs.tag }}
       snapshot_id: ${{ steps.snapshot.outputs.id }}
       generator: ${{ steps.snapshot.outputs.generator }}
       published: ${{ steps.snapshot.outputs.published }}
+      base: ${{ steps.snapshot.outputs.base }}
       v3_revision: ${{ steps.snapshot.outputs.v3 }}
       v4_revision: ${{ steps.snapshot.outputs.v4 }}
     steps:
@@ -62,6 +67,32 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --v3 "$V3_REVISION" \
             --v4 "$V4_REVISION" >> "$GITHUB_OUTPUT"
+
+      # Without a marker, production serves the newest release, so writing
+      # one here would switch it even if the deploy below fails. The first
+      # release (none yet) and a re-deploy of an existing one write nothing.
+      - name: Require an active snapshot marker
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED: ${{ steps.snapshot.outputs.published }}
+        run: |
+          vp exec api-reference snapshot active --allow-empty --repository "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/active"
+          source=$(sed -n 's/^source=//p' "$RUNNER_TEMP/active")
+          case "$source" in
+            marker | none) ;;
+            latest)
+              if [[ "$PUBLISHED" != true ]]; then
+                echo "::error::API reference snapshots exist, but production has not recorded which one it serves. Run Production Deployment on main once, then run this workflow again."
+                echo "  gh workflow run production.yml --ref main"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Unexpected active API reference snapshot source '$source'."
+              exit 1
+              ;;
+          esac
 
   publish-snapshot:
     needs: resolve-snapshot
@@ -157,15 +188,23 @@ jobs:
       - id: revision
         run: echo "value=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+  # A called workflow gets at most these permissions; production's deploy
+  # job needs deployments: write to record the active snapshot. base makes
+  # production refuse the deploy if the snapshot it paired with is no longer
+  # active, for example after a rollback.
   deploy-production:
     needs: [resolve-snapshot, resolve-website-revision]
     if: >-
       !cancelled() &&
       needs.resolve-snapshot.result == 'success' &&
       needs.resolve-website-revision.result == 'success'
+    permissions:
+      contents: read
+      deployments: write
     uses: ./.github/workflows/production.yml
     with:
       website_ref: ${{ needs.resolve-website-revision.outputs.revision }}
       api_reference_snapshot: ${{ needs.resolve-snapshot.outputs.snapshot_tag }}
+      api_reference_base: ${{ needs.resolve-snapshot.outputs.base }}
       mixedbread_scope: api-reference
     secrets: inherit

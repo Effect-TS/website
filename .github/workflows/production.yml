@@ -2,8 +2,9 @@ name: Production Deployment
 
 # Deploys the current origin/main revision. A push to main, a manual run and
 # the Publish workflow all run the same jobs: check.yml checks the exact
-# revision, then deploy decides once in the "Plan deployment" step what to
-# compile, render, force and index.
+# revision, then deploy reads the active API reference snapshot under the
+# production lock and decides once in the "Plan deployment" step what to
+# restore, compile, render, force, record and index.
 on:
   push:
     branches:
@@ -11,11 +12,11 @@ on:
   workflow_dispatch:
     inputs:
       api_reference_snapshot:
-        description: Exact API reference snapshot tag; latest published snapshot when omitted
+        description: Exact API reference snapshot tag to pin and record as active; active snapshot when omitted
         required: false
         type: string
       mixedbread_scope:
-        description: Mixedbread content scope to synchronize
+        description: Mixedbread content scope to synchronize; markdown becomes all when a snapshot is pinned
         required: true
         default: markdown
         type: choice
@@ -35,7 +36,12 @@ on:
         required: true
         type: string
       api_reference_snapshot:
-        description: Exact API reference snapshot tag; latest published snapshot when omitted
+        description: Exact API reference snapshot tag to pin and record as active; active snapshot when omitted
+        required: false
+        default: ""
+        type: string
+      api_reference_base:
+        description: Active snapshot tag a single-channel Publish paired with; production must still serve it
         required: false
         default: ""
         type: string
@@ -81,10 +87,15 @@ jobs:
     with:
       website_ref: ${{ inputs.website_ref || github.sha }}
 
+  # deployments: write records the active snapshot marker. A caller must
+  # grant it too, since a called workflow cannot raise its caller's token.
   deploy:
     needs: check
     runs-on: ubuntu-latest
     environment: Production
+    permissions:
+      contents: read
+      deployments: write
     # queue: max lets up to 100 deployments (a rollback, an API snapshot) wait
     # instead of the newest replacing the one waiting. They start in the order
     # they joined the queue, not the order they were dispatched. actionlint
@@ -110,6 +121,7 @@ jobs:
         shell: bash
         env:
           API_REFERENCE_SNAPSHOT: ${{ inputs.api_reference_snapshot }}
+          API_REFERENCE_BASE: ${{ inputs.api_reference_base }}
         run: |
           if [[ ! "$WEBSITE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Website revision must be a full lowercase commit SHA."
@@ -125,7 +137,15 @@ jobs:
             # A deploy of the newer main revision does not republish a pinned
             # snapshot's API channels or search index, so that takes a manual
             # retry. Only print the tag once it has the published tag format.
-            if [[ "$API_REFERENCE_SNAPSHOT" =~ ^api-reference-[0-9a-f]{64}$ ]]; then
+            # A paired snapshot must not be pinned directly: a rollback since
+            # Publish started would be undone without the base check, so it
+            # reruns the whole Publish run (github.run_id is the caller's),
+            # which pairs with the snapshot active then.
+            if [[ -n "$API_REFERENCE_BASE" ]]; then
+              echo "::error::This run pinned API reference snapshot ${API_REFERENCE_SNAPSHOT:-?}, paired with $API_REFERENCE_BASE, which is not deployed."
+              echo "Do not pin it directly. Re-run all jobs of this Publish run so it pairs with the current active snapshot:"
+              echo "  gh run rerun $GITHUB_RUN_ID --repo $GITHUB_REPOSITORY"
+            elif [[ "$API_REFERENCE_SNAPSHOT" =~ ^api-reference-[0-9a-f]{64}$ ]]; then
               echo "::error::This run pinned API reference snapshot $API_REFERENCE_SNAPSHOT, which is not deployed."
               echo "To deploy it, run Production Deployment on main with the same snapshot and API search:"
               echo "  gh workflow run production.yml --ref main -f api_reference_snapshot=$API_REFERENCE_SNAPSHOT -f mixedbread_scope=api-reference"
@@ -135,6 +155,19 @@ jobs:
             exit 1
           fi
 
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+
+      # Only this job writes the marker, and it holds the production lock, so
+      # the active snapshot stays as read here until the run ends. source is
+      # marker, latest (no marker recorded yet) or none (no releases).
+      - name: Read active API reference snapshot
+        id: active
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: vp exec api-reference snapshot active --allow-empty --repository "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
+
       # Runs from the validated main checkout. Cases are covered by
       # .github/scripts/production-plan.test.sh.
       - name: Plan deployment
@@ -142,13 +175,14 @@ jobs:
         shell: bash
         env:
           API_REFERENCE_SNAPSHOT: ${{ inputs.api_reference_snapshot }}
+          API_REFERENCE_BASE: ${{ inputs.api_reference_base }}
+          ACTIVE_SOURCE: ${{ steps.active.outputs.source }}
+          ACTIVE_TAG: ${{ steps.active.outputs.tag }}
           MIXEDBREAD_SCOPE: ${{ inputs.mixedbread_scope }}
           FORCE_FULL_BUILD: ${{ inputs.force_full_build }}
         run: bash .github/scripts/production-plan.sh | tee -a "$GITHUB_OUTPUT"
 
-      - name: Install dependencies
-        uses: ./.github/actions/setup
-
+      # Restores the planned tag exactly, so it never reads the marker again.
       # Always restores the raw snapshot, which Alchemy's memo and remote
       # metadata builds read. Compiles only when the plan needs a dataset.
       - name: Prepare API reference
@@ -156,7 +190,7 @@ jobs:
         uses: ./.github/actions/prepare-api
         with:
           mode: production
-          snapshot: ${{ steps.plan.outputs.snapshot }}
+          snapshot: ${{ steps.plan.outputs.tag }}
           compile: ${{ steps.plan.outputs.compile }}
 
       # The snapshot comes first in the key, so a build only reuses a cache
@@ -243,6 +277,26 @@ jobs:
           else
             echo "Alchemy reused the unchanged deployment; no local build output to verify."
           fi
+
+      # Only after the deploy and its links are verified, and before search
+      # indexes it, so search never runs ahead of the marker. A failure may
+      # come after the write (record-active reads the marker back), so the
+      # marker can name either snapshot. Rerunning the failed job redeploys
+      # and records the same tag, which is idempotent; a paired rerun that
+      # finds its own tag active passes the base check.
+      - name: Record active API reference snapshot
+        if: steps.plan.outputs.record_active == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          RESTORED_TAG: ${{ steps.api.outputs.tag }}
+        run: |
+          if [[ -z "$TAG" || "$RESTORED_TAG" != "$TAG" ]]; then
+            echo "::error::Deployed API reference snapshot ${RESTORED_TAG:-none} does not match the planned snapshot ${TAG:-none}."
+            exit 1
+          fi
+          vp exec api-reference snapshot record-active --repository "$GITHUB_REPOSITORY" --tag "$TAG" --website-revision "$WEBSITE_REVISION"
 
       # Without a build, the cache directory is still the one restored above,
       # which may belong to another snapshot.

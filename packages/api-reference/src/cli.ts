@@ -149,6 +149,7 @@ const prepareCommand = Command.make("prepare", {
         id: prepared.id,
         tag: prepared.tag,
         published: prepared.published,
+        base: prepared.base,
       })
     }),
   ),
@@ -225,6 +226,52 @@ const resolveCommand = Command.make("resolve", {
   Command.provide(Snapshot.layer),
 )
 
+const activeCommand = Command.make("active", {
+  repository,
+  allowEmpty: Flag.Boolean("allow-empty").pipe(
+    Flag.withDescription(
+      "Print source=none and an empty tag when no marker or published snapshot exists, instead of failing",
+    ),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription(
+    "Identify the snapshot production serves, falling back to the latest published one only before any marker exists",
+  ),
+  Command.withHandler(
+    Effect.fnUntraced(function* ({ repository, allowEmpty }) {
+      const snapshot = yield* Snapshot.Snapshot
+      const active = yield* snapshot.active(repository, { allowEmpty })
+      return yield* writeOutputs({
+        tag: active.tag,
+        source: active.source,
+        "website-revision": active.websiteRevision,
+      })
+    }),
+  ),
+  Command.provide(Snapshot.layer),
+)
+
+const recordActiveCommand = Command.make("record-active", {
+  repository,
+  tag: Flag.String("tag").pipe(
+    Flag.withDescription("Exact published snapshot tag production now serves"),
+  ),
+  websiteRevision,
+}).pipe(
+  Command.withDescription(
+    "Record the active snapshot after a verified production deployment",
+  ),
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const tag = yield* snapshot.recordActive(flags)
+      return yield* write(tag)
+    }),
+  ),
+  Command.provide(Snapshot.layer),
+)
+
 const action = (name: string, description: string) =>
   Flag.String(name).pipe(
     Flag.withDescription(description),
@@ -264,7 +311,7 @@ const planCommand = Command.make("plan", {
 const restoreCommand = Command.make("restore", {
   repository,
   data,
-  tag: action("tag", "Exact snapshot tag; latest published when empty"),
+  tag: action("tag", "Exact snapshot tag; active snapshot when empty"),
   requireGenerator: action(
     "require-generator",
     "Restore only a snapshot built by this generator digest",
@@ -326,6 +373,8 @@ const snapshotCommand = Command.make("snapshot").pipe(
     packageCommand,
     publishCommand,
     resolveCommand,
+    activeCommand,
+    recordActiveCommand,
     planCommand,
     restoreCommand,
     describeCommand,

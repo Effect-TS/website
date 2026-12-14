@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# Decides what a production deployment does, once, from its inputs.
+# Decides what a production deployment does, once, from its inputs. Runs under
+# the production lock, so the active snapshot cannot change until it finishes.
 #
 # Reads:
 #   API_REFERENCE_REMOTE    Production variable; "true" serves current API pages from R2
-#   API_REFERENCE_SNAPSHOT  Exact snapshot tag, or empty for the latest published snapshot
+#   API_REFERENCE_SNAPSHOT  Exact snapshot tag to pin, or empty for the active snapshot
+#   API_REFERENCE_BASE      Active snapshot a single-channel Publish paired with, or empty
+#   ACTIVE_SOURCE           `snapshot active` source: marker, latest or none
+#   ACTIVE_TAG              `snapshot active` tag, empty when the source is none
 #   MIXEDBREAD_SCOPE        markdown, api-reference or all; empty means markdown
 #   FORCE_FULL_BUILD        true or false; empty means false
 #
 # Prints one key=value line per decision, for $GITHUB_OUTPUT:
-#   snapshot          Snapshot tag to restore, empty for the latest
+#   snapshot          Pinned snapshot tag, empty when unpinned
+#   tag               Snapshot tag to restore, deploy and record
 #   force             Discard the Astro cache and pass --force to Alchemy
 #   compile           Compile API reference data for the website build, the
 #                     current channels or the API search index
 #   publish_channels  Render current API channels and publish them to R2
 #   search_scope      Mixedbread content scope to synchronize
+#   record_active     Record tag as the active snapshot after verification
 set -euo pipefail
 
 fail() {
@@ -21,9 +27,45 @@ fail() {
   exit 1
 }
 
+tag_pattern='^api-reference-[0-9a-f]{64}$'
+
 snapshot=${API_REFERENCE_SNAPSHOT:-}
-if [[ -n "$snapshot" && ! "$snapshot" =~ ^api-reference-[0-9a-f]{64}$ ]]; then
+if [[ -n "$snapshot" && ! "$snapshot" =~ $tag_pattern ]]; then
   fail "API reference snapshot must be a published tag like api-reference-<64 hex characters>."
+fi
+
+base=${API_REFERENCE_BASE:-}
+if [[ -n "$base" && ! "$base" =~ $tag_pattern ]]; then
+  fail "API reference base must be a published tag like api-reference-<64 hex characters>."
+fi
+# Only Publish sets a base, and always with the snapshot it pins.
+if [[ -n "$base" && -z "$snapshot" ]]; then
+  fail "API reference base $base requires an API reference snapshot to pin."
+fi
+
+active_source=${ACTIVE_SOURCE:-}
+active_tag=${ACTIVE_TAG:-}
+case "$active_source" in
+  marker | latest)
+    [[ "$active_tag" =~ $tag_pattern ]] || fail "Active API reference snapshot ($active_source) has an invalid tag '$active_tag'."
+    ;;
+  none)
+    [[ -z "$active_tag" ]] || fail "Active API reference snapshot source none must have an empty tag."
+    ;;
+  *) fail "Active API reference snapshot source must be marker, latest or none, received '$active_source'." ;;
+esac
+
+# Publish paired one new channel with the other channel of the snapshot that
+# was active then. A rollback or deploy since then would be undone. A rerun
+# after this run already recorded its snapshot (search failed, for example)
+# finds that snapshot active instead of the base, which changes nothing.
+if [[ -n "$base" && "$base" != "$active_tag" && "$snapshot" != "$active_tag" ]]; then
+  fail "Snapshot $snapshot pairs with $base, but production now serves ${active_tag:-nothing}. Another deployment or a rollback changed it after Publish started. Run Publish again for the same Effect commit to pair with the current snapshot."
+fi
+
+tag=${snapshot:-$active_tag}
+if [[ -z "$tag" ]]; then
+  fail "No published API reference snapshot exists. Run Publish manually with both released revisions to create the first one."
 fi
 
 force=${FORCE_FULL_BUILD:-false}
@@ -37,6 +79,11 @@ case "$search_scope" in
   markdown | api-reference | all) ;;
   *) fail "Mixedbread scope must be markdown, api-reference or all, received '$search_scope'." ;;
 esac
+
+# A pin changes the API pages search returns, so it always indexes them.
+if [[ -n "$snapshot" && "$search_scope" == "markdown" ]]; then
+  search_scope=all
+fi
 
 remote=false
 if [[ "${API_REFERENCE_REMOTE:-}" == "true" ]]; then
@@ -61,8 +108,17 @@ if [[ "$remote" == "true" && "$refresh_api" == "true" ]]; then
   publish_channels=true
 fi
 
+# Record on a pin, which also covers rollbacks, and once to bootstrap the
+# marker. An unpinned deploy of the recorded snapshot changes nothing.
+record_active=false
+if [[ -n "$snapshot" || "$active_source" != "marker" ]]; then
+  record_active=true
+fi
+
 echo "snapshot=$snapshot"
+echo "tag=$tag"
 echo "force=$force"
 echo "compile=$compile"
 echo "publish_channels=$publish_channels"
 echo "search_scope=$search_scope"
+echo "record_active=$record_active"

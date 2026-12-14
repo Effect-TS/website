@@ -4,17 +4,28 @@ set -uo pipefail
 
 plan="$(dirname "$0")/production-plan.sh"
 tag="api-reference-$(printf '0%.0s' {1..64})"
+active="api-reference-$(printf '1%.0s' {1..64})"
+other="api-reference-$(printf '2%.0s' {1..64})"
 failures=0
 
-# expect <name> <remote> <snapshot> <scope> <force> <expected output>
+# run <remote> <snapshot> <scope> <force> <active source> <active tag> <base>
+run() {
+  env -i PATH="$PATH" \
+    API_REFERENCE_REMOTE="$1" \
+    API_REFERENCE_SNAPSHOT="$2" \
+    MIXEDBREAD_SCOPE="$3" \
+    FORCE_FULL_BUILD="$4" \
+    ACTIVE_SOURCE="$5" \
+    ACTIVE_TAG="$6" \
+    API_REFERENCE_BASE="$7" \
+    bash "$plan" 2>&1
+}
+
+# expect <name> <expected output> <run arguments...>
 expect() {
-  local name=$1 expected=$6 actual
-  actual=$(env -i PATH="$PATH" \
-    API_REFERENCE_REMOTE="$2" \
-    API_REFERENCE_SNAPSHOT="$3" \
-    MIXEDBREAD_SCOPE="$4" \
-    FORCE_FULL_BUILD="$5" \
-    bash "$plan" 2>&1)
+  local name=$1 expected=$2 actual
+  shift 2
+  actual=$(run "$@")
   if [[ "$actual" == "$expected" ]]; then
     echo "ok   $name"
   else
@@ -24,50 +35,71 @@ expect() {
   fi
 }
 
-# expect_error <name> <remote> <snapshot> <scope> <force>
+# expect_error <name> <run arguments...>
 expect_error() {
-  if env -i PATH="$PATH" \
-    API_REFERENCE_REMOTE="$2" \
-    API_REFERENCE_SNAPSHOT="$3" \
-    MIXEDBREAD_SCOPE="$4" \
-    FORCE_FULL_BUILD="$5" \
-    bash "$plan" > /dev/null 2>&1; then
-    echo "FAIL $1 (accepted)"
+  local name=$1
+  shift
+  if run "$@" > /dev/null; then
+    echo "FAIL $name (accepted)"
     failures=$((failures + 1))
   else
-    echo "ok   $1"
+    echo "ok   $name"
   fi
 }
 
+# result <snapshot> <tag> <force> <compile> <publish_channels> <search_scope> <record_active>
 result() {
-  printf 'snapshot=%s\nforce=%s\ncompile=%s\npublish_channels=%s\nsearch_scope=%s' "$@"
+  printf 'snapshot=%s\ntag=%s\nforce=%s\ncompile=%s\npublish_channels=%s\nsearch_scope=%s\nrecord_active=%s' "$@"
 }
 
-# Push to main: no inputs.
-expect "push, local pages" "" "" "" "" "$(result "" false true false markdown)"
-expect "push, remote pages" true "" "" "" "$(result "" false false false markdown)"
+# Push to main: no inputs, the recorded snapshot.
+expect "push, local pages" "$(result "" "$active" false true false markdown false)" "" "" "" "" marker "$active" ""
+expect "push, remote pages" "$(result "" "$active" false false false markdown false)" true "" "" "" marker "$active" ""
+
+# Before the first marker: deploy the latest published snapshot and record it.
+expect "push, no marker yet" "$(result "" "$active" false true false markdown true)" "" "" "" "" latest "$active" ""
+expect "pin, no marker yet" "$(result "$tag" "$tag" false true false all true)" "" "$tag" markdown false latest "$active" ""
 
 # Manual dispatch.
-expect "manual, local pages" "" "" markdown false "$(result "" false true false markdown)"
-expect "manual, local pages, API search" "" "" api-reference false "$(result "" false true false api-reference)"
-expect "manual, local pages, snapshot" "" "$tag" all false "$(result "$tag" false true false all)"
-expect "manual, local pages, force" "" "" markdown true "$(result "" true true false markdown)"
-expect "manual, remote pages" true "" markdown false "$(result "" false false false markdown)"
-expect "manual, remote pages, API search" true "" api-reference false "$(result "" false true false api-reference)"
-expect "manual, remote pages, all search" true "" all false "$(result "" false true false all)"
-expect "manual, remote pages, snapshot" true "$tag" markdown false "$(result "$tag" false true true markdown)"
-expect "manual, remote pages, force" true "" markdown true "$(result "" true true true markdown)"
-expect "manual, remote pages, snapshot and force" true "$tag" all true "$(result "$tag" true true true all)"
-expect "remote variable other than true is local" false "" markdown false "$(result "" false true false markdown)"
+expect "manual, local pages" "$(result "" "$active" false true false markdown false)" "" "" markdown false marker "$active" ""
+expect "manual, local pages, API search" "$(result "" "$active" false true false api-reference false)" "" "" api-reference false marker "$active" ""
+expect "manual, local pages, snapshot" "$(result "$tag" "$tag" false true false all true)" "" "$tag" all false marker "$active" ""
+expect "manual, local pages, force" "$(result "" "$active" true true false markdown false)" "" "" markdown true marker "$active" ""
+expect "manual, remote pages" "$(result "" "$active" false false false markdown false)" true "" markdown false marker "$active" ""
+expect "manual, remote pages, API search" "$(result "" "$active" false true false api-reference false)" true "" api-reference false marker "$active" ""
+expect "manual, remote pages, all search" "$(result "" "$active" false true false all false)" true "" all false marker "$active" ""
+expect "manual, remote pages, force" "$(result "" "$active" true true true markdown false)" true "" markdown true marker "$active" ""
+expect "manual, remote pages, snapshot and force" "$(result "$tag" "$tag" true true true all true)" true "$tag" all true marker "$active" ""
+expect "remote variable other than true is local" "$(result "" "$active" false true false markdown false)" false "" markdown false marker "$active" ""
+
+# A pin, rollbacks included, indexes API pages and records the marker.
+expect "pin with markdown search indexes all" "$(result "$tag" "$tag" false true true all true)" true "$tag" markdown false marker "$active" ""
+expect "pin with empty scope indexes all" "$(result "$tag" "$tag" false true false all true)" "" "$tag" "" "" marker "$active" ""
+expect "pin of the active snapshot still records" "$(result "$active" "$active" false true true all true)" true "$active" markdown false marker "$active" ""
 
 # Publish workflow call: new snapshot, API search.
-expect "publish, local pages" "" "$tag" api-reference "" "$(result "$tag" false true false api-reference)"
-expect "publish, remote pages" true "$tag" api-reference "" "$(result "$tag" false true true api-reference)"
+expect "publish, local pages" "$(result "$tag" "$tag" false true false api-reference true)" "" "$tag" api-reference "" marker "$active" ""
+expect "publish, remote pages" "$(result "$tag" "$tag" false true true api-reference true)" true "$tag" api-reference "" marker "$active" ""
+expect "publish, base still active" "$(result "$tag" "$tag" false true true api-reference true)" true "$tag" api-reference "" marker "$active" "$active"
+expect "publish rerun, snapshot already recorded" "$(result "$tag" "$tag" false true true api-reference true)" true "$tag" api-reference "" marker "$tag" "$active"
+expect "publish, first snapshot" "$(result "$tag" "$tag" false true false api-reference true)" "" "$tag" api-reference "" none "" ""
 
-expect_error "unknown scope" "" "" docs false
-expect_error "non-boolean force" "" "" markdown yes
-expect_error "malformed snapshot" "" "api-reference-latest" markdown false
-expect_error "snapshot with trailing text" "" "$tag x" markdown false
+expect_error "publish, base replaced by a rollback" true "$tag" api-reference "" marker "$other" "$active"
+expect_error "publish rerun, another snapshot recorded since" true "$tag" api-reference "" marker "$other" "$active"
+expect_error "unpinned with a base" true "" api-reference "" marker "$other" "$active"
+expect_error "unpinned with the active snapshot as base" true "" api-reference "" marker "$active" "$active"
+expect_error "unpinned with a base, nothing active" true "" api-reference "" none "" "$active"
+expect_error "publish, base with no active snapshot" true "$tag" api-reference "" none "" "$active"
+expect_error "malformed base" true "$tag" api-reference "" marker "$active" "api-reference-latest"
+expect_error "unpinned with no published snapshot" "" "" "" "" none "" ""
+expect_error "missing active source" "" "" "" "" "" "$active" ""
+expect_error "unknown active source" "" "" "" "" newest "$active" ""
+expect_error "marker without a tag" "" "" "" "" marker "" ""
+expect_error "none with a tag" "" "$tag" "" "" none "$active" ""
+expect_error "unknown scope" "" "" docs false marker "$active" ""
+expect_error "non-boolean force" "" "" markdown yes marker "$active" ""
+expect_error "malformed snapshot" "" "api-reference-latest" markdown false marker "$active" ""
+expect_error "snapshot with trailing text" "" "$tag x" markdown false marker "$active" ""
 
 if ((failures > 0)); then
   echo "$failures failing case(s)"
