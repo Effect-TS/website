@@ -3,6 +3,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
 import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
 import * as Schema from "effect/Schema"
@@ -22,7 +23,7 @@ export class Reflection extends Context.Service<
      */
     readonly loadEntries: (
       baseDirectory: string,
-      requiredChannels?: ReadonlyArray<string>,
+      requiredChannels?: RequiredChannels,
     ) => Effect.Effect<ReadonlyArray<Entry>, ReadError>
 
     /**
@@ -38,6 +39,7 @@ export class Reflection extends Context.Service<
   }
 >()("@website/api-reference/Reflection") {}
 
+type RequiredChannels = ReadonlyArray<string> | undefined
 type ReadError = PlatformError.PlatformError | ReflectionError
 
 export interface Entry {
@@ -48,53 +50,53 @@ export interface Entry {
   readonly reflectionPath: string
 }
 
-const Reason = Schema.Union([
-  Schema.TaggedStruct("MissingDataset", {}),
-  Schema.TaggedStruct("EmptyDataset", {}),
-  Schema.TaggedStruct("MissingChannel", { channel: Schema.String }),
-  Schema.TaggedStruct("InvalidManifest", {
+const Reason = Schema.TaggedUnion({
+  MissingDataset: {},
+  EmptyDataset: {},
+  MissingChannel: { channel: Schema.String },
+  InvalidManifest: {
     detail: Schema.String,
     cause: Schema.Defect(),
-  }),
-  Schema.TaggedStruct("ManifestMismatch", {
+  },
+  ManifestMismatch: {
     field: Schema.String,
     expected: Schema.String,
     actual: Schema.String,
-  }),
-  Schema.TaggedStruct("InvalidReflection", {
+  },
+  InvalidReflection: {
     module: Schema.String,
     detail: Schema.String,
     cause: Schema.Defect(),
-  }),
-])
+  },
+})
+
+const formatMessage = ({ path, reason }: ReflectionError) =>
+  Match.value(reason).pipe(
+    Match.tagsExhaustive({
+      MissingDataset: () => `Missing API dataset at ${path}`,
+      EmptyDataset: () => `No API modules found in ${path}`,
+      MissingChannel: ({ channel }) => `Missing channel ${channel} in ${path}`,
+      InvalidManifest: ({ detail }) => `Invalid manifest ${path}: ${detail}`,
+      ManifestMismatch: ({ field, actual, expected }) =>
+        `Manifest ${path} declares ${field} ${actual}, expected ${expected}`,
+      InvalidReflection: ({ module, detail }) =>
+        `Invalid reflection for ${module} in ${path}: ${detail}`,
+    }),
+  )
 
 export class ReflectionError extends Schema.TaggedError<
   ReflectionError,
   { readonly brand: unique symbol }
 >()("ReflectionError", { path: Schema.String, reason: Reason }) {
   override get message() {
-    const { path, reason } = this
-    switch (reason._tag) {
-      case "MissingDataset":
-        return `Missing API dataset at ${path}`
-      case "EmptyDataset":
-        return `No API modules found in ${path}`
-      case "MissingChannel":
-        return `Missing channel ${reason.channel} in ${path}`
-      case "InvalidManifest":
-        return `Invalid manifest ${path}: ${reason.detail}`
-      case "ManifestMismatch":
-        return `Manifest ${path} declares ${reason.field} ${reason.actual}, expected ${reason.expected}`
-      case "InvalidReflection":
-        return `Invalid reflection for ${reason.module} in ${path}: ${reason.detail}`
-    }
+    return formatMessage(this)
   }
 }
 
 const invalidManifest = (path: string) => (cause: Schema.SchemaError) =>
   new ReflectionError({
     path,
-    reason: { _tag: "InvalidManifest", detail: cause.message, cause },
+    reason: Reason.cases.InvalidManifest.make({ detail: cause.message, cause }),
   })
 
 const mismatch = (
@@ -105,7 +107,7 @@ const mismatch = (
 ) =>
   new ReflectionError({
     path,
-    reason: { _tag: "ManifestMismatch", field, expected, actual },
+    reason: Reason.cases.ManifestMismatch.make({ field, expected, actual }),
   })
 
 const make = Effect.gen(function* () {
@@ -136,7 +138,7 @@ const make = Effect.gen(function* () {
         Effect.fail(
           new ReflectionError({
             path: baseDirectory,
-            reason: { _tag: "MissingDataset" },
+            reason: Reason.cases.MissingDataset.make({}),
           }),
         ),
       ),
@@ -149,14 +151,14 @@ const make = Effect.gen(function* () {
       if (!versions.includes(channel)) {
         return yield* new ReflectionError({
           path: baseDirectory,
-          reason: { _tag: "MissingChannel", channel },
+          reason: Reason.cases.MissingChannel.make({ channel }),
         })
       }
     }
     if (versions.length === 0) {
       return yield* new ReflectionError({
         path: baseDirectory,
-        reason: { _tag: "EmptyDataset" },
+        reason: Reason.cases.EmptyDataset.make({}),
       })
     }
 
@@ -283,7 +285,7 @@ const make = Effect.gen(function* () {
     if (entries.length === 0) {
       return yield* new ReflectionError({
         path: versionDirectory,
-        reason: { _tag: "EmptyDataset" },
+        reason: Reason.cases.EmptyDataset.make({}),
       })
     }
     return entries
@@ -291,7 +293,7 @@ const make = Effect.gen(function* () {
 
   const loadEntries = Effect.fn("Reflection.loadEntries")(function* (
     baseDirectory: string,
-    requiredChannels: ReadonlyArray<string> = [],
+    requiredChannels: RequiredChannels = [],
   ) {
     const channels = yield* discoverChannels(baseDirectory, requiredChannels)
     const entries = yield* Effect.forEach(channels, (channel) =>
@@ -312,12 +314,11 @@ const make = Effect.gen(function* () {
         (cause) =>
           new ReflectionError({
             path: reflectionPath,
-            reason: {
-              _tag: "InvalidReflection",
+            reason: Reason.cases.InvalidReflection.make({
               module: id,
               detail: cause.message,
               cause,
-            },
+            }),
           }),
       ),
     )
@@ -339,57 +340,59 @@ type ResolverEntry = Pick<
   "modulePath" | "packageName" | "packageSlug" | "sourcePath" | "version"
 >
 
-export type SymbolResolution =
-  | { readonly _tag: "Resolved"; readonly href: string }
-  | { readonly _tag: "External" }
-  | { readonly _tag: "InvalidPath" }
-  | { readonly _tag: "Missing" }
-  | { readonly _tag: "Ambiguous" }
+export const SymbolResolution = Schema.TaggedUnion({
+  Resolved: { href: Schema.String },
+  External: {},
+  InvalidPath: {},
+  Missing: {},
+  Ambiguous: {},
+})
+export type SymbolResolution = typeof SymbolResolution.Type
 
 /** Resolves a symbol to a module page only when one source matches within the channel. */
 export function createSymbolResolver(
   entries: ReadonlyArray<ResolverEntry>,
 ): (target: SymbolTarget) => SymbolResolution {
-  const packages = new Set(entries.map((entry) => entry.packageName))
-  const entriesByTarget = Map.groupBy(entries, (entry) =>
-    symbolKey(entry.packageName, normalizeSourcePath(entry.sourcePath)),
-  )
+  const packages = new Map<
+    string,
+    Map<string | undefined, Array<ResolverEntry>>
+  >()
+  for (const [name, group] of Map.groupBy(
+    entries,
+    (entry) => entry.packageName,
+  )) {
+    packages.set(
+      name,
+      Map.groupBy(group, (entry) => normalizeSourcePath(entry.sourcePath)),
+    )
+  }
 
   return (target) => {
     // A partial snapshot may deliberately omit a package.
-    if (!packages.has(target.packageName)) {
-      return { _tag: "External" }
+    const sources = packages.get(target.packageName)
+    if (!sources) {
+      return SymbolResolution.cases.External.make({})
     }
     const sourcePath = normalizeSourcePath(target.packagePath)
     if (sourcePath === undefined) {
-      return { _tag: "InvalidPath" }
+      return SymbolResolution.cases.InvalidPath.make({})
     }
-    const matches = entriesByTarget.get(
-      symbolKey(target.packageName, sourcePath),
-    )
+    const matches = sources.get(sourcePath)
     if (!matches) {
-      return { _tag: "Missing" }
+      return SymbolResolution.cases.Missing.make({})
     }
     if (matches.length !== 1) {
-      return { _tag: "Ambiguous" }
+      return SymbolResolution.cases.Ambiguous.make({})
     }
     const [entry] = matches
-    return {
-      _tag: "Resolved",
+    return SymbolResolution.cases.Resolved.make({
       href: Release.moduleHref(
         entry.version,
         entry.packageSlug,
         entry.modulePath,
       ),
-    }
+    })
   }
-}
-
-function symbolKey(
-  packageName: string,
-  sourcePath: string | undefined,
-): string {
-  return JSON.stringify([packageName, sourcePath])
 }
 
 function normalizeSourcePath(value: string): string | undefined {

@@ -31,7 +31,9 @@ it("resolves TypeDoc symbol IDs to versioned module pages", () => {
       packagePath: "./src\\Effect.ts",
       qualifiedName: "Effect.runPromise",
     }),
-    { _tag: "Resolved", href: "/docs/v4/api/effect/Effect" },
+    Reflection.SymbolResolution.cases.Resolved.make({
+      href: "/docs/v4/api/effect/Effect",
+    }),
   )
   assert.deepEqual(
     resolve({
@@ -39,7 +41,9 @@ it("resolves TypeDoc symbol IDs to versioned module pages", () => {
       packagePath: "src//NodeSocket.ts",
       qualifiedName: "",
     }),
-    { _tag: "Resolved", href: "/docs/v4/api/platform-node/NodeSocket" },
+    Reflection.SymbolResolution.cases.Resolved.make({
+      href: "/docs/v4/api/platform-node/NodeSocket",
+    }),
   )
   assert.deepEqual(
     resolve({
@@ -47,7 +51,7 @@ it("resolves TypeDoc symbol IDs to versioned module pages", () => {
       packagePath: "lib/lib.es5.d.ts",
       qualifiedName: "Promise",
     }),
-    { _tag: "External" },
+    Reflection.SymbolResolution.cases.External.make({}),
   )
   assert.deepEqual(
     resolve({
@@ -55,7 +59,35 @@ it("resolves TypeDoc symbol IDs to versioned module pages", () => {
       packagePath: "../src/Effect.ts",
       qualifiedName: "Effect",
     }),
-    { _tag: "InvalidPath" },
+    Reflection.SymbolResolution.cases.InvalidPath.make({}),
+  )
+})
+
+it("scopes normalized source paths and ambiguity to each package", () => {
+  const [core, platform] = entries
+  const resolve = Reflection.createSymbolResolver([
+    core,
+    { ...core, sourcePath: "./src//Effect.ts", modulePath: "Alias" },
+    { ...platform, sourcePath: core.sourcePath },
+  ])
+  const target = {
+    packageName: core.packageName,
+    packagePath: core.sourcePath,
+    qualifiedName: "Effect",
+  }
+  assert.deepEqual(
+    resolve(target),
+    Reflection.SymbolResolution.cases.Ambiguous.make({}),
+  )
+  assert.deepEqual(
+    resolve({ ...target, packageName: platform.packageName }),
+    Reflection.SymbolResolution.cases.Resolved.make({
+      href: "/docs/v4/api/platform-node/NodeSocket",
+    }),
+  )
+  assert.deepEqual(
+    resolve({ ...target, packagePath: platform.sourcePath }),
+    Reflection.SymbolResolution.cases.Missing.make({}),
   )
 })
 
@@ -67,7 +99,7 @@ it("does not choose between duplicate symbol targets", () => {
       packagePath: "src/Effect.ts",
       qualifiedName: "Effect",
     }),
-    { _tag: "Ambiguous" },
+    Reflection.SymbolResolution.cases.Ambiguous.make({}),
   )
 })
 
