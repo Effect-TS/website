@@ -7,6 +7,7 @@ import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
 import * as Schema from "effect/Schema"
 import * as Digest from "./Digest.ts"
+import * as Release from "./Release.ts"
 import * as SourceLocation from "./SourceLocation.ts"
 
 export class Reflection extends Context.Service<
@@ -59,25 +60,9 @@ const make = Effect.gen(function* () {
   const decodePackage = Schema.decodeEffect(
     Schema.fromJsonString(Domain.ApiReferencePackageManifest),
   )
-  const decodeModulePath = Schema.decodeEffect(Domain.ModulePath)
-  const decodePackageSlug = Schema.decodeEffect(Domain.PackageSlug)
   const decodePackageSource = Schema.decodeUnknownEffect(
     SourceLocation.PackageSource,
   )
-
-  const exportPathToModulePath = (value: string) =>
-    decodeModulePath(value === "." ? "index" : value.replace(/^\.\//, ""))
-
-  const safeResolve = Effect.fnUntraced(function* (base: string, file: string) {
-    const resolved = path.resolve(base, file)
-    const relative = path.relative(base, resolved)
-    if (relative.startsWith("..") || path.isAbsolute(relative)) {
-      return yield* new InvalidDataset({
-        message: "Path escapes dataset: " + file,
-      })
-    }
-    return resolved
-  })
 
   const loadEntries = Effect.fn("Reflection.loadEntries")(function* (
     baseDirectory: string,
@@ -110,9 +95,8 @@ const make = Effect.gen(function* () {
         })
       }
 
-      const packageSlugs = new Map<string, string>()
       for (const packageEntry of dataset.packages) {
-        const packageManifestPath = yield* safeResolve(
+        const packageManifestPath = join(
           versionDirectory,
           packageEntry.manifest,
         )
@@ -129,17 +113,7 @@ const make = Effect.gen(function* () {
             message: `API package manifest does not match its dataset entry: ${packageManifestPath}`,
           })
         }
-        const packageSlug = yield* decodePackageSlug(
-          packageManifest.name.replace(/^@effect\//, ""),
-        )
-        const existingPackage = packageSlugs.get(packageSlug)
-        if (existingPackage !== undefined) {
-          return yield* new InvalidDataset({
-            message: `API package slug ${JSON.stringify(packageSlug)} is shared by ${existingPackage} and ${packageManifest.name}`,
-          })
-        }
-        packageSlugs.set(packageSlug, packageManifest.name)
-
+        const packageSlug = Domain.packageSlug(packageManifest.name)
         const source = yield* decodePackageSource(
           SourceLocation.packageSource(
             packageManifest.sourceDirectory,
@@ -147,24 +121,10 @@ const make = Effect.gen(function* () {
           ),
         )
         const packageDirectory = dirname(packageManifestPath)
-        const barrelExports = new Set(
-          packageManifest.barrels.map((barrel) => barrel.export),
-        )
         for (const module of packageManifest.modules) {
-          if (
-            module.barrel !== undefined &&
-            !barrelExports.has(module.barrel)
-          ) {
-            return yield* new InvalidDataset({
-              message: `API module ${module.export} references unknown barrel ${module.barrel}: ${packageManifestPath}`,
-            })
-          }
-          const modulePath = yield* exportPathToModulePath(module.export)
-          const reflectionPath = yield* safeResolve(
-            packageDirectory,
-            module.json,
-          )
-          const id = `${version}/${packageSlug}/${modulePath}`
+          const modulePath = Domain.modulePath(module.export)
+          const reflectionPath = path.resolve(packageDirectory, module.json)
+          const id = Domain.moduleId(version, packageSlug, modulePath)
           entries.push({
             fingerprint: module.fingerprint,
             id,
@@ -184,7 +144,7 @@ const make = Effect.gen(function* () {
               barrelPath:
                 module.barrel === undefined
                   ? undefined
-                  : yield* exportPathToModulePath(module.barrel),
+                  : Domain.modulePath(module.barrel),
               exportPath: module.export,
               sourcePath: module.source,
               reflectionPath: relative(baseDirectory, reflectionPath),
@@ -248,7 +208,7 @@ export function createSymbolResolver(
     const entry = matches?.length === 1 ? matches[0] : undefined
     return entry === undefined
       ? undefined
-      : `/docs/${entry.version}/api/${entry.packageSlug}/${entry.modulePath}`
+      : Release.moduleHref(entry.version, entry.packageSlug, entry.modulePath)
   }
 }
 

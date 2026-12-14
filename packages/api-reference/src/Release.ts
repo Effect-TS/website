@@ -13,6 +13,11 @@ export function apiRoot(channel: string, release?: string) {
   return release ? `${base}/releases/${release}` : base
 }
 
+/** Store channel-relative links so the same document can be rendered for any release. */
+export function moduleHref(channel: string, slug: string, path: string) {
+  return [apiRoot(channel), slug, path].join("/")
+}
+
 export const RenderId = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{64}$/),
 ).pipe(Schema.brand("RenderId"))

@@ -239,7 +239,7 @@ export function moduleEntries(
   return Object.entries(channels).flatMap(([version, channel]) =>
     channel.packages.flatMap((pkg) =>
       pkg.modules.map(({ path, digest }) => ({
-        id: [version, pkg.slug, path].join("/"),
+        id: Domain.moduleId(version, pkg.slug, path),
         digest,
         data: {
           version,

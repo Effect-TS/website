@@ -1,10 +1,7 @@
+import * as Domain from "@website/domain/ApiReference"
 import { assert, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { normalizePath } from "typedoc"
-import {
-  ApiReferenceDatasetManifest,
-  EffectRepository,
-} from "@website/domain/ApiReference"
 import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
 import { Manifest, releaseChannels } from "../src/Dataset.ts"
 import * as ReleaseTag from "../src/ReleaseTag.ts"
@@ -22,7 +19,12 @@ const pkg = {
   source: { directory: "packages/effect" },
   modules: [{ path: "Array", digest: "c".repeat(64) }],
 }
-const v4 = { revision, release, repository: EffectRepository, packages: [pkg] }
+const v4 = {
+  revision,
+  release,
+  repository: Domain.EffectRepository,
+  packages: [pkg],
+}
 const source = {
   fileName: normalizePath("packages/effect/src/Array.ts"),
   line: 17,
@@ -76,13 +78,20 @@ it("validates raw snapshot and compiled channel identity", () => {
     typedocSchemaVersion: "2.0",
     packages: [{ ...pkg, manifest: "effect/manifest.json" }],
   }
-  const valid = Schema.is(ApiReferenceDatasetManifest)
+  const valid = Schema.is(Domain.ApiReferenceDatasetManifest)
   assert.isTrue(valid(raw))
   for (const change of [
     { revision: "HEAD" },
     { channel: "v3" },
     { release: "4.2.0" },
     { packages: [...raw.packages, ...raw.packages] },
+    {
+      packages: [
+        ...raw.packages,
+        { ...pkg, name: "@effect/effect", manifest: "other/manifest.json" },
+      ],
+    },
+    { packages: [{ ...pkg, manifest: "../manifest.json" }] },
   ]) {
     assert.isFalse(valid({ ...raw, ...change }))
   }
@@ -163,3 +172,61 @@ it.effect(
       }
     }),
 )
+
+it("requires canonical snapshot paths and package exports", () => {
+  const valid = Schema.is(Domain.SnapshotPath)
+  for (const path of [
+    "../x",
+    "./x",
+    "x/../y",
+    "x//y",
+    "/x",
+    "C:/x",
+    "x\\y",
+    "x\0y",
+  ]) {
+    assert.isFalse(valid(path))
+  }
+  assert.isTrue(valid("unstable/http/HttpClient.json"))
+  assert.isTrue(valid("..name.json"))
+  for (const value of ["Array", "./", "./../x", "./a#b", ".//x"]) {
+    assert.isFalse(Schema.is(Domain.ModuleExport)(value))
+  }
+})
+
+it("checks normalized paths and barrel relationships in the package manifest", () => {
+  const barrel = { export: "./unstable", source: "src/unstable.ts" }
+  const entry = {
+    export: "./unstable/Array",
+    source: "src/Array.ts",
+    json: "Array.json",
+    sha256: "a".repeat(64),
+    barrel: barrel.export,
+  }
+  const raw = {
+    ...pkg,
+    schemaVersion: 3,
+    revision,
+    channel: "v4",
+    npmUrl: "https://npmjs.com",
+    sourceUrl: "https://example.org",
+    barrels: [barrel],
+    modules: [entry],
+  }
+  const valid = Schema.is(Domain.ApiReferencePackageManifest)
+  assert.isTrue(valid(raw))
+  for (const change of [
+    { barrels: [] },
+    { barrels: [barrel, barrel] },
+    { modules: [entry, entry] },
+    {
+      modules: [
+        { ...entry, export: "." },
+        { ...entry, export: "./index" },
+      ],
+    },
+    { modules: [{ ...entry, json: "/Array.json" }] },
+  ]) {
+    assert.isFalse(valid({ ...raw, ...change }))
+  }
+})

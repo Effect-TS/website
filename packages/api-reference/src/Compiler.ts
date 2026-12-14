@@ -1,3 +1,4 @@
+import * as Domain from "@website/domain/ApiReference"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -15,6 +16,7 @@ import * as Dataset from "./Dataset.ts"
 import * as Digest from "./Digest.ts"
 import * as ModuleDocument from "./ModuleDocument.ts"
 import * as Reflection from "./Reflection.ts"
+import * as Release from "./Release.ts"
 
 export class Compiler extends Context.Service<
   Compiler,
@@ -97,8 +99,8 @@ function resolver(
       return index.resolveSymbolHref(target)
     }
     const { version, packageSlug } = data
-    return index.ids.has(`${version}/${packageSlug}/${target}`)
-      ? `/docs/${version}/api/${packageSlug}/${target}`
+    return index.ids.has(Domain.moduleId(version, packageSlug, target))
+      ? Release.moduleHref(version, packageSlug, target)
       : undefined
   }
 }

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -55,6 +56,36 @@ test("creates and validates a deterministic API reference snapshot", () => {
     assert.throws(() => run("validate", "--data", data, "--manifest", manifest))
   } finally {
     rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test("rejects symbolic links in snapshots before packaging", () => {
+  const dir = mkdtempSync(join(tmpdir(), "api-reference-link-"))
+  try {
+    const data = join(dir, "api-reference")
+    writeDataset(data, "v3", v3)
+    writeDataset(data, "v4", v4)
+    symlinkSync("manifest.json", join(data, "v4", "module.json"))
+    const failure = assert.throws(() =>
+      run(
+        "create",
+        "--data",
+        data,
+        "--output",
+        join(dir, "manifest.json"),
+        "--v3",
+        v3,
+        "--v4",
+        v4,
+        "--generator",
+        generator,
+        "--website-revision",
+        websiteRevision,
+      ),
+    )
+    assert.match(failure.stdout + failure.stderr, /SymbolicLink/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 

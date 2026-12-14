@@ -1,7 +1,7 @@
 import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import { fingerprint } from "./Fingerprint.ts"
 import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
-import { EffectRepository } from "@website/domain/ApiReference"
+import * as Domain from "@website/domain/ApiReference"
 import * as Schema from "effect/Schema"
 import { CommandRunner, layer as layerCommandRunner } from "./Process.ts"
 import { createHash } from "node:crypto"
@@ -208,7 +208,7 @@ async function generate(
           : packageInfo.manifest.name,
       npmUrl: `https://www.npmjs.com/package/${packageInfo.manifest.name}`,
       sourceDirectory,
-      sourceUrl: `https://github.com/${EffectRepository}/tree/${revision}/${sourceDirectory}`,
+      sourceUrl: `https://github.com/${Domain.EffectRepository}/tree/${revision}/${sourceDirectory}`,
       barrels: barrels.map((barrel) => ({
         export: barrel.exportPath,
         source: toPosixPath(relative(packageInfo.directory, barrel.source)),
@@ -231,7 +231,7 @@ async function generate(
 
   writeJson(join(outputDirectory, "manifest.json"), {
     datasetSchemaVersion: 1,
-    repository: EffectRepository,
+    repository: Domain.EffectRepository,
     release,
     channel: options.version,
     typedocVersion: Application.VERSION,
@@ -531,18 +531,7 @@ function addModule(
     return
   }
 
-  const outputPath =
-    exportPath === "." ? "index" : exportPath.replace(/^\.\//, "")
-  if (
-    outputPath.length === 0 ||
-    outputPath
-      .split("/")
-      .some((part) => part === "" || part === "." || part === "..")
-  ) {
-    throw new Error(
-      `Cannot derive a safe output path from package export ${JSON.stringify(exportPath)}`,
-    )
-  }
+  const outputPath = Domain.modulePath(Domain.ModuleExport.make(exportPath))
 
   const existing = modules.get(outputPath)
   if (existing !== undefined) {

@@ -177,10 +177,36 @@ export class Snapshot extends Context.Service<
       )
     })
 
+    // Check the tree once during preparation and archive validation. Metadata
+    // readers can then skip opening the individual TypeDoc files.
+    const validateSnapshotTree = Effect.fnUntraced(function* (root: string) {
+      if ((yield* fs.lstat(root)).type !== "Directory") {
+        return yield* new SnapshotError({
+          message: `Expected a snapshot directory at ${root}`,
+        })
+      }
+      const directories = [root]
+      for (const directory of directories) {
+        for (const entry of yield* fs.readDirectoryEntries(directory)) {
+          const file = path.join(directory, entry.name)
+          const type =
+            entry.type === "Unknown" ? (yield* fs.lstat(file)).type : entry.type
+          if (type === "Directory") {
+            directories.push(file)
+          } else if (type !== "File") {
+            return yield* new SnapshotError({
+              message: `Unexpected ${type} in API snapshot at ${file}`,
+            })
+          }
+        }
+      }
+    })
+
     const validateDatasets = Effect.fn("Snapshot.validateDatasets")(function* (
       dataDirectory: string,
       revisions: { readonly v3: GitRevision; readonly v4: GitRevision },
     ) {
+      yield* validateSnapshotTree(dataDirectory)
       const readChannel = Effect.fnUntraced(function* (channel: "v3" | "v4") {
         const manifestPath = path.join(dataDirectory, channel, "manifest.json")
         const source = yield* fs.readFileString(manifestPath)
