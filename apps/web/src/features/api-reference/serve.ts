@@ -3,7 +3,7 @@ import * as Workers from "cloudflare:workers"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as ReleaseVersion from "@website/domain/ReleaseVersion"
-import * as Release from "@website/api-reference/Release"
+import * as ApiReference from "@website/domain/ApiReference"
 
 export interface BucketObject {
   readonly body: ReadableStream<Uint8Array>
@@ -29,7 +29,7 @@ const getObject = (bucket: Bucket, key: string) =>
     catch: (cause) => new BucketError({ key, cause }),
   })
 const decodeCatalog = Schema.decodeEffect(
-  Schema.fromJsonString(Release.Catalog),
+  Schema.fromJsonString(ApiReference.Catalog),
 )
 const readCatalog = Effect.fn("ApiReference.readCatalog")(function* (
   bucket: Bucket | undefined,
@@ -63,7 +63,11 @@ const missing = () => new Response(null, { status: 404 })
 const pageCache = "public, max-age=60"
 const assetCache = "public, max-age=31536000, immutable"
 
-function releaseList(catalog: Release.Catalog, channel: string, head: boolean) {
+function releaseList(
+  catalog: ApiReference.Catalog,
+  channel: string,
+  head: boolean,
+) {
   const versions = Object.keys(catalog.releases)
     .filter((value) => ReleaseVersion.belongsTo(channel, value))
     .sort(ReleaseVersion.newestFirst)
@@ -127,7 +131,7 @@ export const serve = Effect.fn("ApiReference.serve")(function* (
   }
   return yield* streamObject(
     bucket,
-    Release.pageKey(catalog, channel, path),
+    ApiReference.pageKey(catalog, channel, path),
     head,
     pageCache,
   )

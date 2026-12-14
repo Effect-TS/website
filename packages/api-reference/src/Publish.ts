@@ -11,10 +11,8 @@ import type * as PlatformError from "effect/PlatformError"
 import * as Schema from "effect/Schema"
 import * as Digest from "./Digest.ts"
 import type * as Dataset from "./Dataset.ts"
-import type * as Process from "./Process.ts"
+import * as GitHub from "./GitHub.ts"
 import * as ObjectStore from "./ObjectStore.ts"
-import * as Release from "./Release.ts"
-import * as ReleaseTag from "./ReleaseTag.ts"
 
 export class Publisher extends Context.Service<
   Publisher,
@@ -44,9 +42,9 @@ export class Publisher extends Context.Service<
       dir: string,
       channel: string,
     ) => Effect.Effect<
-      typeof Release.RenderId.Type,
+      typeof ApiReference.RenderId.Type,
       PublishError,
-      PublicationStore | Process.CommandRunner
+      PublicationStore | GitHub.GitHub
     >
   }
 >()("@website/api-reference/Publisher") {}
@@ -85,7 +83,7 @@ export class PublicationStore extends Context.Service<
      */
     readonly commit: (
       key: string,
-      value: Release.Catalog,
+      value: ApiReference.Catalog,
       etag?: CatalogResult["etag"],
     ) => Effect.Effect<
       void,
@@ -95,7 +93,7 @@ export class PublicationStore extends Context.Service<
 >()("@website/api-reference/PublicationStore") {}
 
 export interface CatalogResult {
-  readonly value: Release.Catalog
+  readonly value: ApiReference.Catalog
   readonly etag?: string | undefined
 }
 
@@ -108,8 +106,8 @@ type PublishError =
   | ImmutableRelease
   | CatalogConflict
   | Digest.IntegrityError
-  | Process.ProcessError
-  | ReleaseTag.InvalidReleaseTag
+  | GitHub.GitHubError
+  | GitHub.InvalidReleaseTag
   | ObjectStore.StorageError
 
 export class InvalidRender extends Schema.TaggedError<
@@ -178,7 +176,7 @@ const makePublisher = Effect.gen(function* () {
           message: "Missing or mismatched Effect release",
         })
       }
-      const base = Release.apiRoot(channel, release).slice(1)
+      const base = ApiReference.apiRoot(channel, release).slice(1)
       const paths = new Set(
         assets.map((name) => "api-assets/" + name.split(path.sep).join("/")),
       )
@@ -224,7 +222,7 @@ const makePublisher = Effect.gen(function* () {
     const render = yield* decodeRender(
       yield* fs.readFileString(path.join(dir, filename)),
     )
-    const base = Release.apiRoot(channel, render.release).slice(1) + "/"
+    const base = ApiReference.apiRoot(channel, render.release).slice(1) + "/"
     if (
       render.channel !== channel ||
       ReleaseVersion.channelOf(render.coreVersion) !== channel ||
@@ -249,12 +247,11 @@ const makePublisher = Effect.gen(function* () {
         })
       }
     }
-    yield* ReleaseTag.verifyReleaseTag(
-      channel,
-      render.coreVersion,
-      render.revision,
+    const github = yield* GitHub.GitHub
+    yield* github.verifyReleaseTag(channel, render.coreVersion, render.revision)
+    const id = ApiReference.RenderId.make(
+      Digest.digest(yield* encodeRender(render)),
     )
-    const id = Release.RenderId.make(Digest.digest(yield* encodeRender(render)))
     const key = "catalog/" + channel + ".json"
     const { value, etag } = yield* store.catalog(key)
     const old = render.release ? value.releases[render.release] : value.current
@@ -292,7 +289,7 @@ export const layer = Layer.effect(Publisher, makePublisher)
 const makeObjectStore = Effect.gen(function* () {
   const store = yield* ObjectStore.ObjectStore
 
-  const catalogJson = Schema.fromJsonString(Release.Catalog)
+  const catalogJson = Schema.fromJsonString(ApiReference.Catalog)
   const decodeCatalog = Schema.decodeEffect(catalogJson)
   const encodeCatalog = Schema.encodeEffect(catalogJson)
 
@@ -334,7 +331,7 @@ const makeObjectStore = Effect.gen(function* () {
 
   const commit = Effect.fn("PublicationStore.commit")(function* (
     key: string,
-    value: Release.Catalog,
+    value: ApiReference.Catalog,
     etag?: CatalogResult["etag"],
   ) {
     const bytes = new TextEncoder().encode(yield* encodeCatalog(value))

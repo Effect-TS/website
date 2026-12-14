@@ -9,8 +9,6 @@ import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
 import * as Schema from "effect/Schema"
 import * as Digest from "./Digest.ts"
-import * as Release from "./Release.ts"
-import * as SourceLocation from "./SourceLocation.ts"
 import * as TypeDoc from "./TypeDoc.ts"
 
 export class Reflection extends Context.Service<
@@ -47,7 +45,7 @@ export interface Entry {
   readonly fingerprint?: string | undefined
   readonly data: Domain.ApiReferenceEntry
   readonly id: string
-  readonly packageSource: SourceLocation.PackageSource
+  readonly packageSource: Domain.PackageSource
   readonly reflectionPath: string
 }
 
@@ -121,9 +119,7 @@ const make = Effect.gen(function* () {
   const decodePackage = Schema.decodeEffect(
     Schema.fromJsonString(Domain.ApiReferencePackageManifest),
   )
-  const decodePackageSource = Schema.decodeUnknownEffect(
-    SourceLocation.PackageSource,
-  )
+  const decodePackageSource = Schema.decodeUnknownEffect(Domain.PackageSource)
 
   const isChannel = Schema.is(Domain.Version)
   const decodeReflection = Schema.decodeEffect(
@@ -179,7 +175,7 @@ const make = Effect.gen(function* () {
     packageManifestPath: string,
     dataset: Domain.ApiReferenceDatasetManifest,
     packageManifest: Domain.ApiReferencePackageManifest,
-    source: SourceLocation.PackageSource,
+    source: Domain.PackageSource,
   ) => {
     const packageSlug = Domain.packageSlug(packageManifest.name)
     const packageDirectory = path.dirname(packageManifestPath)
@@ -251,7 +247,7 @@ const make = Effect.gen(function* () {
       }
     }
     const source = yield* decodePackageSource(
-      SourceLocation.packageSource(
+      Domain.packageSource(
         packageManifest.sourceDirectory,
         packageManifest.sourceUrl,
       ),
@@ -379,7 +375,7 @@ export function createLinkResolver(
 
   const resolveModule = (packageSlug: string, modulePath: string) =>
     ids.has(Domain.moduleId(channel, packageSlug, modulePath))
-      ? Release.moduleHref(channel, packageSlug, modulePath)
+      ? Domain.moduleHref(channel, packageSlug, modulePath)
       : undefined
 
   const resolveSymbol = (target: SymbolTarget): SymbolResolution => {
@@ -401,7 +397,7 @@ export function createLinkResolver(
     }
     const [{ data }] = matches
     return SymbolResolution.cases.Resolved.make({
-      href: Release.moduleHref(channel, data.packageSlug, data.modulePath),
+      href: Domain.moduleHref(channel, data.packageSlug, data.modulePath),
     })
   }
 

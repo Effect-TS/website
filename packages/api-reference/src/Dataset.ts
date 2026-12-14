@@ -9,9 +9,6 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Artifacts from "./Artifacts.ts"
 import * as Digest from "./Digest.ts"
-import * as ModuleDocument from "./ModuleDocument.ts"
-import * as Release from "./Release.ts"
-import * as SourceLocation from "./SourceLocation.ts"
 
 export class Dataset extends Context.Service<
   Dataset,
@@ -29,9 +26,9 @@ export class Dataset extends Context.Service<
 
     /** Verifies a document and resolves links for the selected revision and API root. */
     readonly readDocument: (
-      entry: ModuleDocument.ModuleEntry,
+      entry: ModuleEntry,
       root?: string,
-    ) => Effect.Effect<ModuleDocument.ModuleDocument, ReadError>
+    ) => Effect.Effect<ModuleDocument, ReadError>
   }
 >()("@website/api-reference/Dataset") {}
 
@@ -43,9 +40,84 @@ export interface StoredDataset {
 
 export interface CompiledModule {
   readonly data: Domain.ApiReferenceEntry
-  readonly packageSource: SourceLocation.PackageSource
+  readonly packageSource: Domain.PackageSource
   readonly digest: Digest.ModuleDigest
 }
+
+export class ReleaseMismatch extends Schema.TaggedError<
+  ReleaseMismatch,
+  { readonly brand: unique symbol }
+>()("ReleaseMismatch", { release: Domain.Release }) {}
+
+const text = Schema.optional(Schema.String)
+const Example = Schema.Struct({
+  language: Schema.Literals(["bash", "javascript", "json", "typescript"]),
+  ownerName: Schema.String,
+  title: text,
+  since: text,
+  source: Schema.String,
+  sourceUrl: Schema.optional(Domain.ExternalSource),
+  location: Schema.optional(Domain.SourceLocation),
+})
+
+export type ApiCodeExample = typeof Example.Type
+
+const documentation = {
+  commentHtml: text,
+  commentMarkdown: text,
+  examples: Schema.Array(Example),
+  since: text,
+  stability: text,
+  sourceUrl: Schema.optional(Domain.ExternalSource),
+  location: Schema.optional(Domain.SourceLocation),
+}
+
+const Declaration = Schema.Struct({
+  ...documentation,
+  anchor: Schema.NonEmptyString,
+  category: Schema.String,
+  kind: Schema.String,
+  name: Schema.String,
+  signature: text,
+  typeKind: text,
+})
+
+export type ApiDeclaration = typeof Declaration.Type
+
+// Project after linking. TypeDoc's numeric ids are only meaningful inside one reflection.
+export const ModuleDocument = Schema.Struct({
+  ...documentation,
+  declarationCount: Schema.Finite,
+  groups: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      slug: Schema.String,
+      declarations: Schema.Array(Declaration),
+    }),
+  ),
+})
+
+export type ModuleDocument = typeof ModuleDocument.Type
+export const documentJson = Schema.fromJsonString(ModuleDocument)
+
+export const ModuleEntry = Schema.Struct({
+  id: Schema.NonEmptyString,
+  digest: Digest.ModuleDigest,
+  data: Schema.Struct({
+    version: Domain.Version,
+    revision: Snapshot.GitRevision,
+    packageSlug: Domain.PackageSlug,
+    packageName: Schema.NonEmptyString,
+    packageVersion: Schema.NonEmptyString,
+    packageDescription: Schema.String,
+    packageNpmUrl: Schema.String,
+    packageSourceUrl: Schema.String,
+    packageModuleCount: Schema.Finite,
+    modulePath: Domain.ModulePath,
+  }),
+})
+
+export type ModuleEntry = typeof ModuleEntry.Type
 
 const Package = Schema.Struct({
   name: Schema.NonEmptyString,
@@ -53,7 +125,7 @@ const Package = Schema.Struct({
   version: Schema.NonEmptyString,
   description: Schema.String,
   npmUrl: Schema.String,
-  source: SourceLocation.PackageSource,
+  source: Domain.PackageSource,
   modules: Schema.NonEmptyArray(
     Schema.Struct({ path: Domain.ModulePath, digest: Digest.ModuleDigest }),
   ),
@@ -169,6 +241,40 @@ function buildManifest(modules: ReadonlyArray<CompiledModule>) {
   return { format: 3, channels: Object.fromEntries(channels) }
 }
 
+// Visit only link-bearing fields. Never substitute text inside signatures or examples.
+function mapDocumentation(
+  document: ModuleDocument,
+  revision: Snapshot.GitRevision,
+  html: (value: string) => string,
+): ModuleDocument {
+  const source = ({
+    location,
+  }: {
+    readonly location?: Domain.SourceLocation | undefined
+  }) => (location ? { sourceUrl: Domain.sourceUrl(revision, location) } : {})
+  const map = (
+    value: Pick<ModuleDocument, "examples" | "commentHtml" | "location">,
+  ) => ({
+    ...source(value),
+    commentHtml: value.commentHtml && html(value.commentHtml),
+    examples: value.examples.map((example) => ({
+      ...example,
+      ...source(example),
+    })),
+  })
+  return {
+    ...document,
+    ...map(document),
+    groups: document.groups.map((group) => ({
+      ...group,
+      declarations: group.declarations.map((declaration) => ({
+        ...declaration,
+        ...map(declaration),
+      })),
+    })),
+  }
+}
+
 const make = Effect.gen(function* () {
   const store = yield* Artifacts.ArtifactStore
   const decodeId = Schema.decodeEffect(Digest.DatasetId)
@@ -176,7 +282,7 @@ const make = Effect.gen(function* () {
   const decodeManifest = Schema.decodeEffect(manifestJson)
   const encodeManifest = Schema.encodeEffect(manifestJson)
   const validateManifest = Schema.decodeUnknownEffect(Manifest)
-  const decodeDocument = Schema.decodeEffect(ModuleDocument.documentJson)
+  const decodeDocument = Schema.decodeEffect(documentJson)
 
   const load = Effect.fn("Dataset.load")(function* (id: string) {
     const hash = yield* decodeId(id)
@@ -196,7 +302,7 @@ const make = Effect.gen(function* () {
   })
 
   const readDocument = Effect.fn("Dataset.readDocument")(function* (
-    entry: ModuleDocument.ModuleEntry,
+    entry: ModuleEntry,
     root?: string,
   ) {
     const content = yield* store.readVerified(
@@ -204,12 +310,9 @@ const make = Effect.gen(function* () {
       entry.digest,
     )
     const document = yield* decodeDocument(content)
-    const base = Release.apiRoot(entry.data.version)
-    return ModuleDocument.mapDocumentation(
-      document,
-      entry.data.revision,
-      (html) =>
-        root ? html.replaceAll(`href="${base}/`, `href="${root}/`) : html,
+    const base = Domain.apiRoot(entry.data.version)
+    return mapDocumentation(document, entry.data.revision, (html) =>
+      root ? html.replaceAll(`href="${base}/`, `href="${root}/`) : html,
     )
   })
 
@@ -226,7 +329,7 @@ export const releaseChannels = Effect.fn("ApiReference.releaseChannels")(
     )
     const channel = manifest.channels[version]
     if (channel?.release !== release) {
-      return yield* new Release.ReleaseMismatch({ release })
+      return yield* new ReleaseMismatch({ release })
     }
     return { [version]: channel }
   },
@@ -235,7 +338,7 @@ export const releaseChannels = Effect.fn("ApiReference.releaseChannels")(
 // Expand only at consumer boundaries. Each stored module has just a path and a hash.
 export function moduleEntries(
   channels: Manifest["channels"],
-): ReadonlyArray<ModuleDocument.ModuleEntry> {
+): ReadonlyArray<ModuleEntry> {
   return Object.entries(channels).flatMap(([version, channel]) =>
     channel.packages.flatMap((pkg) =>
       pkg.modules.map(({ path, digest }) => ({
@@ -248,7 +351,7 @@ export function moduleEntries(
           packageVersion: pkg.version,
           packageSlug: pkg.slug,
           packageDescription: pkg.description,
-          packageSourceUrl: SourceLocation.packageSourceUrl(
+          packageSourceUrl: Domain.packageSourceUrl(
             channel.revision,
             pkg.source,
           ),

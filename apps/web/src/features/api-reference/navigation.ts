@@ -1,8 +1,8 @@
-import type * as ModuleDocument from "@website/api-reference/ModuleDocument"
-import * as Release from "@website/api-reference/Release"
+import type * as Dataset from "@website/api-reference/Dataset"
+import * as ApiReference from "@website/domain/ApiReference"
 import * as Versions from "@/lib/versions"
 
-type ModuleEntry = ModuleDocument.ModuleEntry
+type ModuleEntry = Dataset.ModuleEntry
 type PackageEntries = [ModuleEntry, ...Array<ModuleEntry>]
 
 interface NavigationSection {
@@ -64,7 +64,7 @@ function packageNavigation(
     },
   ].filter((s) => s.groups.length)
   const { version, packageSlug } = entries[0].data
-  const base = Release.apiRoot(version, release)
+  const base = ApiReference.apiRoot(version, release)
   const href = (entry: ModuleEntry) =>
     base + "/" + packageSlug + "/" + entry.data.modulePath
   const mobilePackages = channel
@@ -142,7 +142,9 @@ export function navigationIndex(
       const key = target + "/" + slug
       const suffix = active ? "/" + active.data.modulePath : ""
       const available = active ? ids.has(key + suffix) : packages.has(key)
-      return Release.apiRoot(target) + (available ? "/" + slug + suffix : "")
+      return (
+        ApiReference.apiRoot(target) + (available ? "/" + slug + suffix : "")
+      )
     })
     return {
       sections,

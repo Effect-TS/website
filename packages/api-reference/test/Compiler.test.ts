@@ -1,5 +1,4 @@
 import * as TypeDoc from "../src/TypeDoc.ts"
-import { fingerprint } from "../src/Fingerprint.ts"
 import { assert, layer } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Path, Schema } from "effect"
@@ -124,7 +123,7 @@ const snapshot = Effect.fnUntraced(function* (
           source: "src/Array.ts",
           json: "Array.json",
           sha256: digest(bytes),
-          fingerprint: legacy ? undefined : fingerprint(reflection),
+          fingerprint: legacy ? undefined : TypeDoc.fingerprint(reflection),
         },
         ...modules.map(([name, source]) => ({
           export: "./" + name,

@@ -1,6 +1,6 @@
-import * as Projection from "./Projection.ts"
+import * as TypeDoc from "./TypeDoc.ts"
 import * as Documentation from "./Documentation.ts"
-import type * as ModuleDocument from "./ModuleDocument.ts"
+import type * as Dataset from "./Dataset.ts"
 import type { JSONOutput } from "typedoc"
 import { ReflectionKind } from "typedoc/models"
 import * as Signature from "./Signature.ts"
@@ -8,8 +8,8 @@ import * as Signature from "./Signature.ts"
 export function moduleView(
   reflection: JSONOutput.ProjectReflection,
   options: Documentation.ApiReferenceOptions = {},
-): ModuleDocument.ModuleDocument {
-  const moduleReflection = Projection.moduleReflectionOf(reflection)
+): Dataset.ModuleDocument {
+  const moduleReflection = TypeDoc.moduleReflectionOf(reflection)
   const children = moduleReflection?.children ?? []
   const declarationAnchors = new Set<string>()
   const plan = planDeclarations(children, declarationAnchors)

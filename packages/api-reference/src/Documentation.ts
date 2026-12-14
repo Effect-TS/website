@@ -5,9 +5,9 @@ import remarkParse from "remark-parse"
 import remarkRehype from "remark-rehype"
 import type { JSONOutput } from "typedoc"
 import { unified } from "unified"
-import * as Projection from "./Projection.ts"
-import { firstSource } from "./SourceLocation.ts"
-import type { ApiCodeExample } from "./ModuleDocument.ts"
+import * as TypeDoc from "./TypeDoc.ts"
+import * as Domain from "@website/domain/ApiReference"
+import type { ApiCodeExample } from "./Dataset.ts"
 
 export interface ApiReferenceOptions {
   moduleHref?: (modulePath: string) => string | undefined
@@ -76,7 +76,7 @@ export function make(options: RenderOptions) {
         examples: declarationExamples(child),
         since: blockTagText(comment?.blockTags, "@since"),
         stability: blockTagText(comment?.blockTags, "@stability"),
-        ...firstSource(child.sources),
+        ...Domain.firstSource(child.sources),
       }
     },
     module(owner: JSONOutput.DeclarationReflection | undefined) {
@@ -301,7 +301,7 @@ function parseModuleReference(value: string):
 function declarationExamples(
   declaration: JSONOutput.DeclarationReflection,
 ): ReadonlyArray<ApiCodeExample> {
-  const reflections = Projection.declarationReflections(declaration)
+  const reflections = TypeDoc.declarationReflections(declaration)
   const examples = retargetExamples(
     reflections.flatMap(reflectionExamples),
     declaration,
@@ -313,7 +313,9 @@ function declarationExamples(
       example.source,
       example.title,
     ])
-    if (!unique.has(key)) unique.set(key, example)
+    if (!unique.has(key)) {
+      unique.set(key, example)
+    }
   }
   return [...unique.values()]
 }
@@ -323,7 +325,7 @@ function retargetExamples(
   owner: JSONOutput.DeclarationReflection,
 ): ReadonlyArray<ApiCodeExample> {
   const ownerSince = blockTagText(owner.comment?.blockTags, "@since")
-  const ownerSource = firstSource(owner.sources)
+  const ownerSource = Domain.firstSource(owner.sources)
   return examples.map((example) => ({
     ...example,
     ownerName: owner.name,
@@ -341,7 +343,7 @@ function reflectionExamples(
   }
 
   const since = blockTagText(comment.blockTags, "@since")
-  const origin = firstSource(
+  const origin = Domain.firstSource(
     "sources" in reflection ? reflection.sources : undefined,
   )
   const parts = comment.summary

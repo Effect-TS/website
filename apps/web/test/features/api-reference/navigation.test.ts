@@ -1,10 +1,10 @@
 import { assert, test } from "vite-plus/test"
 import * as Schema from "effect/Schema"
-import * as ModuleDocument from "@website/api-reference/ModuleDocument"
+import * as Dataset from "@website/api-reference/Dataset"
 import * as Navigation from "../../../src/features/api-reference/navigation.ts"
 
 const entry = (version: string, modulePath: string) =>
-  Schema.decodeSync(ModuleDocument.ModuleEntry)({
+  Schema.decodeSync(Dataset.ModuleEntry)({
     id: version + "/effect/" + modulePath,
     digest: "a".repeat(64),
     data: {
@@ -60,7 +60,7 @@ test("switches major versions at the same module when present", () => {
     option,
     entry("v3", "Array"),
   ])
-  const v3 = (active: ModuleDocument.ModuleEntry) =>
+  const v3 = (active: Dataset.ModuleEntry) =>
     navigation("v4", "effect", active).versionLinks.find(
       (link) => link.version === "v3",
     )?.href

@@ -1,12 +1,10 @@
 import * as Domain from "@website/domain/ApiReference"
 import { assert, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import { normalizePath } from "typedoc"
 import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
 import { Manifest, releaseChannels } from "../src/Dataset.ts"
-import * as ReleaseTag from "../src/ReleaseTag.ts"
+import { GitHub } from "../src/GitHub.ts"
 import * as Process from "../src/Process.ts"
-import { firstSource, sourceUrl } from "../src/SourceLocation.ts"
 
 const revision = GitRevision.make("a".repeat(40))
 const release = "4.2.1"
@@ -26,34 +24,34 @@ const v4 = {
   packages: [pkg],
 }
 const source = {
-  fileName: normalizePath("packages/effect/src/Array.ts"),
+  fileName: "packages/effect/src/Array.ts",
   line: 17,
   character: 5,
 }
 const blob = "https://github.com/Effect-TS/effect/blob/" + revision + "/"
 
 it("uses structured source positions and preserves third-party URLs", () => {
-  const ref = firstSource([{ ...source, url: blob + "old/path.ts#L1" }])
+  const ref = Domain.firstSource([{ ...source, url: blob + "old/path.ts#L1" }])
   assert.deepEqual(ref.location, {
     path: source.fileName,
     line: 17,
     character: 5,
   })
   assert.equal(
-    sourceUrl(revision, ref.location!),
+    Domain.sourceUrl(revision, ref.location!),
     blob + source.fileName + "#L17",
   )
   const url = "https://example.org/source/Array.ts"
-  assert.deepEqual(firstSource([{ ...source, url }]), { sourceUrl: url })
-  assert.equal(firstSource([source]).location?.line, 17)
+  assert.deepEqual(Domain.firstSource([{ ...source, url }]), { sourceUrl: url })
+  assert.equal(Domain.firstSource([source]).location?.line, 17)
   assert.equal(
-    sourceUrl(revision, { ...source, path: "a b/#code.ts" }),
+    Domain.sourceUrl(revision, { ...source, path: "a b/#code.ts" }),
     blob + "a%20b/%23code.ts#L17",
   )
 })
 it("accepts legacy source URLs without trusting path escapes or unsafe protocols", () => {
   const legacy = (url: string) =>
-    firstSource([{ ...source, fileName: undefined!, url }])
+    Domain.firstSource([{ ...source, fileName: undefined, url }])
   assert.equal(legacy(blob + "Array.ts#L2").location?.line, 2)
   for (const url of [
     blob + "%ff#L2",
@@ -63,8 +61,7 @@ it("accepts legacy source URLs without trusting path escapes or unsafe protocols
     assert.deepEqual(legacy(url), { sourceUrl: undefined })
   }
   assert.equal(
-    firstSource([{ ...source, fileName: normalizePath("../private") }])
-      .location,
+    Domain.firstSource([{ ...source, fileName: "../private" }]).location,
     undefined,
   )
 })
@@ -143,23 +140,31 @@ it.effect(
     Effect.gen(function* () {
       const tag = "refs/tags/effect@" + release
       const other = "b".repeat(40)
-      const check = (stdout: string) =>
-        ReleaseTag.verifyReleaseTag("v4", release, revision).pipe(
+      const check = (stdout: string | Process.ProcessError) =>
+        GitHub.make.pipe(
+          Effect.flatMap((github) =>
+            github.verifyReleaseTag("v4", release, revision),
+          ),
           Effect.provideService(Process.CommandRunner, {
-            run: () => Effect.succeed(stdout),
+            run: () =>
+              typeof stdout === "string"
+                ? Effect.succeed(stdout)
+                : Effect.fail(stdout),
             execute: () => Effect.die("Unexpected execute"),
             inherit: () => Effect.die("Unexpected inherit"),
           }),
         )
-      assert.equal(
-        ReleaseTag.tagCommit(
-          revision + "\t" + tag + "^{}\r\n" + other + "\t" + tag,
-          tag,
-        ),
-        revision,
-      )
+      yield* check(revision + "\t" + tag + "^{}\r\n" + other + "\t" + tag)
       yield* check(revision + "\t" + tag + "\n")
       yield* check(other + "\t" + tag + "\n" + revision + "\t" + tag + "^{}\n")
+      const failure = new Process.ProcessError({
+        command: "git",
+        exitCode: 128,
+        stderr: "unreachable",
+      })
+      const error = yield* Effect.flip(check(failure))
+      assert.equal(error._tag, "GitHubError")
+      assert.equal(error.cause, failure)
       for (const stdout of [
         "",
         revision + "\t" + tag + ".1\n",

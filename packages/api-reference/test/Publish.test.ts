@@ -8,9 +8,10 @@ import {
   PublicationStore,
 } from "../src/Publish.ts"
 import { ObjectStore, StorageError } from "../src/ObjectStore.ts"
+import { GitHub } from "../src/GitHub.ts"
 import { CommandRunner } from "../src/Process.ts"
 import { Manifest } from "../src/Dataset.ts"
-import { RenderId, type Catalog, pageKey } from "../src/Release.ts"
+import { RenderId, type Catalog, pageKey } from "@website/domain/ApiReference"
 import { digest } from "../src/Digest.ts"
 
 layer(NodeServices.layer)("Publish", (it) => {
@@ -69,14 +70,19 @@ layer(NodeServices.layer)("Publish", (it) => {
         })
         const runner = yield* CommandRunner.make
         let target = "e".repeat(40)
-        const publisher = yield* Publisher.pipe(Effect.provide(layerPublisher))
-        const publish = publisher.publishRender(dir, "v4").pipe(
-          Effect.provideService(PublicationStore, store),
+        const github = yield* GitHub.make.pipe(
           Effect.provideService(CommandRunner, {
             ...runner,
             run: () => Effect.succeed(target + "\trefs/tags/effect@4.2.1\n"),
           }),
         )
+        const publisher = yield* Publisher.pipe(Effect.provide(layerPublisher))
+        const publish = publisher
+          .publishRender(dir, "v4")
+          .pipe(
+            Effect.provideService(PublicationStore, store),
+            Effect.provideService(GitHub, github),
+          )
         yield* fs.makeDirectory(join(dir, "api-assets"))
         yield* fs.writeFileString(join(dir, "api-assets/app.js"), "app")
         for (const path of [base, base + "/effect", base + "/effect/Array"]) {

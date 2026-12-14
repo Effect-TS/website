@@ -1,7 +1,6 @@
 import { assert, it } from "@effect/vitest"
 import * as TypeDoc from "../src/TypeDoc.ts"
 import { Schema } from "effect"
-import { fingerprint } from "../src/Fingerprint.ts"
 
 const project = (
   id: number,
@@ -102,31 +101,31 @@ const project = (
 it("preserves link identity across shifts without modifying TypeDoc output", () => {
   const reflection = project(10)
   const bytes = JSON.stringify(reflection)
-  const original = fingerprint(reflection)
+  const original = TypeDoc.fingerprint(reflection)
   assert.equal(JSON.stringify(reflection), bytes)
-  assert.equal(fingerprint(project(20)), original)
-  assert.notEqual(fingerprint(project(20, { target: 12 })), original)
+  assert.equal(TypeDoc.fingerprint(project(20)), original)
+  assert.notEqual(TypeDoc.fingerprint(project(20, { target: 12 })), original)
   assert.notEqual(
-    fingerprint(project(20, { target: 19 })),
-    fingerprint(project(20, { target: -1 })),
+    TypeDoc.fingerprint(project(20, { target: 19 })),
+    TypeDoc.fingerprint(project(20, { target: -1 })),
   )
 })
 
 it("tracks overloads, examples, source coordinates and external URLs", () => {
-  const original = fingerprint(project(10))
+  const original = TypeDoc.fingerprint(project(10))
   for (const change of [
     { type: "number" },
     { example: "map(a, c)" },
     { line: 11 },
     { external: "https://example.org/Array.ts" },
   ]) {
-    assert.notEqual(fingerprint(project(10, change)), original)
+    assert.notEqual(TypeDoc.fingerprint(project(10, change)), original)
   }
 })
 
 it("ignores generated navigation and comments outside the rendered documentation owners", () => {
   assert.equal(
-    fingerprint(project(20, { generated: 1, nested: "old" })),
-    fingerprint(project(20, { generated: 2, nested: "new" })),
+    TypeDoc.fingerprint(project(20, { generated: 1, nested: "old" })),
+    TypeDoc.fingerprint(project(20, { generated: 2, nested: "new" })),
   )
 })

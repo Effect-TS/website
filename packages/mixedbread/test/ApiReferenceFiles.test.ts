@@ -1,4 +1,4 @@
-import type { ApiDeclaration } from "@website/api-reference/ModuleDocument"
+import type { ApiDeclaration } from "@website/api-reference/Dataset"
 import { assert, test } from "vite-plus/test"
 import {
   declarationChunkTexts,

@@ -1,7 +1,6 @@
 import { assert, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import * as TypeDoc from "../src/TypeDoc.ts"
-import * as Fingerprint from "../src/Fingerprint.ts"
 
 const decode = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)
 const project = {
@@ -32,8 +31,8 @@ it("accepts legacy projects and retains extra fields, object identity and proper
   assert.isTrue(Object.is(result, input))
   assert.equal(JSON.stringify(result), bytes)
   assert.notEqual(
-    Fingerprint.fingerprint(result),
-    Fingerprint.fingerprint(
+    TypeDoc.fingerprint(result),
+    TypeDoc.fingerprint(
       decode({
         ...input,
         children: [{ ...input.children[0], extension: "changed" }],

@@ -10,7 +10,7 @@ import {
 } from "./Config.ts"
 import { UnknownError } from "./Error.ts"
 import * as Artifacts from "@website/api-reference/Artifacts"
-import type { ApiDeclaration } from "@website/api-reference/ModuleDocument"
+import type { ApiDeclaration } from "@website/api-reference/Dataset"
 import * as Compiler from "@website/api-reference/Compiler"
 import * as Dataset from "@website/api-reference/Dataset"
 

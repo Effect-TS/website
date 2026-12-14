@@ -1,4 +1,4 @@
-import type { ModuleEntry } from "@website/api-reference/ModuleDocument"
+import type { ModuleEntry } from "@website/api-reference/Dataset"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"

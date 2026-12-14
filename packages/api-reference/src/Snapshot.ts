@@ -1,13 +1,12 @@
-import * as SourceDigest from "./SourceDigest.ts"
+import * as Digest from "./Digest.ts"
 import { createHash } from "node:crypto"
 import {
   ApiReferenceDatasetManifest,
   EffectRepository,
 } from "@website/domain/ApiReference"
-import * as ReleaseTag from "./ReleaseTag.ts"
 import {
   Manifest,
-  Digest,
+  Digest as SnapshotDigest,
   GitRevision,
   SnapshotId,
 } from "@website/domain/ApiReferenceSnapshot"
@@ -116,7 +115,7 @@ export class Snapshot extends Context.Service<
     const decodeRevision = (value: string, name: string) =>
       decode(GitRevision, value, `--${name}; expected a full Git commit SHA`)
     const decodeDigest = (value: string, name: string) =>
-      decode(Digest, value, `--${name}; expected a hexadecimal digest`)
+      decode(SnapshotDigest, value, `--${name}; expected a hexadecimal digest`)
     const decodeSnapshotId = (value: string, name: string) =>
       decode(SnapshotId, value, `--${name}; expected a snapshot ID`)
 
@@ -139,7 +138,7 @@ export class Snapshot extends Context.Service<
       if (provided !== undefined && provided.length > 0) {
         return yield* decodeDigest(provided, "generator")
       }
-      return yield* SourceDigest.generator.pipe(
+      return yield* Digest.generator.pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
         Effect.mapError(
@@ -550,11 +549,11 @@ export class Snapshot extends Context.Service<
           const assets = path.resolve(input.assets)
           const channels = yield* validateAssets(assets, expectedId)
           for (const [channel, identity] of Object.entries(channels)) {
-            yield* ReleaseTag.verifyReleaseTag(
+            yield* github.verifyReleaseTag(
               channel,
               identity.release,
               identity.revision,
-            ).pipe(Effect.provideService(CommandRunner, process))
+            )
           }
           const tag = `api-reference-${identity_.id}`
           const release = yield* github.releaseState(input.repository, tag)

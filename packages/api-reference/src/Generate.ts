@@ -1,5 +1,5 @@
 import * as ReleaseVersion from "@website/domain/ReleaseVersion"
-import { fingerprint } from "./Fingerprint.ts"
+import { fingerprint } from "./TypeDoc.ts"
 import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
 import * as Domain from "@website/domain/ApiReference"
 import * as Schema from "effect/Schema"

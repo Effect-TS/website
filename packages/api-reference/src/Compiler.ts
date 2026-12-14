@@ -10,7 +10,6 @@ import * as ApiReference from "./ApiReference.ts"
 import * as CompilationCache from "./CompilationCache.ts"
 import * as Dataset from "./Dataset.ts"
 import type * as Digest from "./Digest.ts"
-import * as ModuleDocument from "./ModuleDocument.ts"
 import * as Reflection from "./Reflection.ts"
 
 export class Compiler extends Context.Service<
@@ -113,10 +112,8 @@ const make = Effect.gen(function* () {
   const reflections = yield* Reflection.Reflection
   const dataset = yield* Dataset.Dataset
   const cache = yield* CompilationCache.make
-  const encodeDocument = Schema.encodeEffect(ModuleDocument.documentJson)
-  const decodeDocument = Schema.decodeUnknownEffect(
-    ModuleDocument.ModuleDocument,
-  )
+  const encodeDocument = Schema.encodeEffect(Dataset.documentJson)
+  const decodeDocument = Schema.decodeUnknownEffect(Dataset.ModuleDocument)
 
   const convert = Effect.fn("Compiler.convert")(function* (
     entry: Reflection.Entry,

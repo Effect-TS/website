@@ -13,8 +13,8 @@ import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import * as ObjectStore from "./ObjectStore.ts"
-import * as SourceDigest from "./SourceDigest.ts"
-import * as Process from "./Process.ts"
+import * as Digest from "./Digest.ts"
+import * as GitHub from "./GitHub.ts"
 import * as Snapshot from "./Snapshot.ts"
 
 const write = Effect.fn("cli.write")(function* (value: string) {
@@ -237,18 +237,17 @@ const generateCommand = Command.make("generate", {
 }).pipe(
   Command.withDescription("Generate an API reference dataset"),
   Command.withHandler((flags) =>
-    Effect.promise(() => import("./Generate.ts")).pipe(
-      Effect.flatMap(({ Generate, layer: layerGenerate }) =>
-        Generate.use((generate) =>
-          generate.run({
-            version: flags.version,
-            repository: Option.getOrUndefined(flags.repository),
-            output: Option.getOrUndefined(flags.output),
-            package: Option.getOrUndefined(flags.package),
-          }),
-        ).pipe(Effect.provide(layerGenerate)),
-      ),
-    ),
+    Effect.gen(function* () {
+      const Generate = yield* Effect.promise(() => import("./Generate.ts"))
+      yield* Generate.Generate.use((generate) =>
+        generate.run({
+          version: flags.version,
+          repository: Option.getOrUndefined(flags.repository),
+          output: Option.getOrUndefined(flags.output),
+          package: Option.getOrUndefined(flags.package),
+        }),
+      ).pipe(Effect.provide(Generate.layer))
+    }),
   ),
 )
 
@@ -295,7 +294,7 @@ const publishRenderCommand = Command.make("publish-render", {
           Layer.mergeAll(
             Publish.layer,
             Publish.layerObjectStore,
-            Process.layer,
+            GitHub.layer,
           ).pipe(
             Layer.provide(ObjectStore.layerR2),
             Layer.provide(FetchHttpClient.layer),
@@ -312,16 +311,12 @@ const digestCommand = Command.make("digest").pipe(
   Command.withSubcommands([
     Command.make("compiler").pipe(
       Command.withHandler(() =>
-        SourceDigest.compiler.pipe(
-          Effect.flatMap((hash) => write(hash + "\n")),
-        ),
+        Digest.compiler.pipe(Effect.flatMap((hash) => write(hash + "\n"))),
       ),
     ),
     Command.make("generator").pipe(
       Command.withHandler(() =>
-        SourceDigest.generator.pipe(
-          Effect.flatMap((hash) => write(hash + "\n")),
-        ),
+        Digest.generator.pipe(Effect.flatMap((hash) => write(hash + "\n"))),
       ),
     ),
   ]),

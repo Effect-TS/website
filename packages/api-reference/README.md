@@ -12,6 +12,12 @@ flowchart TD
   D --> G[Release archive]
 ```
 
+## Where to make changes
+
+- [Generate](./src/Generate.ts) reads the checkout and writes a snapshot. [TypeDoc](./src/TypeDoc.ts) defines the reflection format and fingerprints.
+- [Compiler](./src/Compiler.ts) resolves links through [Reflection](./src/Reflection.ts) and builds [dataset documents](./src/Dataset.ts). [Signature](./src/Signature.ts) prints types and [Documentation](./src/Documentation.ts) renders comments and examples.
+- [Publish](./src/Publish.ts) verifies rendered pages. [GitHub](./src/GitHub.ts) checks release tags and [ObjectStore](./src/ObjectStore.ts) handles storage.
+
 ## Build locally
 
 Run commands from the website repository root. If you already have a snapshot in `apps/web/.data/api-reference`, skip generation. Otherwise, point the generator at a local Effect checkout on the branch or tag you want to document.
@@ -47,7 +53,7 @@ To skip compilation on subsequent renders, set `API_REFERENCE_DATASET` to the re
 The [compiler](./src/Compiler.ts) stores each module once by content hash. Two releases can reuse a document because Astro builds source links from each release’s Git commit. The [cache](./src/CompilationCache.ts) rechecks link targets before reuse.
 
 - For incorrect links, start with [reflection resolution](./src/Reflection.ts) and the [renderer](../../apps/web/src/features/api-reference/).
-- For stale output, compare the [source digests](./src/SourceDigest.ts) with `vp exec api-reference digest compiler` or `vp exec api-reference digest generator`. Local imports are tracked automatically. If a new field affects rendering, include it in the [fingerprint](./src/Fingerprint.ts) and bump the fingerprint version.
+- For stale output, compare the [source digests](./src/Digest.ts) with `vp exec api-reference digest compiler` or `vp exec api-reference digest generator`. Local imports are tracked automatically. If a new field affects rendering, include it in the [fingerprint](./src/TypeDoc.ts) and bump the fingerprint version.
 
 ## Publish
 

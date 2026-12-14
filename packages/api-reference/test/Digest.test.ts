@@ -3,9 +3,9 @@ import { assert, layer } from "@effect/vitest"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import * as Effect from "effect/Effect"
-import * as SourceDigest from "../src/SourceDigest.ts"
+import * as Digest from "../src/Digest.ts"
 
-layer(NodeServices.layer)("SourceDigest", (it) => {
+layer(NodeServices.layer)("Digest", (it) => {
   it.effect(
     "tracks cycles, re-exports, type imports and the lockfile, ignoring unrelated files",
     () =>
@@ -20,7 +20,7 @@ layer(NodeServices.layer)("SourceDigest", (it) => {
         yield* write("entry.ts", 'export * from "./child.ts"')
         yield* write("child.ts", 'import type { T } from "./types.ts"')
         yield* write("types.ts", 'import "./entry.ts"; export type T = number')
-        const read = SourceDigest.sourceDigest(["entry.ts"], root)
+        const read = Digest.sourceDigest(["entry.ts"], root)
         const first = yield* read
         yield* write("other.ts", "export const unrelated = 1")
         assert.equal(yield* read, first)
@@ -40,7 +40,7 @@ layer(NodeServices.layer)("SourceDigest", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const inputs = (stage: typeof SourceDigest.compiler) =>
+        const inputs = (stage: typeof Digest.compiler) =>
           Effect.gen(function* () {
             const files = new Set<string>()
             const tracking = FileSystem.makeNoop({
@@ -55,8 +55,8 @@ layer(NodeServices.layer)("SourceDigest", (it) => {
             return (suffix: string) =>
               [...files].some((file) => file.endsWith("/" + suffix))
           })
-        const compiler = yield* inputs(SourceDigest.compiler)
-        const generator = yield* inputs(SourceDigest.generator)
+        const compiler = yield* inputs(Digest.compiler)
+        const generator = yield* inputs(Digest.generator)
         assert.isTrue(compiler("Signature.ts"))
         assert.isFalse(generator("Signature.ts"))
         assert.isTrue(generator("Generate.ts"))
@@ -64,7 +64,7 @@ layer(NodeServices.layer)("SourceDigest", (it) => {
         for (const includes of [compiler, generator]) {
           assert.isTrue(includes("domain/src/ApiReference.ts"))
           assert.isTrue(includes("domain/package.json"))
-          assert.isTrue(includes("Projection.ts"))
+          assert.isTrue(includes("TypeDoc.ts"))
           assert.isFalse(includes("ObjectStore.ts"))
         }
       }),

@@ -4,9 +4,7 @@ import * as Schema from "effect/Schema"
 import * as Artifacts from "./Artifacts.ts"
 import * as Digest from "./Digest.ts"
 
-import * as SourceDigest from "./SourceDigest.ts"
-
-export interface StoredModule {
+interface StoredModule {
   readonly digest: Digest.ModuleDigest
   readonly written: number
 }
@@ -36,7 +34,7 @@ const checksum = (
 
 export const make = Effect.gen(function* () {
   const store = yield* Artifacts.ArtifactStore
-  const compilerId = yield* SourceDigest.compiler
+  const compilerId = yield* Digest.compiler
   const keyFor = (id: string, fingerprint: string) =>
     "inputs/" + Digest.digest(JSON.stringify([compilerId, id, fingerprint]))
   const recordJson = Schema.fromJsonString(
