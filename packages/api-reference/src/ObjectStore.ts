@@ -12,21 +12,21 @@ import * as HttpBody from "effect/http/HttpBody"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 
-export class R2 extends Context.Service<
-  R2,
+export class ObjectStore extends Context.Service<
+  ObjectStore,
   {
     /**
-     * Reads the bytes at `key` and preserves the ETag exactly as R2 returned it,
+     * Reads the bytes at `key` and preserves the ETag exactly as the store returned it,
      * including quotes, for a later `putObjectIfMatch`. The ETag may be absent.
      * A 404 returns `None`. Other read failures yield `StorageError`.
      */
     readonly getObject: (
       key: string,
-    ) => Effect.Effect<Option.Option<R2Object>, StorageError>
+    ) => Effect.Effect<Option.Option<StoredObject>, StorageError>
 
     /**
      * Creates the object only if the key is unused. Returns `true` on creation
-     * and `false` if R2 rejects the write because the key already exists.
+     * and `false` if the store rejects the write because the key already exists.
      * The caller must read the existing object to verify its contents.
      * Other write failures yield `StorageError`.
      */
@@ -37,7 +37,7 @@ export class R2 extends Context.Service<
 
     /**
      * Replaces the object only if its current ETag matches the value from
-     * `getObject`. Returns `true` on replacement and `false` when R2 rejects
+     * `getObject`. Returns `true` on replacement and `false` when the store rejects
      * the precondition (HTTP 412). Read the object again before retrying
      * a conflicting update. Other write failures yield `StorageError`.
      */
@@ -47,9 +47,9 @@ export class R2 extends Context.Service<
       etag: string,
     ) => Effect.Effect<boolean, StorageError>
   }
->()("@website/api-reference/R2") {}
+>()("@website/api-reference/ObjectStore") {}
 
-export interface R2Object {
+export interface StoredObject {
   readonly bytes: Uint8Array
   readonly etag: string | undefined
 }
@@ -70,7 +70,7 @@ class SigningError extends Data.TaggedError("SigningError")<{
   readonly cause: unknown
 }> {}
 
-const make = Effect.gen(function* () {
+const makeR2 = Effect.gen(function* () {
   const account = yield* Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID")
   const bucket = yield* Config.NonEmptyString("API_REFERENCE_BUCKET")
   const url = (key: string) =>
@@ -124,10 +124,12 @@ const make = Effect.gen(function* () {
       ),
     )
 
-  const getObject = Effect.fn("R2.getObject")(function* (key: string) {
+  const getObject = Effect.fn("ObjectStore.R2.getObject")(function* (
+    key: string,
+  ) {
     const response = yield* execute(key, HttpClientRequest.get(url(key)))
     if (response.status === 404) {
-      return Option.none<R2Object>()
+      return Option.none<StoredObject>()
     }
     if (response.status !== 200) {
       return yield* new StorageError({
@@ -152,7 +154,7 @@ const make = Effect.gen(function* () {
     })
   })
 
-  const putObject = Effect.fn("R2.putObject")(function* (
+  const putObject = Effect.fn("ObjectStore.R2.putObject")(function* (
     key: string,
     bytes: Uint8Array,
     headers: WriteCondition,
@@ -177,7 +179,7 @@ const make = Effect.gen(function* () {
     return true
   })
 
-  return R2.of({
+  return ObjectStore.of({
     getObject,
     putObjectIfAbsent: (key, bytes) =>
       putObject(key, bytes, { "If-None-Match": "*" }),
@@ -186,4 +188,4 @@ const make = Effect.gen(function* () {
   })
 })
 
-export const layer = Layer.effect(R2, make)
+export const layerR2 = Layer.effect(ObjectStore, makeR2)

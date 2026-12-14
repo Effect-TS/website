@@ -2,7 +2,7 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import { assert, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Option } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
-import { R2, layer } from "../src/R2.ts"
+import { ObjectStore, layerR2 } from "../src/ObjectStore.ts"
 
 const config = ConfigProvider.fromUnknown({
   CLOUDFLARE_ACCOUNT_ID: "test",
@@ -12,8 +12,8 @@ const config = ConfigProvider.fromUnknown({
 })
 
 const makeR2 = (client: HttpClient.HttpClient) =>
-  R2.pipe(
-    Effect.provide(layer),
+  ObjectStore.pipe(
+    Effect.provide(layerR2),
     Effect.provideService(ConfigProvider.ConfigProvider, config),
     Effect.provideService(HttpClient.HttpClient, client),
   )

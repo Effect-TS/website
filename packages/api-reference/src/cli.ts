@@ -12,7 +12,7 @@ import * as CliConfig from "effect/cli/CliConfig"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
-import * as R2 from "./R2.ts"
+import * as ObjectStore from "./ObjectStore.ts"
 import * as Process from "./Process.ts"
 import * as Snapshot from "./Snapshot.ts"
 
@@ -291,8 +291,12 @@ const publishRenderCommand = Command.make("publish-render", {
         publisher.publishRender(data, version),
       ).pipe(
         Effect.provide(
-          Layer.mergeAll(Publish.layer, Publish.layerR2, Process.layer).pipe(
-            Layer.provide(R2.layer),
+          Layer.mergeAll(
+            Publish.layer,
+            Publish.layerObjectStore,
+            Process.layer,
+          ).pipe(
+            Layer.provide(ObjectStore.layerR2),
             Layer.provide(FetchHttpClient.layer),
           ),
         ),

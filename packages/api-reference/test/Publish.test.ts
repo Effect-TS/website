@@ -2,12 +2,12 @@ import { assert, it as test, layer } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Option, Path, Schema } from "effect"
 import {
-  layerR2,
+  layerObjectStore,
   Publisher,
   layer as layerPublisher,
   PublicationStore,
 } from "../src/Publish.ts"
-import { R2, StorageError } from "../src/R2.ts"
+import { ObjectStore, StorageError } from "../src/ObjectStore.ts"
 import { CommandRunner } from "../src/Process.ts"
 import { Manifest } from "../src/Dataset.ts"
 import { RenderId, type Catalog, pageKey } from "../src/Release.ts"
@@ -119,7 +119,7 @@ test.effect(
       const objects = new Map<string, Uint8Array>([
         ["api-assets/app.js", bytes],
       ])
-      const r2 = R2.of({
+      const objectStore = ObjectStore.of({
         getObject: (key) =>
           Effect.sync(() =>
             Option.map(Option.fromUndefinedOr(objects.get(key)), (bytes) => ({
@@ -145,8 +145,8 @@ test.effect(
           }),
       })
       const store = yield* PublicationStore.pipe(
-        Effect.provide(layerR2),
-        Effect.provideService(R2, r2),
+        Effect.provide(layerObjectStore),
+        Effect.provideService(ObjectStore, objectStore),
       )
       const empty = yield* store.catalog(key)
       assert.deepEqual(empty, { value: { releases: {} } })

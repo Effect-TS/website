@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema"
 import * as Digest from "./Digest.ts"
 import type * as Dataset from "./Dataset.ts"
 import type * as Process from "./Process.ts"
-import * as R2 from "./R2.ts"
+import * as ObjectStore from "./ObjectStore.ts"
 import * as Release from "./Release.ts"
 import * as ReleaseTag from "./ReleaseTag.ts"
 
@@ -61,7 +61,10 @@ export class PublicationStore extends Context.Service<
      */
     readonly catalog: (
       key: string,
-    ) => Effect.Effect<CatalogResult, R2.StorageError | Schema.SchemaError>
+    ) => Effect.Effect<
+      CatalogResult,
+      ObjectStore.StorageError | Schema.SchemaError
+    >
 
     /**
      * Uploads a page or asset only if its key is unused, leaving the catalog
@@ -72,7 +75,7 @@ export class PublicationStore extends Context.Service<
       key: string,
       bytes: Uint8Array,
       hash: string,
-    ) => Effect.Effect<void, R2.StorageError | Digest.IntegrityError>
+    ) => Effect.Effect<void, ObjectStore.StorageError | Digest.IntegrityError>
 
     /**
      * Publishes the updated catalog after all referenced files have been staged.
@@ -86,7 +89,7 @@ export class PublicationStore extends Context.Service<
       etag?: CatalogResult["etag"],
     ) => Effect.Effect<
       void,
-      R2.StorageError | CatalogConflict | Schema.SchemaError
+      ObjectStore.StorageError | CatalogConflict | Schema.SchemaError
     >
   }
 >()("@website/api-reference/PublicationStore") {}
@@ -107,7 +110,7 @@ type PublishError =
   | Digest.IntegrityError
   | Process.ProcessError
   | ReleaseTag.InvalidReleaseTag
-  | R2.StorageError
+  | ObjectStore.StorageError
 
 export class InvalidRender extends Schema.TaggedError<
   InvalidRender,
@@ -286,8 +289,8 @@ const makePublisher = Effect.gen(function* () {
 
 export const layer = Layer.effect(Publisher, makePublisher)
 
-const makeR2 = Effect.gen(function* () {
-  const r2 = yield* R2.R2
+const makeObjectStore = Effect.gen(function* () {
+  const store = yield* ObjectStore.ObjectStore
 
   const catalogJson = Schema.fromJsonString(Release.Catalog)
   const decodeCatalog = Schema.decodeEffect(catalogJson)
@@ -296,13 +299,16 @@ const makeR2 = Effect.gen(function* () {
   const catalog = Effect.fn("PublicationStore.catalog")(function* (
     key: string,
   ) {
-    const object = yield* r2.getObject(key)
+    const object = yield* store.getObject(key)
     if (Option.isNone(object)) {
       return { value: { releases: {} } }
     }
     const { bytes, etag } = object.value
     if (!etag) {
-      return yield* new R2.StorageError({ key, operation: "read catalog etag" })
+      return yield* new ObjectStore.StorageError({
+        key,
+        operation: "read catalog etag",
+      })
     }
     const value = yield* decodeCatalog(new TextDecoder().decode(bytes))
     return { value, etag }
@@ -314,10 +320,10 @@ const makeR2 = Effect.gen(function* () {
     hash: string,
   ) {
     // A pre-existing object must pass the same read-back check as a new upload.
-    yield* r2.putObjectIfAbsent(key, bytes)
-    const object = yield* r2.getObject(key)
+    yield* store.putObjectIfAbsent(key, bytes)
+    const object = yield* store.getObject(key)
     if (Option.isNone(object)) {
-      return yield* new R2.StorageError({
+      return yield* new ObjectStore.StorageError({
         key,
         operation: "verify",
         status: 404,
@@ -333,8 +339,8 @@ const makeR2 = Effect.gen(function* () {
   ) {
     const bytes = new TextEncoder().encode(yield* encodeCatalog(value))
     const committed = yield* etag === undefined
-      ? r2.putObjectIfAbsent(key, bytes)
-      : r2.putObjectIfMatch(key, bytes, etag)
+      ? store.putObjectIfAbsent(key, bytes)
+      : store.putObjectIfMatch(key, bytes, etag)
     if (!committed) {
       return yield* new CatalogConflict({ key })
     }
@@ -343,4 +349,4 @@ const makeR2 = Effect.gen(function* () {
   return PublicationStore.of({ catalog, stage, commit })
 })
 
-export const layerR2 = Layer.effect(PublicationStore, makeR2)
+export const layerObjectStore = Layer.effect(PublicationStore, makeObjectStore)
