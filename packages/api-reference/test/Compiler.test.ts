@@ -1,4 +1,4 @@
-import { TypeDocProjectReflection } from "@website/domain/ApiReference"
+import * as TypeDoc from "../src/TypeDoc.ts"
 import { fingerprint } from "../src/Fingerprint.ts"
 import { assert, layer } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
@@ -93,7 +93,7 @@ const snapshot = Effect.fnUntraced(function* (
   })
   yield* fs.writeFileString(join(pkg, "empty.json"), empty)
   const reflection = yield* Schema.decodeEffect(
-    Schema.fromJsonString(TypeDocProjectReflection),
+    Schema.fromJsonString(TypeDoc.ProjectReflection),
   )(bytes)
   const info = { version: "4.2.1", name: "effect" }
   yield* fs.writeFileString(
@@ -209,6 +209,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
         const reflections = yield* Reflection.Reflection
         yield* snapshot(dir, "a".repeat(40), 10)
         const file = join(dir, "v4/effect/Array.json")
+        const original = yield* fs.readFileString(file)
         yield* fs.remove(file)
 
         const [entry] = yield* reflections.loadEntries(dir)
@@ -226,6 +227,21 @@ layer(NodeServices.layer)("Compiler", (it) => {
         assert.equal(malformed._tag, "ReflectionError")
         assert.include(malformed.message, entry.id)
         assert.include(malformed.message, file)
+        const invalid = original.replace(
+          '"qualifiedName":"other"',
+          '"qualifiedName":42',
+        )
+        yield* fs.writeFileString(file, invalid)
+        const nested = yield* Effect.flip(
+          reflections.loadReflection({
+            ...entry,
+            data: { ...entry.data, reflectionDigest: digest(invalid) },
+          }),
+        )
+        assert.equal(nested._tag, "ReflectionError")
+        assert.include(nested.message, entry.id)
+        assert.include(nested.message, file)
+        assert.include(nested.message, '["target"]["qualifiedName"]')
       }).pipe(Effect.provide(Reflection.layer)),
   )
 
@@ -390,6 +406,8 @@ layer(NodeServices.layer)("Compiler", (it) => {
         yield* Effect.gen(function* () {
           yield* snapshot(dir, "a".repeat(40), 10)
           const a = yield* compile(dir)
+          // A hit needs neither the original JSON nor structural validation.
+          yield* fs.remove(join(dir, "v4/effect/Array.json"))
           const warm = yield* compile(dir)
           assert.equal(warm.stats.hits, 1)
           assert.equal(warm.stats.dataset, a.stats.dataset)

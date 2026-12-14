@@ -1,6 +1,5 @@
 import { moduleReflectionOf, declarationReflections } from "./Fingerprint.ts"
 import { firstSource, type SourceLocation } from "./SourceLocation.ts"
-import type { TypeDocProjectReflection } from "@website/domain/ApiReference"
 import { findAndReplace } from "mdast-util-find-and-replace"
 import rehypeStringify from "rehype-stringify"
 import remarkGfm from "remark-gfm"
@@ -76,7 +75,7 @@ export const ApiReference = {
 } as const
 
 function moduleView(
-  reflection: TypeDocProjectReflection,
+  reflection: JSONOutput.ProjectReflection,
   options: ApiReferenceOptions = {},
 ): ApiModule {
   const moduleReflection = moduleReflectionOf(reflection)
@@ -181,7 +180,7 @@ function moduleView(
 }
 
 function reflectionHrefIndex(
-  reflection: TypeDocProjectReflection,
+  reflection: JSONOutput.ProjectReflection,
   moduleReflection: JSONOutput.DeclarationReflection | undefined,
   declarations: ReadonlyArray<JSONOutput.DeclarationReflection>,
   anchorCounts: ReadonlyMap<
@@ -754,7 +753,7 @@ function formatType(value: JSONOutput.SomeType | undefined, depth = 0): string {
 }
 
 function codeExamples(
-  reflection: TypeDocProjectReflection,
+  reflection: JSONOutput.ProjectReflection,
 ): ReadonlyArray<ApiCodeExample> {
   const examples: Array<ApiCodeExample> = []
   visitReflection(reflection, examples)

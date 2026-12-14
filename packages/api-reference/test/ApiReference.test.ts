@@ -1,11 +1,11 @@
-import { TypeDocProjectReflection } from "@website/domain/ApiReference"
+import * as TypeDoc from "../src/TypeDoc.ts"
 import * as Schema from "effect/Schema"
 import { assert, test } from "vite-plus/test"
 import { ReflectionKind } from "typedoc"
 import { ApiReference } from "../src/ApiReference.ts"
 
 test("renders GFM module comments without empty table rows", () => {
-  const reflection = Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     id: 1,
     name: "effect/Number",
@@ -113,7 +113,7 @@ test("renders GFM module comments without empty table rows", () => {
 })
 
 test("surfaces @stability from module and declaration comments", () => {
-  const reflection = Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     id: 1,
     name: "effect/http/HttpClient",
@@ -181,7 +181,7 @@ test("surfaces @stability from module and declaration comments", () => {
 })
 
 test("extracts module, declaration, and signature examples without losing prose", () => {
-  const reflection = Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     id: 1,
     name: "effect/Example",
@@ -304,7 +304,7 @@ test("extracts module, declaration, and signature examples without losing prose"
 })
 
 test("renders TypeDoc inline links with their intended semantics", () => {
-  const reflection = Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     id: 1,
     name: "effect/Links",

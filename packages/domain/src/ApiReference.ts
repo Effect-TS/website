@@ -1,5 +1,4 @@
 import * as ReleaseVersion from "./ReleaseVersion.ts"
-import type { JSONOutput } from "typedoc"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
@@ -95,29 +94,6 @@ export const ApiReferenceEntry = Schema.Struct({
 })
 
 export type ApiReferenceEntry = typeof ApiReferenceEntry.Type
-
-export const TypeDocProjectReflection =
-  Schema.declare<JSONOutput.ProjectReflection>(
-    (value): value is JSONOutput.ProjectReflection =>
-      typeof value === "object" &&
-      value !== null &&
-      "schemaVersion" in value &&
-      value.schemaVersion === "2.0" &&
-      "variant" in value &&
-      value.variant === "project" &&
-      "id" in value &&
-      typeof value.id === "number" &&
-      "name" in value &&
-      typeof value.name === "string" &&
-      "kind" in value &&
-      typeof value.kind === "number" &&
-      "flags" in value &&
-      typeof value.flags === "object" &&
-      value.flags !== null,
-    { expected: "a TypeDoc project reflection" },
-  )
-
-export type TypeDocProjectReflection = JSONOutput.ProjectReflection
 
 export const ApiReferenceDatasetManifest = Schema.Struct({
   datasetSchemaVersion: Schema.Literal(1),

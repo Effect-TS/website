@@ -32,4 +32,5 @@ export const compiler = [
   "packages/api-reference/src/ApiReference.ts",
   "packages/api-reference/src/CodeSnippet.ts",
   "packages/api-reference/src/Reflection.ts",
+  "packages/api-reference/src/TypeDoc.ts",
 ]

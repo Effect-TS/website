@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema"
 import * as Digest from "./Digest.ts"
 import * as Release from "./Release.ts"
 import * as SourceLocation from "./SourceLocation.ts"
+import * as TypeDoc from "./TypeDoc.ts"
 
 export class Reflection extends Context.Service<
   Reflection,
@@ -31,7 +32,7 @@ export class Reflection extends Context.Service<
     readonly loadReflection: (
       entry: Entry,
     ) => Effect.Effect<
-      Domain.TypeDocProjectReflection,
+      TypeDoc.ProjectReflection,
       Digest.IntegrityError | ReadError
     >
   }
@@ -123,7 +124,7 @@ const make = Effect.gen(function* () {
 
   const isChannel = Schema.is(Domain.Version)
   const decodeReflection = Schema.decodeEffect(
-    Schema.fromJsonString(Domain.TypeDocProjectReflection),
+    Schema.fromJsonString(TypeDoc.ProjectReflection),
   )
 
   const discoverChannels = Effect.fnUntraced(function* (

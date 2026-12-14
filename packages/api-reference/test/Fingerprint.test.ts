@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest"
-import { TypeDocProjectReflection } from "@website/domain/ApiReference"
+import * as TypeDoc from "../src/TypeDoc.ts"
 import { Schema } from "effect"
 import { fingerprint } from "../src/Fingerprint.ts"
 
@@ -15,7 +15,7 @@ const project = (
     nested?: string
   } = {},
 ) =>
-  Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     variant: "project",
     id,
@@ -25,16 +25,29 @@ const project = (
     children: [
       {
         id: id + 1,
+        name: "Array",
+        variant: "declaration",
+        kind: 2,
+        flags: {},
         groups: [{ children: [options.generated] }],
         categories: [{ children: [options.generated] }],
         children: [
           {
             id: id + 2,
+            variant: "declaration",
+            kind: 64,
+            flags: {},
             name: "map",
             children: [
               {
                 id: id + 4,
-                comment: { summary: [{ kind: "text", text: options.nested }] },
+                name: "nested",
+                variant: "declaration",
+                kind: 32,
+                flags: {},
+                comment: {
+                  summary: [{ kind: "text", text: options.nested ?? "" }],
+                },
               },
             ],
             comment: {
@@ -50,6 +63,10 @@ const project = (
             signatures: [
               {
                 id: id + 3,
+                name: "map",
+                variant: "signature",
+                kind: 4096,
+                flags: {},
                 type: { type: "intrinsic", name: options.type ?? "string" },
                 sources: [
                   {
