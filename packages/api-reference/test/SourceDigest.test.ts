@@ -33,4 +33,40 @@ layer(NodeServices.layer)("SourceDigest", (it) => {
         assert.isTrue(yield* Effect.isFailure(read))
       }),
   )
+
+  it.effect(
+    "isolates compiler and generator inputs while tracking shared workspace exports",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const inputs = (stage: typeof SourceDigest.compiler) =>
+          Effect.gen(function* () {
+            const files = new Set<string>()
+            const tracking = FileSystem.makeNoop({
+              readFile(file) {
+                files.add(file.split(path.sep).join("/"))
+                return fs.readFile(file)
+              },
+            })
+            yield* stage.pipe(
+              Effect.provideService(FileSystem.FileSystem, tracking),
+            )
+            return (suffix: string) =>
+              [...files].some((file) => file.endsWith("/" + suffix))
+          })
+        const compiler = yield* inputs(SourceDigest.compiler)
+        const generator = yield* inputs(SourceDigest.generator)
+        assert.isTrue(compiler("Signature.ts"))
+        assert.isFalse(generator("Signature.ts"))
+        assert.isTrue(generator("Generate.ts"))
+        assert.isFalse(compiler("Generate.ts"))
+        for (const includes of [compiler, generator]) {
+          assert.isTrue(includes("domain/src/ApiReference.ts"))
+          assert.isTrue(includes("domain/package.json"))
+          assert.isTrue(includes("Projection.ts"))
+          assert.isFalse(includes("ObjectStore.ts"))
+        }
+      }),
+  )
 })
