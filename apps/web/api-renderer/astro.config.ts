@@ -9,6 +9,7 @@ import * as Publish from "@website/api-reference/Publish"
 import type { AstroUserConfig } from "astro"
 import { Release } from "@website/domain/ApiReference"
 import web from "../astro.config"
+import { apiReferenceLinkVerification } from "../src/features/api-reference/link-verification"
 import { apiReferencePlugin } from "../src/features/api-reference/plugin"
 
 // Independent static renderer. No docs collections, redirects or Worker routes.
@@ -38,16 +39,18 @@ export default {
     ],
   },
   integrations: [
-    ...(web.integrations ?? []).flat().filter(
-      (plugin) =>
-        plugin &&
-        plugin.name !== "posthog-ingest-proxy" &&
-        plugin.name !== "api-delivery" &&
-        plugin.name !== "api-pages" &&
-        // Its callers verify the rendered channels themselves.
-        plugin.name !== "api-reference-link-verification",
-    ),
+    ...(web.integrations ?? [])
+      .flat()
+      .filter(
+        (plugin) =>
+          plugin &&
+          plugin.name !== "posthog-ingest-proxy" &&
+          plugin.name !== "api-delivery" &&
+          plugin.name !== "api-pages" &&
+          plugin.name !== "api-reference-link-verification",
+      ),
     apiRoutes(release),
+    apiReferenceLinkVerification(),
     {
       name: "api-renderer",
       hooks: {

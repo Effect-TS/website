@@ -69,8 +69,6 @@ const Website = (
             ".data/api-reference/**",
             "src/**",
             "public/**",
-            // The build fails when its API reference links do not verify.
-            "scripts/verify-api-reference-links.mjs",
             "astro.config.ts",
             "package.json",
             "tsconfig.json",

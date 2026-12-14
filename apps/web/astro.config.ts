@@ -142,7 +142,7 @@ const config = defineConfig({
     react(),
     mdx(),
     incrementalBuildReport(),
-    apiReferenceLinkVerification(),
+    ...(remote ? [] : [apiReferenceLinkVerification()]),
     {
       name: "posthog-ingest-proxy",
       hooks: {

@@ -1,26 +1,23 @@
-import { execFile } from "node:child_process"
+import type { AstroUserConfig } from "astro"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
-import { promisify } from "node:util"
+import { pathToFileURL } from "node:url"
 import { afterEach, assert, test, vi } from "vite-plus/test"
-import { verifyApiReferenceLinks } from "../../../scripts/verify-api-reference-links.mjs"
-import { apiReferenceLinkVerification } from "../../../src/features/api-reference/link-verification.ts"
-
-const script = fileURLToPath(
-  new URL("../../../scripts/verify-api-reference-links.mjs", import.meta.url),
-)
+import {
+  apiReferenceLinkVerification,
+  verifyApiReferenceLinks,
+} from "../../../src/features/api-reference/link-verification.ts"
 
 const roots: Array<string> = []
 afterEach(async () => {
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   )
 })
 
-// A static output holding the given pages, optionally inside `parent`.
 const site = async (pages: Record<string, string>, parent = tmpdir()) => {
   const root = await mkdtemp(join(parent, "api-links-"))
   roots.push(root)
@@ -32,16 +29,41 @@ const site = async (pages: Record<string, string>, parent = tmpdir()) => {
   return root
 }
 
+const failureMessage = async (promise: Promise<unknown>) => {
+  const error = await promise.then(
+    () => assert.fail("expected verification to fail"),
+    (error: unknown) => error,
+  )
+  assert.instanceOf(error, Error)
+  return error.message
+}
+
+const integrationNames = async (
+  modulePath:
+    | "../../../astro.config.ts"
+    | "../../../api-renderer/astro.config.ts",
+  env: Record<string, string | undefined>,
+) => {
+  vi.resetModules()
+  vi.unstubAllEnvs()
+  for (const [key, value] of Object.entries(env)) {
+    vi.stubEnv(key, value)
+  }
+  const { default: config } = (await import(modulePath)) as {
+    default: AstroUserConfig
+  }
+  return (config.integrations ?? [])
+    .flat()
+    .flatMap((plugin) => (plugin ? [plugin.name] : []))
+}
+
 const valid = {
   "docs/v4/api/effect": `<a href="/docs/v4/api/effect/Array#map">map</a>`,
-  "docs/v4/api/effect/Array": `<h2 id="map">map</h2><code>module:effect/Array</code>`,
+  "docs/v4/api/effect/Array": `<h2 id="map">map</h2><code>module:effect/Array</code><pre>module:effect/Option</pre>`,
   "docs/v4/getting-started": `<a href="/docs/v4/api/missing">ignored</a>`,
 }
 
-const quietly = () => vi.spyOn(console, "log").mockImplementation(() => {})
-
 test("passes when every API link reaches a page and fragment", async () => {
-  quietly()
   assert.strictEqual(await verifyApiReferenceLinks(await site(valid)), 2)
 })
 
@@ -56,7 +78,6 @@ test("ignores docs pages when only a parent directory is named api", async () =>
     },
     join(parent, "api"),
   )
-  quietly()
   assert.strictEqual(await verifyApiReferenceLinks(root), 0)
 })
 
@@ -69,60 +90,112 @@ test("reports missing pages, missing fragments and unresolved references", async
       `<p>See module:effect/Option.some</p>`,
     ].join(""),
   })
-  const error = await verifyApiReferenceLinks(root).then(
-    () => assert.fail("expected the verification to fail"),
-    (error: unknown) => error,
-  )
-  assert.instanceOf(error, Error)
-  assert.include(error.message, "failed (3)")
+  const message = await failureMessage(verifyApiReferenceLinks(root))
+  assert.include(message, "failed (3)")
+  assert.include(message, "links to missing page /docs/v4/api/effect/Missing")
   assert.include(
-    error.message,
-    "links to missing page /docs/v4/api/effect/Missing",
-  )
-  assert.include(
-    error.message,
+    message,
     "links to missing fragment /docs/v4/api/effect/Array#flatMap",
   )
+  assert.include(message, "unresolved references: module:effect/Option.some")
+})
+
+test("verifies links within an archive release and ignores links to other releases", async () => {
+  const archive = {
+    "docs/v4/api/releases/4.0.0": [
+      `<a href="/docs/v4/api">current</a>`,
+      `<a href="/docs/v4/api/releases/4.0.0-beta.1">other-release</a>`,
+      `<a href="/docs/v4/api/releases/4.0.0/effect/Array#map">array</a>`,
+    ].join(""),
+    "docs/v4/api/releases/4.0.0/effect/Array": `<h2 id="map">map</h2>`,
+  }
+  assert.strictEqual(await verifyApiReferenceLinks(await site(archive)), 2)
+
+  const broken = await site({
+    ...archive,
+    "docs/v4/api/releases/4.0.0": [
+      `<a href="/docs/v4/api">current</a>`,
+      `<a href="/docs/v4/api/releases/4.0.0/effect/Missing">missing</a>`,
+      `<a href="/docs/v4/api/releases/4.0.0/effect/Array#flatMap">missing-fragment</a>`,
+    ].join(""),
+  })
+  const message = await failureMessage(verifyApiReferenceLinks(broken))
+  assert.include(message, "failed (2)")
   assert.include(
-    error.message,
-    "unresolved references: module:effect/Option.some",
+    message,
+    "links to missing page /docs/v4/api/releases/4.0.0/effect/Missing",
+  )
+  assert.include(
+    message,
+    "links to missing fragment /docs/v4/api/releases/4.0.0/effect/Array#flatMap",
   )
 })
 
 test("the build hook verifies the directory Astro wrote", async () => {
   const hook = apiReferenceLinkVerification().hooks["astro:build:done"]
   assert.isDefined(hook)
-  const done = (dir: string) =>
-    hook({ dir: pathToFileURL(dir + "/") } as Parameters<typeof hook>[0])
+  const info = vi.fn()
+  const done = async (dir: string) => {
+    await hook({
+      dir: pathToFileURL(dir + "/"),
+      logger: { info },
+    } as unknown as Parameters<typeof hook>[0])
+  }
 
-  quietly()
   await done(await site(valid))
-  const broken = await site({
-    "docs/v4/api/effect": `<a href="/docs/v4/api/effect/Missing">gone</a>`,
-  })
-  const error = await Promise.resolve(done(broken)).then(
-    () => assert.fail("expected the build hook to fail"),
-    (error: unknown) => error,
-  )
-  assert.instanceOf(error, Error)
-  assert.include(error.message, "missing page /docs/v4/api/effect/Missing")
-})
-
-test("the standalone script exits non-zero only on failures", async () => {
-  const run = promisify(execFile)
-  const ok = await run(process.execPath, [script, await site(valid)])
-  assert.include(ok.stdout, "Verified API reference links in 2 generated pages")
+  assert.deepStrictEqual(info.mock.calls, [
+    ["Verified API reference links in 2 generated pages"],
+  ])
 
   const broken = await site({
     "docs/v4/api/effect": `<a href="/docs/v4/api/effect/Missing">gone</a>`,
   })
-  const error = await run(process.execPath, [script, broken]).then(
-    () => assert.fail("expected the script to fail"),
-    (error: unknown) => error,
-  )
-  assert.propertyVal(error, "code", 1)
   assert.include(
-    (error as { stderr: string }).stderr,
-    "links to missing page /docs/v4/api/effect/Missing",
+    await failureMessage(done(broken)),
+    "missing page /docs/v4/api/effect/Missing",
   )
 })
+
+test("website config verifies local builds and skips remote builds", async () => {
+  const local = await integrationNames("../../../astro.config.ts", {
+    API_REFERENCE_REMOTE: undefined,
+  })
+  assert.include(local, "api-pages")
+  assert.deepStrictEqual(
+    local.filter((name) => name === "api-reference-link-verification"),
+    ["api-reference-link-verification"],
+  )
+
+  const remote = await integrationNames("../../../astro.config.ts", {
+    API_REFERENCE_REMOTE: "true",
+  })
+  assert.notInclude(remote, "api-pages")
+  assert.notInclude(remote, "api-reference-link-verification")
+})
+
+test.each([
+  [
+    "local",
+    { API_REFERENCE_REMOTE: undefined, API_REFERENCE_RELEASE: undefined },
+  ],
+  [
+    "remote",
+    { API_REFERENCE_REMOTE: "true", API_REFERENCE_RELEASE: undefined },
+  ],
+  ["archive", { API_REFERENCE_REMOTE: "true", API_REFERENCE_RELEASE: "4.0.0" }],
+])(
+  "renderer config (%s) runs one verifier before prepareRender",
+  async (_, env) => {
+    const names = await integrationNames(
+      "../../../api-renderer/astro.config.ts",
+      env,
+    )
+    assert.deepStrictEqual(
+      names.filter(
+        (name) =>
+          name === "api-reference-link-verification" || name === "api-renderer",
+      ),
+      ["api-reference-link-verification", "api-renderer"],
+    )
+  },
+)
