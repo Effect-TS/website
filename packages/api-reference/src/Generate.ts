@@ -1,41 +1,83 @@
-import * as ReleaseVersion from "@website/domain/ReleaseVersion"
-import { fingerprint } from "./TypeDoc.ts"
-import { GitRevision } from "@website/domain/ApiReferenceSnapshot"
 import * as Domain from "@website/domain/ApiReference"
-import * as Schema from "effect/Schema"
-import { CommandRunner, layer as layerCommandRunner } from "./Process.ts"
-import { createHash } from "node:crypto"
-import {
-  accessSync,
-  constants,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs"
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import { fileURLToPath } from "node:url"
-import {
-  Application,
-  Comment,
-  CommentTag,
-  MinimalSourceFile,
-  OptionDefaults,
-  type ProjectReflection,
-  ReflectionKind,
-  normalizePath,
-} from "typedoc"
-import TypeScript from "typescript"
+import * as Snapshot from "@website/domain/ApiReferenceSnapshot"
+import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
 import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import * as TypeDoc from "typedoc"
+import TypeScript from "typescript"
+import * as Digest from "./Digest.ts"
+import * as Process from "./Process.ts"
+import * as Project from "./TypeDoc.ts"
 
-const scriptDirectory = dirname(fileURLToPath(import.meta.url))
-const websiteDirectory = resolve(scriptDirectory, "../../..")
+export class Generate extends Context.Service<
+  Generate,
+  {
+    /**
+     * Generate one channel from the checked-out revision, optionally limited
+     * to one package. Replace the previous snapshot only after all writes succeed.
+     */
+    readonly run: (
+      options: GenerateOptions,
+    ) => Effect.Effect<
+      void,
+      | GenerateError
+      | PlatformError.PlatformError
+      | Process.ProcessError
+      | Schema.SchemaError
+    >
+  }
+>()("@website/api-reference/Generate") {}
+
+export class GenerateError extends Data.TaggedError("GenerateError")<{
+  readonly message: string
+  readonly cause?: unknown
+}> {}
+
+export interface GenerateOptions {
+  readonly version: string
+  readonly repository?: string | undefined
+  readonly output?: string | undefined
+  readonly package?: string | undefined
+}
+
+const PackageManifest = Schema.Struct({
+  name: Schema.String,
+  version: Schema.String,
+  private: Schema.optionalKey(Schema.Boolean),
+  exports: Schema.optionalKey(Schema.Unknown),
+  description: Schema.optionalKey(Schema.Unknown),
+})
+
+interface PackageInfo {
+  readonly directory: string
+  readonly manifest: typeof PackageManifest.Type
+}
+
+interface Channel {
+  readonly version: string
+  readonly revision: Snapshot.GitRevision
+  readonly repository: string
+  readonly output: string
+}
+
+interface ModuleInfo {
+  readonly exportPath: string
+  readonly outputPath: string
+  readonly source: string
+}
+
+interface JsDocTag {
+  readonly tag: string
+  readonly content: string
+}
+
 const outputMarker = ".effect-api-reference"
 const ignoredDirectoryNames = new Set([
   ".git",
@@ -51,299 +93,526 @@ const excludedModuleExports = new Map([
   ["@effect/ai-openai", new Set(["./Generated"])],
   ["@effect/ai-openrouter", new Set(["./Generated"])],
 ])
-export interface GenerateOptions {
-  readonly version: string
-  readonly repository?: string | undefined
-  readonly output?: string | undefined
-  readonly package?: string | undefined
-}
 
-interface PackageManifest {
-  readonly name: string
-  readonly version: string
-  readonly private: unknown
-  readonly exports: unknown
-  readonly description: unknown
-}
-
-interface PackageInfo {
-  readonly directory: string
-  readonly manifest: PackageManifest
-}
-
-interface ModuleInfo {
-  readonly exportPath: string
-  readonly outputPath: string
-  readonly source: string
-}
-
-interface GeneratedModule {
-  readonly export: string
-  readonly source: string
-  readonly json: string
-  readonly sha256: string
-  readonly fingerprint: string
-  readonly barrel: string | undefined
-}
-
-interface JsDocTag {
-  readonly tag: string
-  readonly content: string
-}
-
-async function generate(
-  options: GenerateOptions,
-  revision: GitRevision,
-): Promise<void> {
-  if (!/^v\d+$/.test(options.version)) {
-    throw new Error(
-      "--version must be a major-version channel such as v3 or v4",
-    )
-  }
-  const repositoryDirectory = resolve(
-    websiteDirectory,
-    options.repository ?? "../effect",
+export const make = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const runner = yield* Process.CommandRunner
+  const website = yield* path.fromFileUrl(new URL("../../../", import.meta.url))
+  const relative = (base: string, file: string) =>
+    path.relative(base, file).split(path.sep).join("/")
+  const decodeRevision = Schema.decodeEffect(Snapshot.GitRevision)
+  const decodeChannel = Schema.decodeEffect(Domain.Version)
+  const isPackage = Schema.is(PackageManifest)
+  const parseJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))
+  const encodeManifest = Schema.encodeEffect(
+    Schema.fromJsonString(
+      Schema.Union([
+        Domain.ApiReferenceDatasetManifest,
+        Domain.ApiReferencePackageManifest,
+      ]),
+      { space: 2 },
+    ),
   )
-  const outputDirectory = resolve(
-    websiteDirectory,
-    options.output ?? join("apps/web/.data/api-reference", options.version),
-  )
+  const packagePath = Schema.decodeEffect(Domain.SnapshotPath)
+  const decodeExport = Schema.decodeEffect(Domain.ModuleExport)
 
-  assertDirectory(repositoryDirectory, "Effect repository")
-  assertSafeOutputDirectory(outputDirectory, repositoryDirectory)
-
-  const packagesDirectory = join(repositoryDirectory, "packages")
-  assertDirectory(packagesDirectory, "Effect packages directory")
-
-  const packages = discoverPackages(packagesDirectory)
-    .filter(
-      ({ manifest }) =>
-        manifest.private !== true && manifest.exports !== undefined,
+  const writeManifest = Effect.fnUntraced(function* (
+    directory: string,
+    value:
+      | Domain.ApiReferenceDatasetManifest
+      | Domain.ApiReferencePackageManifest,
+  ) {
+    const json = yield* encodeManifest(value)
+    yield* fs.writeFileString(
+      path.join(directory, "manifest.json"),
+      json + "\n",
     )
-    .filter(
+  })
+
+  const listEntries = Effect.fnUntraced(function* (directory: string) {
+    const entries = yield* fs.readDirectoryEntries(directory)
+    return entries
+      .filter(({ name }) => !ignoredDirectoryNames.has(name))
+      .sort((a, b) => compareStrings(a.name, b.name))
+  })
+
+  const discoverPackages = Effect.fn("Generate.discoverPackages")(function* (
+    root: string,
+  ) {
+    const packages: Array<PackageInfo> = []
+    const directories = [root]
+    for (const current of directories) {
+      for (const entry of yield* listEntries(current)) {
+        if (entry.type !== "Directory") {
+          continue
+        }
+        const directory = path.join(current, entry.name)
+        const file = path.join(directory, "package.json")
+        if (yield* fs.exists(file)) {
+          const json = yield* fs.readFileString(file)
+          const input = yield* parseJson(json).pipe(
+            Effect.mapError(
+              (cause) =>
+                new GenerateError({
+                  message: "Invalid package manifest: " + file,
+                  cause,
+                }),
+            ),
+          )
+          if (isPackage(input)) {
+            if (!input.private && input.exports !== undefined) {
+              packages.push({ directory, manifest: input })
+            }
+            continue
+          }
+        }
+        directories.push(directory)
+      }
+    }
+    return packages.sort((a, b) =>
+      compareStrings(a.manifest.name, b.manifest.name),
+    )
+  })
+
+  const sources = Effect.fnUntraced(function* (directory: string) {
+    const files: Array<string> = []
+    const directories = [directory]
+    for (const current of directories) {
+      for (const entry of yield* listEntries(current)) {
+        if (entry.type === "Directory") {
+          directories.push(path.join(current, entry.name))
+        } else if (entry.type === "File" && isTypeScriptSource(entry.name)) {
+          files.push(path.join(current, entry.name))
+        }
+      }
+    }
+    return files
+  })
+
+  const exportedModules = Effect.fnUntraced(function* ({
+    directory,
+    manifest,
+  }: PackageInfo) {
+    const exports = normalizeExportEntries(manifest.exports)
+    const blocked: Array<RegExp> = []
+    for (const [pattern, target] of exports) {
+      if (target === null) {
+        blocked.push(yield* patternMatcher(pattern))
+      }
+    }
+    const files = new Map(
+      (yield* sources(directory)).map((source) => [
+        source,
+        "./" + relative(directory, source),
+      ]),
+    )
+    const modules = new Map<string, ModuleInfo>()
+    const add = Effect.fnUntraced(function* (
+      candidate: string,
+      source: string,
+    ) {
+      if (blocked.some((pattern) => pattern.test(candidate))) {
+        return
+      }
+      const exportPath = yield* decodeExport(candidate)
+      const outputPath = Domain.modulePath(exportPath)
+      const existing = modules.get(outputPath)
+      if (existing) {
+        if (existing.source !== source) {
+          return yield* new GenerateError({
+            message: `${exportPath} and ${existing.exportPath} both map to ${outputPath}.json`,
+          })
+        }
+        return
+      }
+      modules.set(outputPath, { source, exportPath, outputPath })
+    })
+    for (const [pattern, target] of exports) {
+      for (const source of sourceTargets(target)) {
+        if (pattern.includes("*") !== source.includes("*")) {
+          continue
+        }
+        if (!source.includes("*")) {
+          const absolute = path.resolve(directory, source)
+          if (files.has(absolute)) {
+            yield* add(pattern, absolute)
+          }
+          continue
+        }
+        const matchSource = yield* patternMatcher(source)
+        for (const [absolute, name] of files) {
+          const match = matchSource.exec(name)
+          if (match) {
+            yield* add(pattern.replaceAll("*", match[1]), absolute)
+          }
+        }
+      }
+    }
+    return [...modules.values()].sort((a, b) =>
+      compareStrings(a.exportPath, b.exportPath),
+    )
+  })
+
+  const discoverModules = Effect.fn("Generate.discoverModules")(function* (
+    info: PackageInfo,
+  ) {
+    const candidates = yield* exportedModules(info)
+    const { manifest } = info
+    const modules: Array<ModuleInfo> = []
+    const barrels: Array<ModuleInfo> = []
+    const excluded = excludedModuleExports.get(manifest.name)
+    for (const module of candidates) {
+      if (excluded?.has(module.exportPath) || isInternalModule(module)) {
+        continue
+      }
+      if (module.outputPath === "manifest") {
+        return yield* new GenerateError({
+          message:
+            manifest.name +
+            " exports a module which would overwrite its generated manifest",
+        })
+      }
+      const source = yield* fs.readFileString(module.source)
+      if (isBarrelModule(module, source)) {
+        barrels.push(module)
+      } else {
+        modules.push(module)
+      }
+    }
+    return {
+      modules,
+      barrels,
+      excluded: candidates.length - modules.length - barrels.length,
+    }
+  })
+
+  const generateModules = Effect.fn("Generate.generateModules")(function* (
+    info: PackageInfo,
+    modules: ReadonlyArray<ModuleInfo>,
+    barrels: ReadonlyArray<ModuleInfo>,
+    channel: Channel,
+    directory: string,
+  ) {
+    const { name } = info.manifest
+    const tsconfig = path.join(info.directory, "tsconfig.json")
+    yield* fs.access(tsconfig, { readable: true })
+    const failure = (cause: unknown) =>
+      new GenerateError({
+        message: "Unable to initialize TypeDoc for " + name,
+        cause,
+      })
+    const app = yield* Effect.tryPromise({
+      try: () =>
+        TypeDoc.Application.bootstrap({
+          name,
+          entryPoints: modules.map(({ source }) => source),
+          entryPointStrategy: "resolve",
+          tsconfig,
+          basePath: channel.repository,
+          displayBasePath: channel.repository,
+          alwaysCreateEntryPointModule: true,
+          excludeInternal: true,
+          excludePrivate: true,
+          excludeProtected: true,
+          blockTags: [...TypeDoc.OptionDefaults.blockTags, "@stability"],
+          inlineTags: [...TypeDoc.OptionDefaults.inlineTags, "@see"],
+          // The checkout may use TypeScript 7 while TypeDoc still requires 6.
+          skipErrorChecking: true,
+          gitRevision: channel.revision,
+          pretty: false,
+          validation: {
+            invalidLink: false,
+            notDocumented: false,
+            notExported: false,
+          },
+        }),
+      catch: failure,
+    })
+    const logger = new TypeDocLogger()
+    app.logger = logger
+    yield* Effect.addFinalizer(() => logger.flush)
+    const entries = yield* Effect.try({
+      try: () => app.getEntryPoints(),
+      catch: failure,
+    })
+    if (!entries) {
+      return yield* new GenerateError({
+        message: "TypeDoc could not resolve the entry points for " + name,
+      })
+    }
+    yield* Effect.tryPromise({
+      try: () => app.initializeRepositories(entries),
+      catch: failure,
+    })
+    const bySource = new Map(
+      entries.map((entry) => [path.resolve(entry.sourceFile.fileName), entry]),
+    )
+    const cwd = TypeDoc.normalizePath(path.resolve("."))
+    // Entry points share a mutable TypeDoc application. Keep conversions ordered.
+    return yield* Effect.forEach(
+      modules,
+      Effect.fnUntraced(function* (module) {
+        const entry = bySource.get(module.source)
+        if (!entry) {
+          return yield* new GenerateError({
+            message:
+              "TypeDoc did not create an entry point for " + module.source,
+          })
+        }
+        const { bytes, fingerprint } = yield* Effect.try({
+          try: () => {
+            entry.displayName =
+              module.exportPath === "."
+                ? name
+                : name + "/" + module.exportPath.slice(2)
+            const project = app.converter.convert([entry])
+            attachLeadingModuleComment(
+              app,
+              project,
+              module.source,
+              entry.sourceFile.text,
+            )
+            app.validate(project)
+            const reflection = app.serializer.projectToObject(project, cwd)
+            return {
+              bytes: JSON.stringify(reflection) + "\n",
+              fingerprint: Project.fingerprint(reflection),
+            }
+          },
+          catch: (cause) =>
+            new GenerateError({
+              message: "Unable to convert " + module.source,
+              cause,
+            }),
+        })
+        const json = module.outputPath + ".json"
+        const target = path.join(directory, json)
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+        yield* fs.writeFileString(target, bytes)
+        return {
+          export: module.exportPath,
+          source: relative(info.directory, module.source),
+          json,
+          sha256: Digest.digest(bytes),
+          fingerprint,
+          barrel: nearestBarrel(module.exportPath, barrels)?.exportPath,
+        }
+      }),
+    )
+  }, Effect.scoped)
+
+  const generatePackage = Effect.fn("Generate.generatePackage")(function* (
+    info: PackageInfo,
+    channel: Channel,
+  ) {
+    const { manifest } = info
+    const { modules, barrels, excluded } = yield* discoverModules(info)
+    if (modules.length === 0 && barrels.length === 0) {
+      return
+    }
+    const name = yield* packagePath(manifest.name)
+    const directory = path.join(channel.output, name)
+    yield* fs.makeDirectory(directory, { recursive: true })
+    yield* Effect.logInfo("Generating package", {
+      modules: modules.length,
+      barrels: barrels.length,
+      excluded,
+    })
+    const generated =
+      modules.length === 0
+        ? []
+        : yield* generateModules(info, modules, barrels, channel, directory)
+    const sourceDirectory = relative(channel.repository, info.directory)
+    yield* writeManifest(directory, {
+      schemaVersion: 3,
+      channel: channel.version,
+      name,
+      version: manifest.version,
+      revision: channel.revision,
+      description:
+        typeof manifest.description === "string" && manifest.description
+          ? manifest.description
+          : name,
+      npmUrl: "https://www.npmjs.com/package/" + name,
+      sourceDirectory,
+      sourceUrl: `https://github.com/${Domain.EffectRepository}/tree/${channel.revision}/${sourceDirectory}`,
+      barrels: barrels.map((barrel) => ({
+        export: barrel.exportPath,
+        source: relative(info.directory, barrel.source),
+      })),
+      modules: generated,
+    })
+    return {
+      name,
+      version: manifest.version,
+      manifest: name + "/manifest.json",
+    }
+  })
+
+  const checkOutput = Effect.fnUntraced(function* (output: string) {
+    if (!(yield* fs.exists(output))) {
+      return false
+    }
+    if ((yield* fs.lstat(output)).type !== "Directory") {
+      return yield* new GenerateError({
+        message: "Output path exists and is not a directory: " + output,
+      })
+    }
+    const entries = yield* fs.readDirectoryEntries(output)
+    if (
+      entries.length &&
+      !entries.some(
+        (entry) => entry.name === outputMarker && entry.type === "File",
+      )
+    ) {
+      return yield* new GenerateError({
+        message:
+          "Refusing to replace an existing directory not created by this generator: " +
+          output,
+      })
+    }
+    return true
+  })
+
+  // Stage on the same filesystem. Keep the previous snapshot until the new one is complete.
+  const install = Effect.fn("Generate.install")(function* (
+    temp: string,
+    output: string,
+  ) {
+    if (!(yield* checkOutput(output))) {
+      return yield* fs.rename(temp, output)
+    }
+    const previous = temp + ".previous"
+    yield* fs.rename(output, previous)
+    yield* fs
+      .rename(temp, output)
+      .pipe(Effect.tapError(() => fs.rename(previous, output)))
+    yield* fs.remove(previous, { recursive: true })
+  }, Effect.uninterruptible)
+
+  const run = Effect.fn("Generate.run")(function* (options: GenerateOptions) {
+    const version = yield* decodeChannel(options.version)
+    const repository = path.resolve(website, options.repository ?? "../effect")
+    const output = path.resolve(
+      website,
+      options.output ?? "apps/web/.data/api-reference/" + version,
+    )
+    if (
+      output === path.parse(output).root ||
+      output === website ||
+      output === repository
+    ) {
+      return yield* new GenerateError({
+        message: "Refusing to replace unsafe output directory: " + output,
+      })
+    }
+    yield* checkOutput(output)
+    const head = yield* runner.run(
+      "git",
+      ["rev-parse", "--verify", "HEAD^{commit}"],
+      { cwd: repository },
+    )
+    const revision = yield* decodeRevision(head.trim())
+    const packagesDirectory = path.join(repository, "packages")
+    const packages = (yield* discoverPackages(packagesDirectory)).filter(
       ({ manifest }) =>
         options.package === undefined || manifest.name === options.package,
     )
-    .sort((left, right) =>
-      compareStrings(left.manifest.name, right.manifest.name),
-    )
-
-  if (packages.length === 0) {
-    const suffix =
-      options.package === undefined
-        ? ""
-        : ` matching ${JSON.stringify(options.package)}`
-    throw new Error(
-      `No public packages with export maps were found${suffix} in ${packagesDirectory}`,
-    )
-  }
-
-  const release = packages.find((pkg) => pkg.manifest.name === "effect")
-    ?.manifest.version
-  if (
-    release !== undefined &&
-    !ReleaseVersion.belongsTo(options.version, release)
-  ) {
-    throw new Error("Effect package version does not match " + options.version)
-  }
-  prepareOutputDirectory(outputDirectory)
-  const packageManifests = []
-
-  for (const packageInfo of packages) {
-    const discoveredModules = discoverModules(
-      packageInfo.directory,
-      packageInfo.manifest.exports,
-    )
-    const excludedExports =
-      excludedModuleExports.get(packageInfo.manifest.name) ?? new Set()
-    const slowModules = discoveredModules.filter(({ exportPath }) =>
-      excludedExports.has(exportPath),
-    )
-    const internalModules = discoveredModules.filter(isInternalModule)
-    const includedModules = discoveredModules
-      .filter(({ exportPath }) => !excludedExports.has(exportPath))
-      .filter((module) => !isInternalModule(module))
-    if (includedModules.length === 0) {
-      continue
+    if (packages.length === 0) {
+      const suffix =
+        options.package === undefined
+          ? ""
+          : " matching " + JSON.stringify(options.package)
+      return yield* new GenerateError({
+        message:
+          "No public packages with export maps were found" +
+          suffix +
+          " in " +
+          packagesDirectory,
+      })
     }
-    if (includedModules.some(({ outputPath }) => outputPath === "manifest")) {
-      throw new Error(
-        `${packageInfo.manifest.name} exports a module which would overwrite its generated manifest`,
+    const release = packages.find((pkg) => pkg.manifest.name === "effect")
+      ?.manifest.version
+    if (release !== undefined && !ReleaseVersion.belongsTo(version, release)) {
+      return yield* new GenerateError({
+        message: "Effect package version does not match " + version,
+      })
+    }
+    const directory = path.dirname(output)
+    yield* fs.makeDirectory(directory, { recursive: true })
+    const staging = yield* fs.makeTempDirectoryScoped({
+      directory,
+      prefix: ".api-reference-",
+    })
+    yield* fs.writeFileString(path.join(staging, outputMarker), "")
+    const channel = { version, revision, repository, output: staging }
+    const manifests = []
+    for (const info of packages) {
+      const manifest = yield* generatePackage(info, channel).pipe(
+        Effect.annotateLogs({ package: info.manifest.name }),
       )
+      if (manifest) {
+        manifests.push(manifest)
+      }
     }
-
-    const barrels = includedModules.filter(isBarrelModule)
-    const modules = includedModules.filter((module) => !isBarrelModule(module))
-
-    console.log(
-      `Generating ${packageInfo.manifest.name} (${modules.length} modules, ${barrels.length} barrels excluded, ${internalModules.length} internal modules excluded, ${slowModules.length} slow modules excluded)`,
-    )
-    const generatedModules =
-      modules.length === 0
-        ? []
-        : await generatePackage(
-            packageInfo,
-            modules,
-            barrels,
-            repositoryDirectory,
-            outputDirectory,
-            revision,
-          )
-    const packageOutputDirectory = packageOutputPath(
-      outputDirectory,
-      packageInfo.manifest.name,
-    )
-    const sourceDirectory = toPosixPath(
-      relative(repositoryDirectory, packageInfo.directory),
-    )
-    const packageManifest = {
-      schemaVersion: 3,
-      channel: options.version,
-      name: packageInfo.manifest.name,
-      version: packageInfo.manifest.version,
+    yield* writeManifest(staging, {
+      datasetSchemaVersion: 1,
+      repository: Domain.EffectRepository,
+      release,
+      channel: version,
+      typedocVersion: TypeDoc.Application.VERSION,
+      typedocSchemaVersion: "2.0",
       revision,
-      description:
-        typeof packageInfo.manifest.description === "string"
-          ? packageInfo.manifest.description
-          : packageInfo.manifest.name,
-      npmUrl: `https://www.npmjs.com/package/${packageInfo.manifest.name}`,
-      sourceDirectory,
-      sourceUrl: `https://github.com/${Domain.EffectRepository}/tree/${revision}/${sourceDirectory}`,
-      barrels: barrels.map((barrel) => ({
-        export: barrel.exportPath,
-        source: toPosixPath(relative(packageInfo.directory, barrel.source)),
-      })),
-      modules: generatedModules,
-    }
-
-    writeJson(join(packageOutputDirectory, "manifest.json"), packageManifest)
-    packageManifests.push({
-      name: packageInfo.manifest.name,
-      version: packageInfo.manifest.version,
-      manifest: toPosixPath(
-        relative(
-          outputDirectory,
-          join(packageOutputDirectory, "manifest.json"),
-        ),
-      ),
+      packages: manifests,
     })
-  }
+    yield* install(staging, output)
+    yield* Effect.logInfo(`Generated ${manifests.length} packages in ${output}`)
+  }, Effect.scoped)
+  return Generate.of({ run })
+})
 
-  writeJson(join(outputDirectory, "manifest.json"), {
-    datasetSchemaVersion: 1,
-    repository: Domain.EffectRepository,
-    release,
-    channel: options.version,
-    typedocVersion: Application.VERSION,
-    typedocSchemaVersion: "2.0",
-    revision,
-    packages: packageManifests,
-  })
+export const layer = Layer.effect(Generate, make).pipe(
+  Layer.provide(Process.layer),
+)
 
-  console.log(
-    `Generated ${packageManifests.length} packages in ${outputDirectory}`,
-  )
-}
+// TypeDoc emits diagnostics synchronously. Replay them in the package fiber
+// so callers retain their Effect logger, annotations and minimum log level.
+class TypeDocLogger extends TypeDoc.Logger {
+  private readonly messages: Array<Effect.Effect<void>> = []
 
-async function generatePackage(
-  packageInfo: PackageInfo,
-  modules: ReadonlyArray<ModuleInfo>,
-  barrels: ReadonlyArray<ModuleInfo>,
-  repository: string,
-  output: string,
-  revision: GitRevision,
-): Promise<Array<GeneratedModule>> {
-  const tsconfig = join(packageInfo.directory, "tsconfig.json")
-  accessSync(tsconfig, constants.R_OK)
-
-  const app = await Application.bootstrap({
-    name: packageInfo.manifest.name,
-    entryPoints: modules.map(({ source }) => source),
-    entryPointStrategy: "resolve",
-    tsconfig,
-    basePath: repository,
-    displayBasePath: repository,
-    alwaysCreateEntryPointModule: true,
-    excludeInternal: true,
-    excludePrivate: true,
-    excludeProtected: true,
-    blockTags: [...OptionDefaults.blockTags, "@stability"],
-    inlineTags: [...OptionDefaults.inlineTags, "@see"],
-    // Effect uses TypeScript 7, while TypeDoc currently requires TypeScript 6.
-    skipErrorChecking: true,
-    gitRevision: revision,
-    pretty: false,
-    validation: {
-      invalidLink: false,
-      notDocumented: false,
-      notExported: false,
-    },
-  })
-
-  const entryPoints = app.getEntryPoints()
-  if (entryPoints === undefined) {
-    throw new Error(
-      `TypeDoc could not resolve the entry points for ${packageInfo.manifest.name}`,
-    )
-  }
-
-  await app.initializeRepositories(entryPoints)
-
-  const entryPointsBySource = new Map(
-    entryPoints.map((entryPoint) => [
-      resolve(entryPoint.sourceFile.fileName),
-      entryPoint,
-    ]),
-  )
-  const packageDirectory = packageOutputPath(output, packageInfo.manifest.name)
-  const generated: Array<GeneratedModule> = []
-
-  for (const module of modules) {
-    const entryPoint = entryPointsBySource.get(resolve(module.source))
-    if (entryPoint === undefined) {
-      throw new Error(
-        `TypeDoc did not create an entry point for ${module.source}`,
-      )
+  override log(message: string, level: TypeDoc.LogLevel) {
+    super.log(message, level)
+    switch (level) {
+      case TypeDoc.LogLevel.Error:
+        this.messages.push(Effect.logError(message))
+        break
+      case TypeDoc.LogLevel.Warn:
+        this.messages.push(Effect.logWarning(message))
+        break
+      case TypeDoc.LogLevel.Info:
+        this.messages.push(Effect.logInfo(message))
+        break
+      case TypeDoc.LogLevel.Verbose:
+        this.messages.push(Effect.logDebug(message))
+        break
     }
-
-    entryPoint.displayName =
-      module.exportPath === "."
-        ? packageInfo.manifest.name
-        : `${packageInfo.manifest.name}/${module.exportPath.replace(/^\.\//, "")}`
-    const project = app.converter.convert([entryPoint])
-    attachLeadingModuleComment(app, project, module.source)
-    app.validate(project)
-
-    const jsonPath = join(packageDirectory, `${module.outputPath}.json`)
-    mkdirSync(dirname(jsonPath), { recursive: true })
-    const reflection = app.serializer.projectToObject(
-      project,
-      normalizePath(process.cwd()),
-    )
-    const bytes = JSON.stringify(reflection) + "\n"
-    writeFileSync(jsonPath, bytes)
-
-    generated.push({
-      export: module.exportPath,
-      source: toPosixPath(relative(packageInfo.directory, module.source)),
-      json: toPosixPath(relative(packageDirectory, jsonPath)),
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-      fingerprint: fingerprint(reflection),
-      barrel: nearestBarrel(module.exportPath, barrels)?.exportPath,
-    })
   }
 
-  return generated
+  get flush() {
+    return Effect.all(this.messages, { discard: true })
+  }
 }
 
 function attachLeadingModuleComment(
-  app: Application,
-  project: ProjectReflection,
+  app: TypeDoc.Application,
+  project: TypeDoc.ProjectReflection,
   sourcePath: string,
+  source: string,
 ): void {
   // Effect uses untagged leading JSDoc for module docs, while TypeDoc requires an explicit file tag.
   const moduleReflection = project.children?.find(
-    (reflection) => reflection.kind === ReflectionKind.Module,
+    (reflection) => reflection.kind === TypeDoc.ReflectionKind.Module,
   )
   if (
     moduleReflection === undefined ||
@@ -352,7 +621,6 @@ function attachLeadingModuleComment(
     return
   }
 
-  const source = readFileSync(sourcePath, "utf8")
   const match = /^\s*\/\*\*([\s\S]*?)\*\//.exec(source)
   if (match === null) {
     return
@@ -365,19 +633,19 @@ function attachLeadingModuleComment(
 
   const parseMarkdown = (text: string) =>
     app.converter.parseRawComment(
-      new MinimalSourceFile(text, normalizePath(sourcePath)),
+      new TypeDoc.MinimalSourceFile(text, TypeDoc.normalizePath(sourcePath)),
       project.files,
     ).content
-  const comment = new Comment(
+  const comment = new TypeDoc.Comment(
     parseMarkdown(parsed.summary),
     parsed.tags
       .filter(({ tag }) => tag !== "@module" && tag !== "@packageDocumentation")
       .map(
         ({ tag, content }) =>
-          new CommentTag(`@${tag.slice(1)}`, parseMarkdown(content)),
+          new TypeDoc.CommentTag(`@${tag.slice(1)}`, parseMarkdown(content)),
       ),
   )
-  comment.sourcePath = normalizePath(sourcePath)
+  comment.sourcePath = TypeDoc.normalizePath(sourcePath)
   moduleReflection.comment = comment
   app.converter.resolveLinks(comment, moduleReflection)
 }
@@ -423,131 +691,7 @@ function splitJsDocComment(comment: string): {
   }
 }
 
-function discoverPackages(directory: string): Array<PackageInfo> {
-  const packages: Array<PackageInfo> = []
-
-  for (const entry of sortedDirectoryEntries(directory)) {
-    if (!entry.isDirectory() || ignoredDirectoryNames.has(entry.name)) {
-      continue
-    }
-
-    const childDirectory = join(directory, entry.name)
-    const manifestPath = join(childDirectory, "package.json")
-
-    try {
-      const manifest = readJson(manifestPath)
-      if (
-        Predicate.isObject(manifest) &&
-        typeof manifest.name === "string" &&
-        typeof manifest.version === "string"
-      ) {
-        packages.push({
-          directory: childDirectory,
-          manifest: {
-            name: manifest.name,
-            version: manifest.version,
-            private: manifest.private,
-            exports: manifest.exports,
-            description: manifest.description,
-          },
-        })
-        continue
-      }
-    } catch (error) {
-      if (
-        !Predicate.isObject(error) ||
-        !("code" in error) ||
-        error.code !== "ENOENT"
-      ) {
-        throw error
-      }
-    }
-
-    packages.push(...discoverPackages(childDirectory))
-  }
-
-  return packages
-}
-
-function discoverModules(
-  packageDirectory: string,
-  exportsField: unknown,
-): Array<ModuleInfo> {
-  const exportEntries = normalizeExportEntries(exportsField)
-  const blockedExports = exportEntries
-    .filter(([, target]) => target === null)
-    .map(([exportPath]) => exportPath)
-  const sourceFiles = listFiles(packageDirectory)
-    .map((path) => ({
-      absolute: path,
-      relative: `./${toPosixPath(relative(packageDirectory, path))}`,
-    }))
-    .filter(({ relative: path }) => isTypeScriptSource(path))
-  const modules = new Map<string, ModuleInfo>()
-
-  for (const [exportPattern, target] of exportEntries) {
-    if (target === null) {
-      continue
-    }
-
-    for (const targetPattern of sourceTargets(target)) {
-      if (exportPattern.includes("*") !== targetPattern.includes("*")) {
-        continue
-      }
-
-      if (targetPattern.includes("*")) {
-        const targetMatcher = patternMatcher(targetPattern)
-
-        for (const sourceFile of sourceFiles) {
-          const match = targetMatcher.exec(sourceFile.relative)
-          if (match === null) {
-            continue
-          }
-
-          const exportPath = exportPattern.replaceAll("*", match[1])
-          addModule(modules, blockedExports, exportPath, sourceFile.absolute)
-        }
-      } else {
-        const source = resolve(packageDirectory, targetPattern)
-        if (isTypeScriptSource(targetPattern) && isFile(source)) {
-          addModule(modules, blockedExports, exportPattern, source)
-        }
-      }
-    }
-  }
-
-  return [...modules.values()].sort((left, right) =>
-    compareStrings(left.exportPath, right.exportPath),
-  )
-}
-
-function addModule(
-  modules: Map<string, ModuleInfo>,
-  blockedExports: ReadonlyArray<string>,
-  exportPath: string,
-  source: string,
-): void {
-  if (blockedExports.some((pattern) => patternMatches(pattern, exportPath))) {
-    return
-  }
-
-  const outputPath = Domain.modulePath(Domain.ModuleExport.make(exportPath))
-
-  const existing = modules.get(outputPath)
-  if (existing !== undefined) {
-    if (existing.source !== source) {
-      throw new Error(
-        `${exportPath} and ${existing.exportPath} both map to ${outputPath}.json`,
-      )
-    }
-    return
-  }
-
-  modules.set(outputPath, { exportPath, outputPath, source })
-}
-
-function isBarrelModule(module: ModuleInfo): boolean {
-  const source = readFileSync(module.source, "utf8")
+function isBarrelModule(module: ModuleInfo, source: string): boolean {
   if (source.includes("@barrel:")) {
     return true
   }
@@ -620,114 +764,24 @@ function sourceTargets(target: unknown): Array<string> {
   return []
 }
 
-function listFiles(directory: string): Array<string> {
-  const files: Array<string> = []
-
-  for (const entry of sortedDirectoryEntries(directory)) {
-    if (ignoredDirectoryNames.has(entry.name)) {
-      continue
-    }
-
-    const path = join(directory, entry.name)
-    if (entry.isDirectory()) {
-      files.push(...listFiles(path))
-    } else if (entry.isFile()) {
-      files.push(path)
-    }
-  }
-
-  return files
-}
-
-function patternMatcher(pattern: string): RegExp {
+function patternMatcher(pattern: string) {
   const parts = pattern.split("*")
-  if (parts.length !== 2) {
-    throw new Error(
-      `Only one wildcard is supported in package export patterns: ${pattern}`,
+  if (parts.length > 2) {
+    return Effect.fail(
+      new GenerateError({
+        message:
+          "Only one wildcard is supported in package export patterns: " +
+          pattern,
+      }),
     )
   }
-  return new RegExp(`^${escapeRegExp(parts[0])}(.*)${escapeRegExp(parts[1])}$`)
-}
-
-function patternMatches(pattern: string, value: string): boolean {
-  return pattern.includes("*")
-    ? patternMatcher(pattern).test(value)
-    : pattern === value
-}
-
-function assertDirectory(path: string, label: string): void {
-  if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error(`${label} does not exist or is not a directory: ${path}`)
-  }
-}
-
-function assertSafeOutputDirectory(
-  path: string,
-  repositoryDirectory: string,
-): void {
-  if (
-    !isAbsolute(path) ||
-    path === resolve(path, sep) ||
-    path === websiteDirectory ||
-    path === repositoryDirectory
-  ) {
-    throw new Error(`Refusing to replace unsafe output directory: ${path}`)
-  }
-}
-
-function prepareOutputDirectory(path: string): void {
-  const status = statSync(path, { throwIfNoEntry: false })
-  if (status !== undefined) {
-    if (!status.isDirectory()) {
-      throw new Error(`Output path exists and is not a directory: ${path}`)
-    }
-    if (!isFile(join(path, outputMarker)) && readdirSync(path).length > 0) {
-      throw new Error(
-        `Refusing to replace an existing directory not created by this generator: ${path}`,
-      )
-    }
-    rmSync(path, { recursive: true })
-  }
-
-  mkdirSync(path, { recursive: true })
-  writeFileSync(join(path, outputMarker), "")
-}
-
-function packageOutputPath(output: string, packageName: string): string {
-  const parts = packageName.split("/")
-  if (parts.some((part) => part === "" || part === "." || part === "..")) {
-    throw new Error(
-      `Cannot derive a safe output path from package name ${JSON.stringify(packageName)}`,
-    )
-  }
-  return join(output, ...parts)
-}
-
-function readJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, "utf8"))
-}
-
-function writeJson(path: string, value: unknown): void {
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`)
-}
-
-function sortedDirectoryEntries(directory: string) {
-  return readdirSync(directory, { withFileTypes: true }).sort((left, right) =>
-    compareStrings(left.name, right.name),
+  return Effect.succeed(
+    new RegExp("^" + parts.map(escapeRegExp).join("(.*)") + "$"),
   )
-}
-
-function isFile(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() === true
 }
 
 function isTypeScriptSource(path: string): boolean {
   return /(?<!\.d)\.(?:[cm]?ts|tsx)$/.test(path)
-}
-
-function toPosixPath(path: string): string {
-  return path.split(sep).join("/")
 }
 
 function escapeRegExp(value: string): string {
@@ -737,53 +791,3 @@ function escapeRegExp(value: string): string {
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
 }
-
-export class GenerateError extends Data.TaggedError("GenerateError")<{
-  readonly message: string
-  readonly cause: unknown
-}> {}
-
-export class Generate extends Context.Service<
-  Generate,
-  {
-    readonly run: (
-      options: GenerateOptions,
-    ) => Effect.Effect<void, GenerateError>
-  }
->()("@website/api-reference/Generate", {
-  make: Effect.gen(function* () {
-    const runner = yield* CommandRunner
-    return {
-      run: Effect.fn("Generate.run")(
-        function* (options: GenerateOptions) {
-          const cwd = resolve(
-            websiteDirectory,
-            options.repository ?? "../effect",
-          )
-          const head = yield* runner.run(
-            "git",
-            ["rev-parse", "--verify", "HEAD^{commit}"],
-            { cwd },
-          )
-          const revision = yield* Schema.decodeEffect(GitRevision)(head.trim())
-          yield* Effect.tryPromise(() => generate(options, revision))
-        },
-        (effect, options) =>
-          Effect.mapError(
-            effect,
-            (cause) =>
-              new GenerateError({
-                message:
-                  "Unable to generate API reference data for " +
-                  options.version,
-                cause,
-              }),
-          ),
-      ),
-    }
-  }),
-}) {}
-
-export const layer = Layer.effect(Generate, Generate.make).pipe(
-  Layer.provide(layerCommandRunner),
-)

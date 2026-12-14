@@ -51,7 +51,6 @@ export default defineConfig({
       {
         files: [
           "**/scripts/**",
-          "packages/api-reference/src/Generate.ts",
           "apps/web/src/lib/incremental-build-report.ts",
         ],
         rules: { "eslint/no-console": "off" },
