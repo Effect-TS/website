@@ -74,7 +74,7 @@ const chunkOptions = (declaration: ApiDeclaration) => ({
 })
 
 const fencedContents = (text: string): Array<string> =>
-  Array.from(text.matchAll(/```typescript\n([\s\S]*?)\n```/g), (m) => m[1]!)
+  Array.from(text.matchAll(/```typescript\n([\s\S]*?)\n```/g), (m) => m[1])
 
 test("splitText fragments are bounded and rejoin to the original text", () => {
   const text = [

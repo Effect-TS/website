@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/collapsible"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
-  EmbedState,
+  type EmbedState,
   getPlaybackTimeSeconds,
   useEmbedManager,
 } from "@/features/youtube-embed"

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Semaphore from "effect/Semaphore"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
-import * as Atom from "effect/reactivity/Atom"
+import type * as Atom from "effect/reactivity/Atom"
 import * as AtomHttpApi from "effect/reactivity/AtomHttpApi"
 import { MotwVoteApi } from "./api"
 

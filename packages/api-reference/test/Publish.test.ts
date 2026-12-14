@@ -10,9 +10,8 @@ import {
 import { R2, StorageError } from "../src/R2.ts"
 import { CommandRunner } from "../src/Process.ts"
 import { Manifest } from "../src/Dataset.ts"
-import { RenderId } from "../src/Release.ts"
+import { RenderId, type Catalog, pageKey } from "../src/Release.ts"
 import { digest } from "../src/Digest.ts"
-import { type Catalog, pageKey } from "../src/Release.ts"
 
 layer(NodeServices.layer)("Publish", (it) => {
   it.effect(

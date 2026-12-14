@@ -127,15 +127,15 @@ describe("votes", () => {
   test("a vote that starts while another runs is dropped", async () => {
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, pool!)
-    registry.set(toggleAtom, { ...pool!, id: "effect/Other", name: "Other" })
-    registry.set(pickAtom, index[1]!)
+    registry.set(toggleAtom, pool)
+    registry.set(toggleAtom, { ...pool, id: "effect/Other", name: "Other" })
+    registry.set(pickAtom, index[1])
     await sleep(300)
     assert.equal(posts.length, 1)
-    assert.equal(posts[0]!.id, "effect/Pool")
-    assert.equal(posts[0]!.token, "token")
+    assert.equal(posts[0].id, "effect/Pool")
+    assert.equal(posts[0].token, "token")
     assert.equal(removed, 1)
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(300)
     assert.equal(posts.length, 2)
   })
@@ -143,11 +143,11 @@ describe("votes", () => {
   test("a vote that is removed sends no token", async () => {
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, { ...pool!, voted: true })
+    registry.set(toggleAtom, { ...pool, voted: true })
     await sleep(300)
     assert.equal(posts.length, 1)
-    assert.equal(posts[0]!.path, "/api/motw-vote/unvote")
-    assert.isFalse("token" in posts[0]!)
+    assert.equal(posts[0].path, "/api/motw-vote/unvote")
+    assert.isFalse("token" in posts[0])
   })
 
   test("a refusal becomes a message", async () => {
@@ -158,7 +158,7 @@ describe("votes", () => {
       )
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(300)
     assert.deepEqual(registry.get(messageAtom), {
       tone: "error",
@@ -170,7 +170,7 @@ describe("votes", () => {
     const registry = setup()
     registry.set(coveredAtom, ["effect/Cause"])
     await loaded(registry)
-    registry.set(pickAtom, index[1]!)
+    registry.set(pickAtom, index[1])
     await sleep(100)
     assert.equal(posts.length, 0)
     assert.equal(
@@ -184,7 +184,7 @@ describe("feedback", () => {
   test("adding from a row says so", async () => {
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(300)
     assert.deepEqual(registry.get(messageAtom), {
       tone: "ok",
@@ -197,7 +197,7 @@ describe("feedback", () => {
   test("removing a vote says so, like adding does", async () => {
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, { ...pool!, voted: true })
+    registry.set(toggleAtom, { ...pool, voted: true })
     await sleep(300)
     assert.deepEqual(registry.get(messageAtom), {
       tone: "ok",
@@ -211,7 +211,7 @@ describe("feedback", () => {
     const registry = setup()
     await loaded(registry)
     assert.isFalse(registry.get(addedAtom))
-    registry.set(pickAtom, index[0]!)
+    registry.set(pickAtom, index[0])
     await sleep(300)
     assert.isTrue(registry.get(addedAtom))
     assert.deepEqual(registry.get(messageAtom), {
@@ -227,12 +227,12 @@ describe("the Suggest button", () => {
   test("is busy for a suggestion, not for a row", async () => {
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(20)
     assert.isTrue(registry.get(votingAtom))
     assert.isFalse(registry.get(suggestingAtom))
     await sleep(300)
-    registry.set(pickAtom, index[1]!)
+    registry.set(pickAtom, index[1])
     await sleep(20)
     assert.isTrue(registry.get(suggestingAtom))
     await sleep(400)
@@ -242,10 +242,10 @@ describe("the Suggest button", () => {
   test("drops its confirmation when a row is toggled", async () => {
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(pickAtom, index[0]!)
+    registry.set(pickAtom, index[0])
     await sleep(300)
     assert.isTrue(registry.get(addedAtom))
-    registry.set(toggleAtom, { ...pool!, voted: true })
+    registry.set(toggleAtom, { ...pool, voted: true })
     await sleep(300)
     assert.isFalse(registry.get(addedAtom))
   })
@@ -261,12 +261,12 @@ describe("when something goes wrong", () => {
     networkDown = true
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(300)
     assert.deepEqual(registry.get(messageAtom), generic)
     assert.isFalse(registry.get(votingAtom))
     assert.isFalse(registry.get(addedAtom))
-    const row = (await loaded(registry))[0]!
+    const row = (await loaded(registry))[0]
     assert.equal(row.votes, 3)
     assert.isFalse(row.voted)
   })
@@ -275,15 +275,15 @@ describe("when something goes wrong", () => {
     reply = () => new Response("boom", { status: 500 })
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(300)
     assert.deepEqual(registry.get(messageAtom), generic)
     reply = (body) => Response.json({ id: body.id, votes: 4, voted: true })
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(300)
     assert.equal(posts.length, 2)
     assert.equal(registry.get(messageAtom)?.tone, "ok")
-    assert.equal((await loaded(registry))[0]!.votes, 4)
+    assert.equal((await loaded(registry))[0].votes, 4)
   })
 
   test("a removal that fails keeps the vote and says so", async () => {
@@ -293,10 +293,10 @@ describe("when something goes wrong", () => {
         : Response.json({ id: "effect/Pool", votes: 3, voted: true })
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, { ...pool!, voted: true })
+    registry.set(toggleAtom, { ...pool, voted: true })
     await sleep(300)
     assert.deepEqual(registry.get(messageAtom), generic)
-    assert.equal(posts[0]!.path, "/api/motw-vote/unvote")
+    assert.equal(posts[0].path, "/api/motw-vote/unvote")
     assert.isFalse(registry.get(votingAtom))
   })
 
@@ -313,7 +313,7 @@ describe("when something goes wrong", () => {
     )
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(300)
     assert.equal(posts.length, 0)
     assert.equal(registry.get(messageAtom)?.tone, "error")
@@ -329,7 +329,7 @@ describe("when something goes wrong", () => {
       )
     const registry = setup()
     const [pool] = await loaded(registry)
-    registry.set(toggleAtom, pool!)
+    registry.set(toggleAtom, pool)
     await sleep(300)
     assert.deepEqual(registry.get(messageAtom), {
       tone: "error",
@@ -341,7 +341,7 @@ describe("when something goes wrong", () => {
     networkDown = true
     const registry = setup()
     await loaded(registry)
-    registry.set(pickAtom, index[1]!)
+    registry.set(pickAtom, index[1])
     await sleep(300)
     assert.deepEqual(registry.get(messageAtom), generic)
     assert.isFalse(registry.get(addedAtom))

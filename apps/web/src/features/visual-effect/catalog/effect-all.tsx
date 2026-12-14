@@ -1,4 +1,4 @@
-import * as Duration from "effect/Duration"
+import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as String from "effect/String"
 import { VisualEffectSegmentedControl } from "@/features/visual-effect/components/VisualEffectSegmentedControl"

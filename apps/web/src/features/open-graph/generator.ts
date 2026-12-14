@@ -13,10 +13,7 @@ export class OpenGraphGenerator extends Context.Service<
     readonly generate: (
       slug: string,
       requestUrl: URL,
-    ) => Effect.Effect<
-      Uint8Array<ArrayBufferLike>,
-      MetadataNotFound | OpenGraphError
-    >
+    ) => Effect.Effect<Uint8Array, MetadataNotFound | OpenGraphError>
   }
 >()("website/OpenGraphGenerator") {}
 

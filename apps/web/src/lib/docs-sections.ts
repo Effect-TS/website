@@ -35,7 +35,7 @@ const onboardingConfig = async (version: string) =>
 async function guidesItems(
   version: string,
   currentId: string,
-): Promise<DocsSidebarItem[]> {
+): Promise<Array<DocsSidebarItem>> {
   const onboardingIds = new Set(
     (await onboardingConfig(version)).flatMap((group) =>
       group.items.map((ref) => ref.id),
@@ -48,8 +48,8 @@ async function guidesItems(
   ): number =>
     entryOrder(a) - entryOrder(b) || entryLabel(a).localeCompare(entryLabel(b))
 
-  const roots: CollectionEntry<"docs">[] = []
-  const byDir = new Map<string, CollectionEntry<"docs">[]>()
+  const roots: Array<CollectionEntry<"docs">> = []
+  const byDir = new Map<string, Array<CollectionEntry<"docs">>>()
   for (const entry of await getCollection("docs")) {
     if (!entry.id.startsWith(`${version}/`) || onboardingIds.has(entry.id))
       continue
@@ -96,7 +96,7 @@ async function guidesItems(
 // prev/next navigation.
 export function flattenDocsItems(
   items: ReadonlyArray<DocsSidebarItem>,
-): CollectionEntry<"docs">[] {
+): Array<CollectionEntry<"docs">> {
   return items.flatMap((item) =>
     item.kind === "entry" ? [item.entry] : [...item.entries],
   )
@@ -128,7 +128,7 @@ export async function buildDocsSidebar(
   currentId: string,
 ): Promise<{
   readonly section: DocsNavSection
-  readonly items: DocsSidebarItem[]
+  readonly items: Array<DocsSidebarItem>
 }> {
   const config = await onboardingConfig(version)
   const isOnboarding = config.some((group) =>

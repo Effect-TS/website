@@ -85,9 +85,9 @@ test("desktop features the latest module beside the three before it", async ({
   for (const rect of recentBoxes) {
     expect(rect.x).toBeGreaterThanOrEqual(right(featuredBox))
   }
-  expect(Math.abs(recentBoxes[0]!.y - featuredBox.y)).toBeLessThanOrEqual(2)
+  expect(Math.abs(recentBoxes[0].y - featuredBox.y)).toBeLessThanOrEqual(2)
   expect(
-    Math.abs(bottom(recentBoxes[2]!) - bottom(featuredBox)),
+    Math.abs(bottom(recentBoxes[2]) - bottom(featuredBox)),
   ).toBeLessThanOrEqual(2)
 
   // Newest first, numbered consecutively.
@@ -332,7 +332,7 @@ test("small text in the modules keeps readable contrast at rest", async ({
         context.fillRect(0, 0, 1, 1)
       }
       const [r, g, b] = context.getImageData(0, 0, 1, 1).data
-      return 0.2126 * channel(r!) + 0.7152 * channel(g!) + 0.0722 * channel(b!)
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
     }
     const backgrounds = (node: Element) => {
       const layers: Array<string> = []
@@ -361,7 +361,7 @@ test("small text in the modules keeps readable contrast at rest", async ({
         const [light, dark] =
           text > background ? [text, background] : [background, text]
         return {
-          text: node.textContent!.trim().slice(0, 30),
+          text: node.textContent.trim().slice(0, 30),
           ratio: Number(((light + 0.05) / (dark + 0.05)).toFixed(2)),
         }
       })

@@ -238,41 +238,39 @@ const mobilePackages = [
     </label>
 
     <div class="space-y-4 md:space-y-8">
-      {
-        sidebarGroups.map((group) => (
-          <section data-package-group class="not-prose">
-            <Eyebrow as="h2" tone="navigation" class="mb-4">
-              {group.name}
-            </Eyebrow>
-            <div class="grid gap-4 md:grid-cols-2">
-              {group.packages.map((info) => (
-                <div
-                  data-package-card
-                  data-package-name={info.packageName}
-                  class="group relative rounded-lg border border-border bg-card/40 p-4 transition-colors hover:border-border-strong hover:bg-muted/70 focus-within:border-border-strong focus-within:ring-2 focus-within:ring-subtle-foreground/30 dark:bg-card/30 dark:hover:bg-card/70"
-                >
-                  <div class="flex items-baseline justify-between gap-4">
-                    <h3 class="truncate font-mono text-sm font-semibold transition-colors group-hover:text-foreground">
-                      <a
-                        href={`${root(version)}/${info.packageSlug}`}
-                        class="focus:outline-none after:absolute after:inset-0 after:content-['']"
-                      >
-                        {info.packageName}
-                      </a>
-                    </h3>
-                    <span class="shink-0 font-mono text-xs text-muted-foreground">
-                      {info.packageModuleCount} modules
-                    </span>
-                  </div>
-                  <p class="mt-2 line-clamp-2 leading-relaxed text-sm text-muted-foreground">
-                    {info.packageDescription}
-                  </p>
+      {sidebarGroups.map((group) => (
+        <section data-package-group class="not-prose">
+          <Eyebrow as="h2" tone="navigation" class="mb-4">
+            {group.name}
+          </Eyebrow>
+          <div class="grid gap-4 md:grid-cols-2">
+            {group.packages.map((info) => (
+              <div
+                data-package-card
+                data-package-name={info.packageName}
+                class="group relative rounded-lg border border-border bg-card/40 p-4 transition-colors hover:border-border-strong hover:bg-muted/70 focus-within:border-border-strong focus-within:ring-2 focus-within:ring-subtle-foreground/30 dark:bg-card/30 dark:hover:bg-card/70"
+              >
+                <div class="flex items-baseline justify-between gap-4">
+                  <h3 class="truncate font-mono text-sm font-semibold transition-colors group-hover:text-foreground">
+                    <a
+                      href={`${root(version)}/${info.packageSlug}`}
+                      class="focus:outline-none after:absolute after:inset-0 after:content-['']"
+                    >
+                      {info.packageName}
+                    </a>
+                  </h3>
+                  <span class="shink-0 font-mono text-xs text-muted-foreground">
+                    {info.packageModuleCount} modules
+                  </span>
                 </div>
-              ))}
-            </div>
-          </section>
-        ))
-      }
+                <p class="mt-2 line-clamp-2 leading-relaxed text-sm text-muted-foreground">
+                  {info.packageDescription}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
 
     <p data-empty-state class="hidden py-16 text-center font-mono text-sm text-muted-foreground">

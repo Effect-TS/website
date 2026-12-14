@@ -22,7 +22,7 @@ function split(version: string) {
       }
 }
 
-function compareIdentifiers(left: string[], right: string[]) {
+function compareIdentifiers(left: Array<string>, right: Array<string>) {
   for (const [index, a] of left.entries()) {
     const b = right[index]
     if (b === undefined) {

@@ -50,15 +50,11 @@ const expectedId = Flag.String("expected-id").pipe(
   Flag.withDescription("Expected deterministic snapshot ID"),
 )
 
-const identity = <
-  A extends {
-    readonly v3: string
-    readonly v4: string
-    readonly generator: Option.Option<string>
-  },
->(
-  flags: A,
-) => ({
+const identity = (flags: {
+  readonly v3: string
+  readonly v4: string
+  readonly generator: Option.Option<string>
+}) => ({
   v3: flags.v3,
   v4: flags.v4,
   generator: Option.getOrUndefined(flags.generator),

@@ -106,9 +106,7 @@ const tocItems = apiModule.groups.map((group) => ({
       </a>
 
       <h2 class="mb-1 font-mono text-lg font-semibold tracking-tight">{displayName}</h2>
-      <p class="font-mono text-xs text-muted-foreground">
-        {entry.data.packageVersion}
-      </p>
+      <p class="font-mono text-xs text-muted-foreground">{entry.data.packageVersion}</p>
     </header>
 
     <ApiSidebarNav sections={sidebarSections} />
@@ -149,69 +147,57 @@ const tocItems = apiModule.groups.map((group) => ({
         {moduleName}
         <ApiStabilityBadge stability={apiModule.stability} />
       </h1>
-      {
-        apiModule.commentHtml && (
-          <div class:list={[ApiReference.API_JSDOC_CLASS, "mb-6"]} set:html={moduleComment} />
-        )
-      }
-      {
-        apiModule.examples.length > 0 && (
-          <div class="mb-6 space-y-6 not-prose">
-            {apiModule.examples.map((example) => (
-              <ApiCodeExample example={example} />
-            ))}
-          </div>
-        )
-      }
-      <div
-        class="not-prose flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-sm text-muted-foreground"
-      >
+      {apiModule.commentHtml && (
+        <div class:list={[ApiReference.API_JSDOC_CLASS, "mb-6"]} set:html={moduleComment} />
+      )}
+      {apiModule.examples.length > 0 && (
+        <div class="mb-6 space-y-6 not-prose">
+          {apiModule.examples.map((example) => (
+            <ApiCodeExample example={example} />
+          ))}
+        </div>
+      )}
+      <div class="not-prose flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-sm text-muted-foreground">
         <span>{apiModule.declarationCount} exports</span>
         {apiModule.since && <span>Since v{apiModule.since}</span>}
-        {
-          apiModule.sourceUrl && (
-            <a
-              href={apiModule.sourceUrl}
-              target="_blank"
-              class="inline-flex items-center gap-2 transition-colors hover:text-foreground"
-            >
-              <GitHubLogo class="size-4" aria-hidden="true" /> Source
-            </a>
-          )
-        }
+        {apiModule.sourceUrl && (
+          <a
+            href={apiModule.sourceUrl}
+            target="_blank"
+            class="inline-flex items-center gap-2 transition-colors hover:text-foreground"
+          >
+            <GitHubLogo class="size-4" aria-hidden="true" /> Source
+          </a>
+        )}
       </div>
     </header>
 
     <div class="space-y-4">
-      {
-        apiModule.groups.map((group) => (
-          <section id={group.slug} class="scroll-mt-24">
-            <h2 class="mt-0 mb-0 text-2xl font-semibold tracking-tight text-foreground">
-              <a
-                href={`#${group.slug}`}
-                class="group relative inline-block text-inherit no-underline!"
-              >
-                <LinkIcon
-                  class="absolute top-1/2 right-full mr-2 size-4 -translate-y-1/2 text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                  aria-hidden="true"
-                />
-                {group.name}
-              </a>
-            </h2>
-            <div>
-              {group.declarations.map((declaration) => (
-                <ApiDeclaration declaration={declaration} />
-              ))}
-            </div>
-          </section>
-        ))
-      }
+      {apiModule.groups.map((group) => (
+        <section id={group.slug} class="scroll-mt-24">
+          <h2 class="mt-0 mb-0 text-2xl font-semibold tracking-tight text-foreground">
+            <a
+              href={`#${group.slug}`}
+              class="group relative inline-block text-inherit no-underline!"
+            >
+              <LinkIcon
+                class="absolute top-1/2 right-full mr-2 size-4 -translate-y-1/2 text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                aria-hidden="true"
+              />
+              {group.name}
+            </a>
+          </h2>
+          <div>
+            {group.declarations.map((declaration) => (
+              <ApiDeclaration declaration={declaration} />
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   </article>
 
-  {
-    tocItems.length > 0 && (
-      <TableOfContents slot="toc" items={tocItems} nestedListClass="mt-2 space-y-2 pl-2" />
-    )
-  }
+  {tocItems.length > 0 && (
+    <TableOfContents slot="toc" items={tocItems} nestedListClass="mt-2 space-y-2 pl-2" />
+  )}
 </DocShell>

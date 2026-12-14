@@ -49,12 +49,12 @@ import {
   type SearchOpenSource,
 } from "@/features/search/analytics"
 import { SearchClient } from "@/features/search/client"
-import {
-  type SearchError,
+import type {
+  SearchError,
   SearchResult,
-  type ApiReferenceSearchResult,
-  type BlogSearchResult,
-  type DocumentationSearchResult,
+  ApiReferenceSearchResult,
+  BlogSearchResult,
+  DocumentationSearchResult,
 } from "@/features/search/domain"
 import {
   addRecentSearch,

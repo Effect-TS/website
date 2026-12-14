@@ -7,48 +7,51 @@ const repositories = ["api", "website", "docs"]
 
 <figure class="lookup-demo capacity-demo" data-capacity-demo>
   <div class="requests" role="group" aria-label="Request a repository checkout">
-    {
-      repositories.map((repo) => (
-        <button type="button" data-request={repo}>
-          <code>get("acme/{repo}")</code>
-        </button>
-      ))
-    }
+    {repositories.map((repo) => (
+      <button type="button" data-request={repo}>
+        <code>get("acme/{repo}")</code>
+      </button>
+    ))}
     <button type="button" class="reset" aria-label="Reset">
       <RotateCcw size={18} stroke-width={1.75} aria-hidden="true" />
-      <span class="tooltip" aria-hidden="true">Reset</span>
+      <span class="tooltip" aria-hidden="true">
+        Reset
+      </span>
     </button>
   </div>
   <div class="map">
-    <div class="heading">Map <span><strong data-size>0</strong> / 2 entries</span></div>
+    <div class="heading">
+      Map{" "}
+      <span>
+        <strong data-size>0</strong> / 2 entries
+      </span>
+    </div>
     <div class="slots">
-      {
-        [0, 1].map(() => (
-          <div class="slot">
-            <span class="empty">Empty slot</span>
-            <div class="entry" hidden>
-              <div class="resource">
-                <code class="key" />
-                <div class="folder">
-                  <svg
-                    viewBox="0 0 80 64"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z M6 25 H74" />
-                  </svg>
-                  <span class="count">0</span>
-                </div>
-                <span class="status" />
+      {[0, 1].map(() => (
+        <div class="slot">
+          <span class="empty">Empty slot</span>
+          <div class="entry" hidden>
+            <div class="resource">
+              <code class="key" />
+              <div class="folder">
+                <svg
+                  viewBox="0 0 80 64"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z M6 25 H74" />
+                </svg>
+                <span class="count">0</span>
               </div>
-              <div class="scopes" role="group" aria-label="Scopes. Click to close." />
+              <span class="status" />
             </div>
+            <div class="scopes" role="group" aria-label="Scopes. Click to close." />
           </div>
-        ))
-      }
+        </div>
+      ))}
     </div>
   </div>
   <p class="result" aria-live="polite" aria-atomic="true">

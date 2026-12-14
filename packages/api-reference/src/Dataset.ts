@@ -80,6 +80,7 @@ function duplicate<T>(items: ReadonlyArray<T>, key: (item: T) => string) {
     }
     seen.add(value)
   }
+  return undefined
 }
 
 function validateChannel(version: string, channel: Channel) {
@@ -104,6 +105,7 @@ function validateChannel(version: string, channel: Channel) {
       return `Duplicate module ${path} in ${version}/${pkg.name}`
     }
   }
+  return undefined
 }
 
 export const Manifest = Schema.Struct({

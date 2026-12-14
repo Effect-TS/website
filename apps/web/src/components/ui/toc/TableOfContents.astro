@@ -11,11 +11,11 @@ export type TocItem = {
   readonly emphasis?: boolean | undefined
   readonly class?: string | undefined
   readonly title?: string | undefined
-  readonly children?: readonly TocItem[] | undefined
+  readonly children?: ReadonlyArray<TocItem> | undefined
 }
 
 interface Props {
-  readonly items: readonly TocItem[]
+  readonly items: ReadonlyArray<TocItem>
   readonly class?: string | undefined
   /** Class for the nested child list. Defaults to the shared indent; the API
    * reference passes a tighter one since kind badges already add visual weight. */
@@ -37,36 +37,34 @@ const getLinkProps = (item: TocItem) => ({
 const hasNestedItems = items.some((item) => (item.children?.length ?? 0) > 0)
 ---
 
-{
-  items.length > 0 && (
-    <nav aria-label="On this page" class={className}>
-      <p class="mb-4 text-sm font-semibold text-navigation-heading">On this page</p>
-      <div class="mb-5 h-px bg-border" />
+{items.length > 0 && (
+  <nav aria-label="On this page" class={className}>
+    <p class="mb-4 text-sm font-semibold text-navigation-heading">On this page</p>
+    <div class="mb-5 h-px bg-border" />
 
-      <ul class:list={["flex flex-col", hasNestedItems ? "gap-5" : "gap-3"]}>
-        {items.map((item) => {
-          const childItems = item.children ?? []
-          const hasChildren = childItems.length > 0
+    <ul class:list={["flex flex-col", hasNestedItems ? "gap-5" : "gap-3"]}>
+      {items.map((item) => {
+        const childItems = item.children ?? []
+        const hasChildren = childItems.length > 0
 
-          return (
-            <li class:list={[!hasChildren && item.indent && "pl-3"]}>
-              <TocLink {...getLinkProps(item)} />
-              {hasChildren && (
-                <ul class={nestedListClass}>
-                  {childItems.map((child) => (
-                    <li>
-                      <TocLink {...getLinkProps(child)} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </nav>
-  )
-}
+        return (
+          <li class:list={[!hasChildren && item.indent && "pl-3"]}>
+            <TocLink {...getLinkProps(item)} />
+            {hasChildren && (
+              <ul class={nestedListClass}>
+                {childItems.map((child) => (
+                  <li>
+                    <TocLink {...getLinkProps(child)} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  </nav>
+)}
 
 <script>
   const links = document.querySelectorAll<HTMLAnchorElement>("[data-toc-link]")
@@ -74,7 +72,7 @@ const hasNestedItems = items.some((item) => (item.children?.length ?? 0) > 0)
   if (links.length > 0) {
     // Group duplicate links by heading id so a change only updates the links
     // that actually need to change.
-    const linksById = new Map<string, HTMLAnchorElement[]>()
+    const linksById = new Map<string, Array<HTMLAnchorElement>>()
     for (const link of links) {
       const id = link.dataset.tocLink
       if (id === undefined) {

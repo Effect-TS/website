@@ -25,7 +25,7 @@ const Website = (
   // The store a preview searches next to production. None outside previews
   // whose search content changed.
   overlayStoreId: Option.Option<Output.Output<string>>,
-  searchApiKey: Config.Config<Redacted.Redacted<string>>,
+  searchApiKey: Config.Config<Redacted.Redacted>,
 ) =>
   Cloudflare.Website.Astro(
     "WebsiteWorker",

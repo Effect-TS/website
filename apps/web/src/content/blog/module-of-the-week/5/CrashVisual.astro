@@ -68,7 +68,9 @@ const udp = "I'd tell you a UDP joke, but you might not get it."
       </p>
       <ol class="cv-messages">
         <li class="cv-msg" data-chat-mike>
-          <span class="cv-avatar is-mike" aria-hidden="true">M</span>
+          <span class="cv-avatar is-mike" aria-hidden="true">
+            M
+          </span>
           <div>
             <p class="cv-from">Mike</p>
             <p class="cv-text">Is anyone else seeing packet loss?</p>
@@ -77,19 +79,25 @@ const udp = "I'd tell you a UDP joke, but you might not get it."
         <li class="cv-msg" data-chat-joke hidden>
           <span class="cv-avatar is-dad" aria-hidden="true"></span>
           <div>
-            <p class="cv-from">DadBot <span class="cv-badge">APP</span></p>
+            <p class="cv-from">
+              DadBot <span class="cv-badge">APP</span>
+            </p>
             <p class="cv-text">{udp}</p>
           </div>
         </li>
         <li class="cv-msg" data-chat-msg="1" hidden>
-          <span class="cv-avatar" aria-hidden="true">S</span>
+          <span class="cv-avatar" aria-hidden="true">
+            S
+          </span>
           <div>
             <p class="cv-from">Sebastian</p>
             <p class="cv-text">Why is this test flaky?</p>
           </div>
         </li>
         <li class="cv-msg" data-chat-msg="2" hidden>
-          <span class="cv-avatar" aria-hidden="true">S</span>
+          <span class="cv-avatar" aria-hidden="true">
+            S
+          </span>
           <div>
             <p class="cv-from">Sebastian</p>
             <p class="cv-text">Hello? Why is this test flaky?</p>
@@ -109,50 +117,48 @@ const udp = "I'd tell you a UDP joke, but you might not get it."
     </div>
 
     <div class="cv-runners" data-runners>
-      {
-        [1, 2].map((n) => (
-          <section class="cv-runner" style={`--c: var(--cv-r${n})`} data-runner={n}>
-            <p class="cv-runner-title">
-              <span>Runner {n}</span>
-              <span class="cv-crashed" data-crashed hidden>
-                ✕ Crashed
+      {[1, 2].map((n) => (
+        <section class="cv-runner" style={`--c: var(--cv-r${n})`} data-runner={n}>
+          <p class="cv-runner-title">
+            <span>Runner {n}</span>
+            <span class="cv-crashed" data-crashed hidden>
+              ✕ Crashed
+            </span>
+          </p>
+          <div class="cv-shard" data-shard-box hidden>
+            <p class="cv-shard-head">
+              <span class="cv-shard-name">Shard {shard}</span>
+              <span class="cv-lock" data-lock>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="3" y="7" width="10" height="7" rx="1.5" />
+                  <path d="M5.5 7 V5 a2.5 2.5 0 0 1 5 0 V7" />
+                </svg>
+                <span data-lock-text>Lock</span>
               </span>
             </p>
-            <div class="cv-shard" data-shard-box hidden>
-              <p class="cv-shard-head">
-                <span class="cv-shard-name">Shard {shard}</span>
-                <span class="cv-lock" data-lock>
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <rect x="3" y="7" width="10" height="7" rx="1.5" />
-                    <path d="M5.5 7 V5 a2.5 2.5 0 0 1 5 0 V7" />
-                  </svg>
-                  <span data-lock-text>Lock</span>
+            <div class="cv-dad" data-dad data-state="off">
+              <p class="cv-dad-head">
+                <span class="cv-avatar is-dad cv-dad-face" aria-hidden="true" />
+                <span>Dad · {entityId}</span>
+                <span class="cv-quiet" data-quiet />
+                <span class="cv-lost" data-lost hidden>
+                  Lost
                 </span>
               </p>
-              <div class="cv-dad" data-dad data-state="off">
-                <p class="cv-dad-head">
-                  <span class="cv-avatar is-dad cv-dad-face" aria-hidden="true" />
-                  <span>Dad · {entityId}</span>
-                  <span class="cv-quiet" data-quiet />
-                  <span class="cv-lost" data-lost hidden>
-                    Lost
-                  </span>
-                </p>
-                <dl class="cv-fields">
-                  <div class="cv-row">
-                    <dt>unread</dt>
-                    <dd data-unread>–</dd>
-                  </div>
-                  <div class="cv-row">
-                    <dt>told</dt>
-                    <dd data-told>–</dd>
-                  </div>
-                </dl>
-              </div>
+              <dl class="cv-fields">
+                <div class="cv-row">
+                  <dt>unread</dt>
+                  <dd data-unread>–</dd>
+                </div>
+                <div class="cv-row">
+                  <dt>told</dt>
+                  <dd data-told>–</dd>
+                </div>
+              </dl>
             </div>
-          </section>
-        ))
-      }
+          </div>
+        </section>
+      ))}
     </div>
 
     <StepCallout />

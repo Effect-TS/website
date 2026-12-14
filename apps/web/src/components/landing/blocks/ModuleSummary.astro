@@ -44,39 +44,35 @@ const arrowClass = "size-3.5 transition-transform"
 >
   {title}
 </h3>
-{
-  featured && (
-    <p class="mt-4 max-w-xl text-base leading-relaxed text-pretty text-muted-foreground">
-      {post.data.excerpt}
-    </p>
-  )
-}
+{featured && (
+  <p class="mt-4 max-w-xl text-base leading-relaxed text-pretty text-muted-foreground">
+    {post.data.excerpt}
+  </p>
+)}
 <div
   class:list={[
     "flex flex-wrap items-center gap-y-3",
     featured ? "gap-x-6 pt-8" : "mt-auto gap-x-4 pt-5",
   ]}
 >
-  {
-    video && (
-      <a
-        href={`https://www.youtube.com/watch?v=${video.youtubeId}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        class:list={["group/video relative z-10", featured ? buttonClass : linkClass]}
-      >
-        Watch video
-        <span class="sr-only">: {title} on YouTube (opens in a new tab)</span>
-        <ArrowUpRight
-          class:list={[
-            arrowClass,
-            "motion-safe:group-hover/video:translate-x-0.5 motion-safe:group-hover/video:-translate-y-0.5",
-          ]}
-          aria-hidden="true"
-        />
-      </a>
-    )
-  }
+  {video && (
+    <a
+      href={`https://www.youtube.com/watch?v=${video.youtubeId}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      class:list={["group/video relative z-10", featured ? buttonClass : linkClass]}
+    >
+      Watch video
+      <span class="sr-only">: {title} on YouTube (opens in a new tab)</span>
+      <ArrowUpRight
+        class:list={[
+          arrowClass,
+          "motion-safe:group-hover/video:translate-x-0.5 motion-safe:group-hover/video:-translate-y-0.5",
+        ]}
+        aria-hidden="true"
+      />
+    </a>
+  )}
   <a
     href={`/blog/${post.id}`}
     class:list={[

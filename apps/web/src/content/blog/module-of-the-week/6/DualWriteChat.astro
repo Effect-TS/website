@@ -27,20 +27,24 @@ import { people, warning } from "../3/palette"
           <span class="dc6-tag" data-dc6-tag></span>
           <span data-dc6-why></span>
         </p>
-        <button type="button" class="dc6-swap" data-dc6-swap>Swap order</button>
+        <button type="button" class="dc6-swap" data-dc6-swap>
+          Swap order
+        </button>
       </div>
 
       <div class="dc6-track" data-dc6-track>
         <span class="dc6-rail" aria-hidden="true"></span>
-        {
-          [0, 1, 2].map((i) => (
-            <button type="button" class="dc6-slot" data-dc6-slot style={`--col: ${i * 2 + 1}`}>
-              <span class="dc6-tick" aria-hidden="true" />
-            </button>
-          ))
-        }
-        <span class="dc6-step is-post" data-dc6-step="post">Post joke</span>
-        <span class="dc6-step is-mark" data-dc6-step="mark">Mark processed</span>
+        {[0, 1, 2].map((i) => (
+          <button type="button" class="dc6-slot" data-dc6-slot style={`--col: ${i * 2 + 1}`}>
+            <span class="dc6-tick" aria-hidden="true" />
+          </button>
+        ))}
+        <span class="dc6-step is-post" data-dc6-step="post">
+          Post joke
+        </span>
+        <span class="dc6-step is-mark" data-dc6-step="mark">
+          Mark processed
+        </span>
         {/* What the line is: Dad's handler, from the message arriving to done */}
         <span class="dc6-end is-start">Message arrives</span>
         <span class="dc6-end is-done">Done</span>
@@ -53,7 +57,9 @@ import { people, warning } from "../3/palette"
           aria-valuemin="0"
           aria-valuemax="2"
         >
-          <span class="dc6-x" aria-hidden="true">✕</span>
+          <span class="dc6-x" aria-hidden="true">
+            ✕
+          </span>
         </div>
       </div>
     </div>
@@ -61,76 +67,82 @@ import { people, warning } from "../3/palette"
     <div class="dc6-chat">
       {/* A window's title bar, so the chat reads as Slack itself */}
       <p class="dc6-head">
-        <span class="dc6-lights" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="dc6-title"><b>#engineering</b> · Slack</span>
+        <span class="dc6-lights" aria-hidden="true">
+          <i></i>
+          <i></i>
+          <i></i>
+        </span>
+        <span class="dc6-title">
+          <b>#engineering</b> · Slack
+        </span>
       </p>
       <ol class="dc6-msgs">
         <li class="dc6-msg">
-          <span class="dc6-avatar" aria-hidden="true">S</span>
+          <span class="dc6-avatar" aria-hidden="true">
+            S
+          </span>
           <div>
-            <p class="dc6-who"><b>Sebastian</b> <span class="dc6-time">2:14 PM</span></p>
+            <p class="dc6-who">
+              <b>Sebastian</b> <span class="dc6-time">2:14 PM</span>
+            </p>
             <p class="dc6-text">Why is this test flaky?</p>
           </div>
         </li>
-        {
-          /* Dad's joke before the crash, if he got to post it. Then the
+        {/* Dad's joke before the crash, if he got to post it. Then the
             restart, and under it his joke after the restart, or a note in
-            its place. */
-        }
-        {
-          [
-            { when: "before", time: "2:14 PM" },
-            { when: "after", time: "2:15 PM" },
-          ].map(({ when, time }) => {
-            const joke = (
-              <div class="dc6-msg is-joke" data-dc6-joke={when}>
-                <svg viewBox="-10 -10 20 20" class="dc6-face" aria-hidden="true">
-                  <circle r="9.4" fill="#fde7c8" stroke="#3f3f46" stroke-width="1.1" />
-                  <path
-                    d="M-7.4 -4.6 Q-4 -9.6 0 -8.2 Q4 -9.6 7.4 -4.6"
-                    fill="none"
-                    stroke="#3f3f46"
-                    stroke-width="1.1"
-                    stroke-linecap="round"
-                  />
-                  <circle cx="-3.2" cy="-1.6" r="1.15" fill="#3f3f46" />
-                  <circle cx="3.2" cy="-1.6" r="1.15" fill="#3f3f46" />
-                  <path
-                    d="M-5.2 3.4 Q-2.6 1.2 0 2.8 Q2.6 1.2 5.2 3.4 Q2.6 5.6 0 4.2 Q-2.6 5.6 -5.2 3.4Z"
-                    fill="#3f3f46"
-                  />
-                </svg>
-                <div>
-                  <p class="dc6-who">
-                    <b>Dad</b>
-                    <span class="dc6-app">APP</span>
-                    <span class="dc6-time">{time}</span>
-                    {when === "after" && <span class="dc6-tag is-warn dc6-repeat">Repeat!</span>}
-                  </p>
-                  <p class="dc6-text">I'd tell you a UDP joke, but you might not get it.</p>
-                </div>
+            its place. */}
+        {[
+          { when: "before", time: "2:14 PM" },
+          { when: "after", time: "2:15 PM" },
+        ].map(({ when, time }) => {
+          const joke = (
+            <div class="dc6-msg is-joke" data-dc6-joke={when}>
+              <svg viewBox="-10 -10 20 20" class="dc6-face" aria-hidden="true">
+                <circle r="9.4" fill="#fde7c8" stroke="#3f3f46" stroke-width="1.1" />
+                <path
+                  d="M-7.4 -4.6 Q-4 -9.6 0 -8.2 Q4 -9.6 7.4 -4.6"
+                  fill="none"
+                  stroke="#3f3f46"
+                  stroke-width="1.1"
+                  stroke-linecap="round"
+                />
+                <circle cx="-3.2" cy="-1.6" r="1.15" fill="#3f3f46" />
+                <circle cx="3.2" cy="-1.6" r="1.15" fill="#3f3f46" />
+                <path
+                  d="M-5.2 3.4 Q-2.6 1.2 0 2.8 Q2.6 1.2 5.2 3.4 Q2.6 5.6 0 4.2 Q-2.6 5.6 -5.2 3.4Z"
+                  fill="#3f3f46"
+                />
+              </svg>
+              <div>
+                <p class="dc6-who">
+                  <b>Dad</b>
+                  <span class="dc6-app">APP</span>
+                  <span class="dc6-time">{time}</span>
+                  {when === "after" && <span class="dc6-tag is-warn dc6-repeat">Repeat!</span>}
+                </p>
+                <p class="dc6-text">I'd tell you a UDP joke, but you might not get it.</p>
               </div>
-            )
-            return when === "before" ? (
-              <li class="dc6-before">{joke}</li>
-            ) : (
-              <>
-                <li class="dc6-restart" aria-hidden="true">
-                  <span>Dad crashed and restarted</span>
-                </li>
-                <li class="dc6-after">
-                  {joke}
-                  <p class="dc6-note" data-dc6-note="none">
-                    <span class="dc6-tag is-red">No answer</span>
-                  </p>
-                  <p class="dc6-note" data-dc6-note="idle">
-                    Nothing to redo
-                  </p>
-                </li>
-              </>
-            )
-          })
-        }
+            </div>
+          )
+          return when === "before" ? (
+            <li class="dc6-before">{joke}</li>
+          ) : (
+            <>
+              <li class="dc6-restart" aria-hidden="true">
+                <span>Dad crashed and restarted</span>
+              </li>
+              <li class="dc6-after">
+                {joke}
+                <p class="dc6-note" data-dc6-note="none">
+                  <span class="dc6-tag is-red">No answer</span>
+                </p>
+                <p class="dc6-note" data-dc6-note="idle">
+                  Nothing to redo
+                </p>
+              </li>
+            </>
+          )
+        })}
       </ol>
     </div>
   </div>

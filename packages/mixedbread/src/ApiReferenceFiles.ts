@@ -1,5 +1,8 @@
 import { toFile } from "@mixedbread/sdk"
-import { Config, Effect, Option, Path } from "effect"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
 import {
   MAX_API_CHUNKS_PER_FILE,
   MAX_MIXEDBREAD_TEXT_LENGTH,

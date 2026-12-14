@@ -35,33 +35,31 @@ const { sections } = Astro.props
 ---
 
 <ul class="flex flex-col gap-0.5">
-  {
-    sections.map((section) => (
-      <Fragment>
-        {section.label !== undefined && (
-          <li class="mt-2 border-t border-border pt-4">
-            <SidebarSectionLabel>{section.label}</SidebarSectionLabel>
-          </li>
-        )}
-        {section.groups.map((group) => (
-          <li class="mb-1 last:mb-0">
-            <SidebarGroup label={group.name} open={group.open}>
-              {group.links.map((link) => (
-                <li>
-                  <SidebarLink
-                    href={link.href}
-                    active={link.active}
-                    class="truncate py-1.5 pl-3 font-mono text-sm"
-                    {...(link.data ?? {})}
-                  >
-                    {link.label}
-                  </SidebarLink>
-                </li>
-              ))}
-            </SidebarGroup>
-          </li>
-        ))}
-      </Fragment>
-    ))
-  }
+  {sections.map((section) => (
+    <Fragment>
+      {section.label !== undefined && (
+        <li class="mt-2 border-t border-border pt-4">
+          <SidebarSectionLabel>{section.label}</SidebarSectionLabel>
+        </li>
+      )}
+      {section.groups.map((group) => (
+        <li class="mb-1 last:mb-0">
+          <SidebarGroup label={group.name} open={group.open}>
+            {group.links.map((link) => (
+              <li>
+                <SidebarLink
+                  href={link.href}
+                  active={link.active}
+                  class="truncate py-1.5 pl-3 font-mono text-sm"
+                  {...(link.data ?? {})}
+                >
+                  {link.label}
+                </SidebarLink>
+              </li>
+            ))}
+          </SidebarGroup>
+        </li>
+      ))}
+    </Fragment>
+  ))}
 </ul>

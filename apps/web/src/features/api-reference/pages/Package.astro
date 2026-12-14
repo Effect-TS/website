@@ -82,9 +82,7 @@ const displayName = pkg.name.replace("@effect/", "")
         API Reference
       </a>
 
-      <h2 class="mb-1 font-mono text-lg font-semibold tracking-tight">
-        {displayName}
-      </h2>
+      <h2 class="mb-1 font-mono text-lg font-semibold tracking-tight">{displayName}</h2>
 
       <p class="font-mono text-xs text-muted-foreground">{pkg.version}</p>
     </header>
@@ -111,17 +109,11 @@ const displayName = pkg.name.replace("@effect/", "")
       <span>{displayName}</span>
     </nav>
 
-    <h1 class="mb-4! md:mb-6! font-mono">
-      {pkg.name}
-    </h1>
+    <h1 class="mb-4! md:mb-6! font-mono">{pkg.name}</h1>
 
-    <p>
-      {pkg.description}
-    </p>
+    <p>{pkg.description}</p>
 
-    <div
-      class="not-prose flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-sm text-muted-foreground"
-    >
+    <div class="not-prose flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-sm text-muted-foreground">
       <span>{modules.length} modules</span>
       <a href={pkg.npmUrl} target="_blank" class="transition-colors hover:text-foreground">
         <NpmLogo class="mr-1 inline size-4" aria-hidden="true" /> npm
@@ -150,37 +142,35 @@ const displayName = pkg.name.replace("@effect/", "")
     </label>
 
     <div class="not-prose space-y-12" data-module-list>
-      {
-        sections.map((section) => (
-          <div data-module-section>
-            {section.label !== undefined && (
-              <h2 class="mb-6 border-b border-border pb-3 font-mono text-sm font-semibold tracking-wider text-amber-600 uppercase dark:text-amber-400">
-                {section.label}
-              </h2>
-            )}
-            <div class="space-y-8">
-              {section.groups.map(([group, groupedModules]) => (
-                <section data-module-group>
-                  <Eyebrow as="h2" tone="navigation" class="mb-4">
-                    {groupName(group)}
-                  </Eyebrow>
-                  <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                    {groupedModules.map((module) => (
-                      <a
-                        href={`${root(version)}/${pkg.slug}/${module.data.modulePath}`}
-                        data-module-name={module.data.modulePath.toLowerCase()}
-                        class="truncate rounded-lg border border-border bg-card/40 px-4 py-3 font-mono text-sm text-navigation-heading transition-colors hover:border-border-strong hover:bg-muted hover:text-foreground dark:bg-card/30 dark:hover:bg-card"
-                      >
-                        {moduleName(module.data.modulePath, group)}
-                      </a>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
+      {sections.map((section) => (
+        <div data-module-section>
+          {section.label !== undefined && (
+            <h2 class="mb-6 border-b border-border pb-3 font-mono text-sm font-semibold tracking-wider text-amber-600 uppercase dark:text-amber-400">
+              {section.label}
+            </h2>
+          )}
+          <div class="space-y-8">
+            {section.groups.map(([group, groupedModules]) => (
+              <section data-module-group>
+                <Eyebrow as="h2" tone="navigation" class="mb-4">
+                  {groupName(group)}
+                </Eyebrow>
+                <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {groupedModules.map((module) => (
+                    <a
+                      href={`${root(version)}/${pkg.slug}/${module.data.modulePath}`}
+                      data-module-name={module.data.modulePath.toLowerCase()}
+                      class="truncate rounded-lg border border-border bg-card/40 px-4 py-3 font-mono text-sm text-navigation-heading transition-colors hover:border-border-strong hover:bg-muted hover:text-foreground dark:bg-card/30 dark:hover:bg-card"
+                    >
+                      {moduleName(module.data.modulePath, group)}
+                    </a>
+                  ))}
+                </div>
+              </section>
+            ))}
           </div>
-        ))
-      }
+        </div>
+      ))}
     </div>
 
     <p class="not-prose mt-8 hidden text-sm text-muted-foreground" data-empty-state>

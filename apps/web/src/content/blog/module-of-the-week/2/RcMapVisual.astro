@@ -21,13 +21,17 @@ const Reviewer = isStatic ? "div" : "button"
   <div
     class="stage"
     role="group"
-    aria-label={isStatic
-      ? "Two reviewers share one temporary checkout"
-      : "Toggle reviewers to share or release a temporary checkout"}
+    aria-label={
+      isStatic
+        ? "Two reviewers share one temporary checkout"
+        : "Toggle reviewers to share or release a temporary checkout"
+    }
   >
     <svg class="wires" viewBox="0 0 480 280" fill="none" aria-hidden="true">
       <path class="wire first" d="M152 76 H220 Q240 76 240 96 V112 Q240 130 258 130 H330"></path>
-      <path class="wire second" d="M152 204 H220 Q240 204 240 184 V168 Q240 150 258 150 H330"
+      <path
+        class="wire second"
+        d="M152 204 H220 Q240 204 240 184 V168 Q240 150 258 150 H330"
       ></path>
       <circle class="endpoint first" cx="330" cy="130" r="4"></circle>
       <circle class="endpoint second" cx="330" cy="150" r="4"></circle>
@@ -98,24 +102,21 @@ const Reviewer = isStatic ? "div" : "button"
           stroke-linejoin="round"
           aria-hidden="true"
         >
-          <path d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z"
-          ></path>
+          <path d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z"></path>
           <path d="M6 25 H74"></path>
         </svg>
         {!isStatic && <span class="clone-progress" aria-hidden="true" />}
-        {
-          !isStatic && (
-            <span class="count" aria-hidden="true">
-              <span class="count-value">
-                <span class="count-tape">
-                  <span>0</span>
-                  <span>1</span>
-                  <span>2</span>
-                </span>
+        {!isStatic && (
+          <span class="count" aria-hidden="true">
+            <span class="count-value">
+              <span class="count-tape">
+                <span>0</span>
+                <span>1</span>
+                <span>2</span>
               </span>
             </span>
-          )
-        }
+          </span>
+        )}
         <svg
           class="empty"
           viewBox="0 0 80 64"
@@ -139,13 +140,11 @@ const Reviewer = isStatic ? "div" : "button"
     </div>
   </div>
   {!isStatic && showHint && <p class="hint">Click a reviewer to connect or release.</p>}
-  {
-    !isStatic && (
-      <p class="sr-only" aria-live="polite" aria-atomic="true">
-        No checkout. Reference count: 0. Connect a reviewer to create a checkout.
-      </p>
-    )
-  }
+  {!isStatic && (
+    <p class="sr-only" aria-live="polite" aria-atomic="true">
+      No checkout. Reference count: 0. Connect a reviewer to create a checkout.
+    </p>
+  )}
 </div>
 
 <script>

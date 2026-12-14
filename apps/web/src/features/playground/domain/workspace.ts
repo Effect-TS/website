@@ -89,7 +89,7 @@ export interface Directory {
   readonly userManaged?: boolean
   readonly children: ReadonlyArray<Directory | File>
 }
-const Directory_: Schema.Codec<Directory, any, never, never> = Schema.Struct({
+const Directory_: Schema.Codec<Directory, any> = Schema.Struct({
   _tag: Schema.tag("Directory"),
   name: Schema.String,
   userManaged: Schema.Boolean.pipe(
@@ -99,13 +99,11 @@ const Directory_: Schema.Codec<Directory, any, never, never> = Schema.Struct({
   children: Schema.Array(
     Schema.Union([
       File,
-      Schema.suspend(
-        (): Schema.Codec<Directory, any, never, never> => Directory_,
-      ),
+      Schema.suspend((): Schema.Codec<Directory, any> => Directory_),
     ]),
   ),
 })
-export const Directory: Schema.Codec<Directory, any, never, never> = Directory_
+export const Directory: Schema.Codec<Directory, any> = Directory_
 export function makeDirectory(
   name: string,
   children: ReadonlyArray<File | Directory>,

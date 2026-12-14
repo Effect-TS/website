@@ -86,52 +86,50 @@ const secondaryLinkClass =
   </div>
 
   <div class="mx-auto flex w-full max-w-295 flex-col gap-12 px-4 md:gap-16">
-    {
-      FEATURED_CASES.map((item, index) => {
-        const imageOnRight = index % 2 === 1
-        return (
-          <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-center">
-            <div
-              class:list={[
-                "flex w-full flex-col gap-5 lg:mx-auto lg:max-w-104",
-                imageOnRight ? "lg:order-1" : "lg:order-2",
-              ]}
-            >
-              <h3 class="text-xl font-semibold text-foreground leading-tighter md:text-2xl">
-                {item.headline}
-              </h3>
-              <p class="max-w-md text-base leading-relaxed text-prose-foreground">
-                {item.description}
-              </p>
-              <a
-                href={item.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="group inline-flex w-fit items-center gap-1.5 text-sm font-medium text-foreground no-underline hover:no-underline"
-              >
-                Watch the talk
-                <ArrowUpRight
-                  class="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                  aria-hidden="true"
-                />
-              </a>
-            </div>
-
+    {FEATURED_CASES.map((item, index) => {
+      const imageOnRight = index % 2 === 1
+      return (
+        <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-center">
+          <div
+            class:list={[
+              "flex w-full flex-col gap-5 lg:mx-auto lg:max-w-104",
+              imageOnRight ? "lg:order-1" : "lg:order-2",
+            ]}
+          >
+            <h3 class="text-xl font-semibold text-foreground leading-tighter md:text-2xl">
+              {item.headline}
+            </h3>
+            <p class="max-w-md text-base leading-relaxed text-prose-foreground">
+              {item.description}
+            </p>
             <a
               href={item.href}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Watch ${item.headline}`}
-              class:list={["group relative", imageOnRight ? "lg:order-2" : "lg:order-1"]}
+              class="group inline-flex w-fit items-center gap-1.5 text-sm font-medium text-foreground no-underline hover:no-underline"
             >
-              <div class="relative aspect-video w-full overflow-hidden rounded-md border border-border bg-card">
-                <Image src={item.thumbnail} alt={item.alt} class="h-full w-full object-cover" />
-                <div class="absolute inset-0 bg-black/0 transition-colors duration-300 group-hover:bg-black/20" />
-              </div>
+              Watch the talk
+              <ArrowUpRight
+                class="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                aria-hidden="true"
+              />
             </a>
           </div>
-        )
-      })
-    }
+
+          <a
+            href={item.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Watch ${item.headline}`}
+            class:list={["group relative", imageOnRight ? "lg:order-2" : "lg:order-1"]}
+          >
+            <div class="relative aspect-video w-full overflow-hidden rounded-md border border-border bg-card">
+              <Image src={item.thumbnail} alt={item.alt} class="h-full w-full object-cover" />
+              <div class="absolute inset-0 bg-black/0 transition-colors duration-300 group-hover:bg-black/20" />
+            </div>
+          </a>
+        </div>
+      )
+    })}
   </div>
 </section>

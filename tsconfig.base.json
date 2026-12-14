@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/@effect/language-service/schema.json",
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
   "include": [],
   "compilerOptions": {
     "outDir": "${configDir}/dist",
@@ -34,12 +34,8 @@
       {
         "name": "@effect/language-service",
         "namespaceImportPackages": ["effect", "@effect/*"],
-        "diagnosticSeverity": {
-          "globalErrorInEffectFailure": "off" // TODO: Check if we should fix the warnings this reports
-        },
-        "includeSuggestionsInTsc": false,
-        "ignoreEffectWarningsInTscExitCode": true,
-        "ignoreEffectErrorsInTscExitCode": true
+        // Oxlint reports Effect diagnostics once through the @effect/tsgo preset.
+        "diagnostics": false
       }
     ]
   }

@@ -18,131 +18,133 @@ const repositories = [
       role="group"
       aria-label="Choose a repository beneath either reviewer to acquire or release a checkout"
     >
-      <text x="210" y="24" class="heading">Map</text>
+      <text x="210" y="24" class="heading">
+        Map
+      </text>
       <rect class="boundary frame" x="190" y="44" width="514" height="321" rx="12"></rect>
       <path class="boundary header-rule" d="M190 84 H704"></path>
       <path class="boundary columns" d="M464 44 V84"></path>
       <path class="boundary row-divider" d="M190 254 H704" opacity="0"></path>
-      <text x="230" y="69" class="column key-heading">Key</text>
-      <text x="584" y="69" text-anchor="middle" class="column value-heading">Value</text>
-      <text class="empty-map" x="447" y="229.5" text-anchor="middle">Empty</text>
+      <text x="230" y="69" class="column key-heading">
+        Key
+      </text>
+      <text x="584" y="69" text-anchor="middle" class="column value-heading">
+        Value
+      </text>
+      <text class="empty-map" x="447" y="229.5" text-anchor="middle">
+        Empty
+      </text>
 
       <g class="wires" fill="none" stroke-width="3" aria-hidden="true">
-        {
-          reviewers.map(({ id, color, y }) => (
-            <g data-wire={id}>
-              <path d={`M104 ${y} H212`} stroke={color} />
-              <circle cx="212" cy={y} r="4" fill={color} />
-            </g>
-          ))
-        }
+        {reviewers.map(({ id, color, y }) => (
+          <g data-wire={id}>
+            <path d={`M104 ${y} H212`} stroke={color} />
+            <circle cx="212" cy={y} r="4" fill={color} />
+          </g>
+        ))}
       </g>
 
-      {
-        reviewers.map(({ id, color, y }) => (
-          <g color={color} data-reviewer-layout={id}>
-            <g transform={`translate(40 ${y - 32})`} aria-hidden="true">
-              <rect
-                width="64"
-                height="64"
-                rx="18"
-                fill={color}
-                fill-opacity="0.12"
-                stroke={color}
-                stroke-width="2"
-              />
-              <g
-                transform="translate(10 10) scale(0.92)"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <rect x="8" y="13" width="32" height="26" rx="8" />
-                <path d="M24 13 V7 M4 23 V29 M44 23 V29 M19 32 H29" />
-                <circle cx="17" cy="24" r="2" fill="currentColor" stroke="none" />
-                <circle cx="31" cy="24" r="2" fill="currentColor" stroke="none" />
-              </g>
-            </g>
-            <text x="72" y={y + 53} text-anchor="middle" fill={color} class="reviewer">
-              Reviewer {id}
-            </text>
-            <g role="group" aria-label={`Repository for Reviewer ${id}`}>
-              {repositories.map(({ id: repo, label }, index) => (
-                <g
-                  class="repo-choice"
-                  data-reviewer={id}
-                  data-choice={repo}
-                  role="checkbox"
-                  tabindex="0"
-                  aria-checked="false"
-                  aria-label={`Connect Reviewer ${id} to acme/${repo}`}
-                  transform={`translate(16 ${y + 63 + index * 30})`}
-                >
-                  <rect class="choice-hit" width="112" height="26" rx="5" />
-                  <rect class="checkbox" x="2" y="5" width="16" height="16" rx="4" />
-                  <path
-                    class="checkmark"
-                    d="M6 13 L9 16 L14 10"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                  <text x="26" y="17" fill={color}>
-                    {label}
-                  </text>
-                </g>
-              ))}
+      {reviewers.map(({ id, color, y }) => (
+        <g color={color} data-reviewer-layout={id}>
+          <g transform={`translate(40 ${y - 32})`} aria-hidden="true">
+            <rect
+              width="64"
+              height="64"
+              rx="18"
+              fill={color}
+              fill-opacity="0.12"
+              stroke={color}
+              stroke-width="2"
+            />
+            <g
+              transform="translate(10 10) scale(0.92)"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="8" y="13" width="32" height="26" rx="8" />
+              <path d="M24 13 V7 M4 23 V29 M44 23 V29 M19 32 H29" />
+              <circle cx="17" cy="24" r="2" fill="currentColor" stroke="none" />
+              <circle cx="31" cy="24" r="2" fill="currentColor" stroke="none" />
             </g>
           </g>
-        ))
-      }
+          <text x="72" y={y + 53} text-anchor="middle" fill={color} class="reviewer">
+            Reviewer {id}
+          </text>
+          <g role="group" aria-label={`Repository for Reviewer ${id}`}>
+            {repositories.map(({ id: repo, label }, index) => (
+              <g
+                class="repo-choice"
+                data-reviewer={id}
+                data-choice={repo}
+                role="checkbox"
+                tabindex="0"
+                aria-checked="false"
+                aria-label={`Connect Reviewer ${id} to acme/${repo}`}
+                transform={`translate(16 ${y + 63 + index * 30})`}
+              >
+                <rect class="choice-hit" width="112" height="26" rx="5" />
+                <rect class="checkbox" x="2" y="5" width="16" height="16" rx="4" />
+                <path
+                  class="checkmark"
+                  d="M6 13 L9 16 L14 10"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <text x="26" y="17" fill={color}>
+                  {label}
+                </text>
+              </g>
+            ))}
+          </g>
+        </g>
+      ))}
 
-      {
-        repositories.map(({ id, label, key }) => (
-          <g
-            class="entry"
-            data-repo={id}
-            data-state="absent"
-            transform="translate(0 169)"
-            aria-hidden="true"
-          >
-            <text x="230" y="5" class="key">
-              <>
-                <tspan>{label}</tspan>
-                <tspan class="commit">{key.slice(label.length)}</tspan>
-              </>
-            </text>
-            <g class="resource" transform="translate(544 -32)">
-              <g
-                class="folder"
-                fill="var(--amber)"
-                fill-opacity="0.15"
-                stroke="var(--amber)"
-                stroke-width="2"
-                stroke-linejoin="round"
-              >
-                <path d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z" />
-                <path d="M6 25 H74" />
-              </g>
-              <text x="40" y="47" text-anchor="middle" fill="var(--amber)" class="count">
-                0
-              </text>
-              <path
-                class="progress"
-                d="M13 54 H67"
-                stroke="var(--amber)"
-                stroke-width="2"
-                pathLength="1"
-              />
+      {repositories.map(({ id, label, key }) => (
+        <g
+          class="entry"
+          data-repo={id}
+          data-state="absent"
+          transform="translate(0 169)"
+          aria-hidden="true"
+        >
+          <text x="230" y="5" class="key">
+            <>
+              <tspan>{label}</tspan>
+              <tspan class="commit">{key.slice(label.length)}</tspan>
+            </>
+          </text>
+          <g class="resource" transform="translate(544 -32)">
+            <g
+              class="folder"
+              fill="var(--amber)"
+              fill-opacity="0.15"
+              stroke="var(--amber)"
+              stroke-width="2"
+              stroke-linejoin="round"
+            >
+              <path d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z" />
+              <path d="M6 25 H74" />
             </g>
-            <text x="584" y="43" text-anchor="middle" class="column status" />
+            <text x="40" y="47" text-anchor="middle" fill="var(--amber)" class="count">
+              0
+            </text>
+            <path
+              class="progress"
+              d="M13 54 H67"
+              stroke="var(--amber)"
+              stroke-width="2"
+              pathLength="1"
+            />
           </g>
-        ))
-      }
+          <text x="584" y="43" text-anchor="middle" class="column status" />
+        </g>
+      ))}
     </svg>
   </div>
   <p class="hint">Choose a repository beneath a reviewer. Click it again to release.</p>

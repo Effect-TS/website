@@ -19,7 +19,7 @@ import * as Option from "effect/Option"
 import React, { useMemo } from "react"
 import { cn } from "@/lib/utils"
 import { selectedSpanAtom } from "../../atoms/devtools"
-import { Span } from "../../domain/devtools"
+import type { Span } from "../../domain/devtools"
 import { TraceDetails } from "./trace-details"
 import { TraceTree } from "./trace-tree"
 import { formatDuration } from "./utils"
@@ -33,7 +33,7 @@ export const features = tableFeatures({
   columnMeta: metaHelper<{ grow: boolean }>(),
 })
 
-type SpanCellContext = CellContext<typeof features, Span, unknown>
+type SpanCellContext = CellContext<typeof features, Span>
 
 const columns: Array<ColumnDef<typeof features, Span>> = [
   {
@@ -109,7 +109,7 @@ export function TraceWaterfall() {
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       <table
-        style={columnSizeVars as any}
+        style={columnSizeVars}
         className="w-full border-collapse border-spacing-0"
       >
         <thead>

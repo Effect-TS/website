@@ -123,9 +123,7 @@ describe("VoteData", () => {
         Effect.provide(layer(entries, [post(1, ["effect/Shedule"])])),
         Effect.map((error) => {
           assert.instanceOf(error, UnknownCoveredModules)
-          assert.deepEqual((error as UnknownCoveredModules).ids, [
-            "effect/Shedule",
-          ])
+          assert.deepEqual(error.ids, ["effect/Shedule"])
         }),
       ),
     ))

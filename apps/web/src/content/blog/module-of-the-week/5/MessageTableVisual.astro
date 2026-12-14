@@ -71,16 +71,18 @@ const fields = {
   class="mt5 st"
   data-table-visual
   data-scenario={scenario}
-  aria-label={{
-    redeliver:
-      "Step-by-step diagram: cluster saves each message to a table with a processed flag. A message Runner 1 never finished stays unprocessed after it crashes, and Runner 2 reads it from the table and delivers it again.",
-    crash:
-      "Step-by-step diagram: Sebastian's message is saved and delivered to Dad, who replies as soon as it's in his unread queue, so it's marked as processed before he tells a joke. Runner 1 crashes, and Runner 2 finds nothing unprocessed to deliver.",
-    "ack-last":
-      "Step-by-step diagram: Sebastian's message is saved and delivered to Dad, who only replies once his joke is posted. Runner 1 crashes before then, so the message is still unprocessed, and Runner 2's Dad gets it, tells his joke, and replies.",
-    repeat:
-      "Step-by-step diagram: Dad tells his joke, then Runner 1 crashes before he replies. The message is still unprocessed, so Runner 2's Dad gets it too, and with nothing in his told set, he tells the same joke again.",
-  }[scenario]}
+  aria-label={
+    {
+      redeliver:
+        "Step-by-step diagram: cluster saves each message to a table with a processed flag. A message Runner 1 never finished stays unprocessed after it crashes, and Runner 2 reads it from the table and delivers it again.",
+      crash:
+        "Step-by-step diagram: Sebastian's message is saved and delivered to Dad, who replies as soon as it's in his unread queue, so it's marked as processed before he tells a joke. Runner 1 crashes, and Runner 2 finds nothing unprocessed to deliver.",
+      "ack-last":
+        "Step-by-step diagram: Sebastian's message is saved and delivered to Dad, who only replies once his joke is posted. Runner 1 crashes before then, so the message is still unprocessed, and Runner 2's Dad gets it, tells his joke, and replies.",
+      repeat:
+        "Step-by-step diagram: Dad tells his joke, then Runner 1 crashes before he replies. The message is still unprocessed, so Runner 2's Dad gets it too, and with nothing in his told set, he tells the same joke again.",
+    }[scenario]
+  }
   style={[
     ...runnerColors.flatMap((c, i) => [
       `--mt5-r${i + 1}-light: ${c.light}`,
@@ -113,50 +115,46 @@ const fields = {
           </tr>
         </thead>
         <tbody>
-          {
-            rows.map((r) => (
-              <tr data-row={r.id}>
-                <td>{r.id}</td>
-                <td class="mt5-entity">Dad {entityId}</td>
-                <td class="mt5-text">{r.text}</td>
-                <td>
-                  <span class="mt5-flag" data-flag />
-                </td>
-              </tr>
-            ))
-          }
+          {rows.map((r) => (
+            <tr data-row={r.id}>
+              <td>{r.id}</td>
+              <td class="mt5-entity">Dad {entityId}</td>
+              <td class="mt5-text">{r.text}</td>
+              <td>
+                <span class="mt5-flag" data-flag />
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
 
     <div class="mt5-runners">
-      {
-        [1, 2].map((n) => (
-          <section class="mt5-runner" style={`--c: var(--mt5-r${n})`} data-runner={n}>
-            <p class="mt5-runner-title">
-              <span>Runner {n}</span>
-              <span class="mt5-crashed" data-crashed hidden>
-                ✕ Crashed
-              </span>
-            </p>
-            <div class="mt5-shard" data-shard-box>
-              <p class="mt5-shard-name">Shard {shard}</p>
-              <div class="mt5-dad" data-dad>
-                <p class="mt5-dad-head">
-                  <span class="mt5-face" aria-hidden="true" />
-                  Dad
+      {[1, 2].map((n) => (
+        <section class="mt5-runner" style={`--c: var(--mt5-r${n})`} data-runner={n}>
+          <p class="mt5-runner-title">
+            <span>Runner {n}</span>
+            <span class="mt5-crashed" data-crashed hidden>
+              ✕ Crashed
+            </span>
+          </p>
+          <div class="mt5-shard" data-shard-box>
+            <p class="mt5-shard-name">Shard {shard}</p>
+            <div class="mt5-dad" data-dad>
+              <p class="mt5-dad-head">
+                <span class="mt5-face" aria-hidden="true" />
+                Dad
+              </p>
+              {fields.map((name) => (
+                <p class="mt5-field">
+                  <span class="mt5-field-label">{name}</span>
+                  <span data-field={name}>empty</span>
                 </p>
-                {fields.map((name) => (
-                  <p class="mt5-field">
-                    <span class="mt5-field-label">{name}</span>
-                    <span data-field={name}>empty</span>
-                  </p>
-                ))}
-              </div>
+              ))}
             </div>
-          </section>
-        ))
-      }
+          </div>
+        </section>
+      ))}
     </div>
 
     <StepCallout />

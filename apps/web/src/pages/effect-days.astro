@@ -385,17 +385,9 @@ const FAQ_COLUMNS = [
         class="h-full w-full object-cover"
       />
       {/* Blend into the dark page */}
-      <div
-        class="pointer-events-none absolute inset-0 hidden bg-linear-to-r from-background via-transparent to-transparent dark:block"
-      >
-      </div>
-      <div
-        class="pointer-events-none absolute inset-0 bg-linear-to-t from-zinc-950/70 via-transparent to-transparent"
-      >
-      </div>
-      <p
-        class="absolute bottom-3 left-4 font-mono text-xs font-medium tracking-wider text-zinc-300 uppercase"
-      >
+      <div class="pointer-events-none absolute inset-0 hidden bg-linear-to-r from-background via-transparent to-transparent dark:block"></div>
+      <div class="pointer-events-none absolute inset-0 bg-linear-to-t from-zinc-950/70 via-transparent to-transparent"></div>
+      <p class="absolute bottom-3 left-4 font-mono text-xs font-medium tracking-wider text-zinc-300 uppercase">
         {"// "}Effect Days 2025 · Livorno
       </p>
     </div>
@@ -403,9 +395,7 @@ const FAQ_COLUMNS = [
     <div class="relative mx-auto w-full max-w-295 px-4">
       <div class="grid grid-cols-1 items-center gap-8 lg:grid-cols-2">
         <div>
-          <p
-            class="mb-3 font-mono text-sm font-medium tracking-wider text-muted-foreground uppercase"
-          >
+          <p class="mb-3 font-mono text-sm font-medium tracking-wider text-muted-foreground uppercase">
             {"// "}Livorno, Italy · Dec 9–11, 2026
           </p>
           <h1 class="leading-[1.1] text-4xl font-bold tracking-tight text-foreground md:text-5xl">
@@ -421,23 +411,16 @@ const FAQ_COLUMNS = [
           </div>
         </div>
 
-        {
-          /* Below lg the absolute panel can't apply, so the same image runs in
-            flow here instead of vanishing */
-        }
+        {/* Below lg the absolute panel can't apply, so the same image runs in
+            flow here instead of vanishing */}
         <div class="relative overflow-hidden lg:hidden">
           <Image
             src={ed252}
             alt="The Effect community at Effect Days 2025 in Livorno"
             class="aspect-16/9 w-full object-cover"
           />
-          <div
-            class="pointer-events-none absolute inset-0 bg-linear-to-t from-zinc-950 via-transparent to-transparent"
-          >
-          </div>
-          <p
-            class="absolute bottom-3 left-4 font-mono text-xs font-medium tracking-wider text-zinc-300 uppercase"
-          >
+          <div class="pointer-events-none absolute inset-0 bg-linear-to-t from-zinc-950 via-transparent to-transparent"></div>
+          <p class="absolute bottom-3 left-4 font-mono text-xs font-medium tracking-wider text-zinc-300 uppercase">
             {"// "}Effect Days 2025 · Livorno
           </p>
         </div>
@@ -454,22 +437,20 @@ const FAQ_COLUMNS = [
     </SectionHeader>
 
     <div class="mt-12 grid grid-cols-1 gap-4 md:grid-cols-3">
-      {
-        PROGRAM.map((step) => (
-          <Card>
-            <div class="flex items-center justify-between">
-              <div class="flex h-10 w-10 items-center justify-center border border-border-strong font-mono text-sm font-medium text-foreground">
-                {step.step}
-              </div>
-              <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                {step.day} · {step.date}
-              </span>
+      {PROGRAM.map((step) => (
+        <Card>
+          <div class="flex items-center justify-between">
+            <div class="flex h-10 w-10 items-center justify-center border border-border-strong font-mono text-sm font-medium text-foreground">
+              {step.step}
             </div>
-            <h3 class="mt-6 text-lg font-semibold text-foreground">{step.title}</h3>
-            <p class="mt-1 text-sm leading-normal text-muted-foreground">{step.description}</p>
-          </Card>
-        ))
-      }
+            <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
+              {step.day} · {step.date}
+            </span>
+          </div>
+          <h3 class="mt-6 text-lg font-semibold text-foreground">{step.title}</h3>
+          <p class="mt-1 text-sm leading-normal text-muted-foreground">{step.description}</p>
+        </Card>
+      ))}
     </div>
   </Section>
 
@@ -480,14 +461,10 @@ const FAQ_COLUMNS = [
       <SectionHeader eyebrow="Speakers" title="Who you'll hear from" />
     </div>
 
-    <div
-      class="mt-12 grid grid-cols-2 gap-4 md:grid-cols-[repeat(2,minmax(0,1fr))_0px_repeat(2,minmax(0,1fr))]"
-    >
-      {
-        SPEAKERS.map((speaker, index) => (
-          <SpeakerCard speaker={speaker} class={SPEAKER_COLUMNS[index % 4]} />
-        ))
-      }
+    <div class="mt-12 grid grid-cols-2 gap-4 md:grid-cols-[repeat(2,minmax(0,1fr))_0px_repeat(2,minmax(0,1fr))]">
+      {SPEAKERS.map((speaker, index) => (
+        <SpeakerCard speaker={speaker} class={SPEAKER_COLUMNS[index % 4]} />
+      ))}
     </div>
   </Section>
 
@@ -507,69 +484,67 @@ const FAQ_COLUMNS = [
 
     <div class="mt-10 md:mt-12">
       <div class="grid gap-px border border-border bg-border">
-        {
-          SPONSOR_TIERS.map((tier) => {
-            const marks = SPONSORS.filter((sponsor) => sponsor.tier === tier.tier)
-            if (marks.length === 0) return null
-            return (
-              <div class="grid gap-px lg:grid-cols-[9.5rem_1fr]">
-                <div class="flex items-center bg-card px-4 py-2.5 lg:bg-background lg:px-5 lg:py-0">
-                  <p class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                    {tier.label}
-                  </p>
-                </div>
-                <div class:list={["grid gap-px bg-muted", tier.cols]}>
-                  {marks.map((sponsor) => (
-                    <a
-                      href={sponsor.websiteUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`${sponsor.name} — visit website`}
-                      class:list={[
-                        "group relative flex items-center justify-center bg-background px-3 transition-colors duration-200 hover:bg-card focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground md:px-8",
-                        tier.cellClass,
-                      ]}
+        {SPONSOR_TIERS.map((tier) => {
+          const marks = SPONSORS.filter((sponsor) => sponsor.tier === tier.tier)
+          if (marks.length === 0) return null
+          return (
+            <div class="grid gap-px lg:grid-cols-[9.5rem_1fr]">
+              <div class="flex items-center bg-card px-4 py-2.5 lg:bg-background lg:px-5 lg:py-0">
+                <p class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                  {tier.label}
+                </p>
+              </div>
+              <div class:list={["grid gap-px bg-muted", tier.cols]}>
+                {marks.map((sponsor) => (
+                  <a
+                    href={sponsor.websiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${sponsor.name} — visit website`}
+                    class:list={[
+                      "group relative flex items-center justify-center bg-background px-3 transition-colors duration-200 hover:bg-card focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground md:px-8",
+                      tier.cellClass,
+                    ]}
+                  >
+                    <span
+                      class:list={["flex max-w-full items-center justify-center", tier.logoBox]}
                     >
-                      <span
-                        class:list={["flex max-w-full items-center justify-center", tier.logoBox]}
-                      >
-                        {sponsor.light && (
-                          <img
-                            src={sponsor.light.src}
-                            alt={sponsor.name}
-                            width={sponsor.light.width}
-                            height={sponsor.light.height}
-                            class:list={[
-                              sponsor.lightHeight ?? sponsor.logoHeight,
-                              "w-auto max-w-full object-contain dark:hidden",
-                            ]}
-                          />
-                        )}
+                      {sponsor.light && (
                         <img
-                          src={sponsor.logo.src}
+                          src={sponsor.light.src}
                           alt={sponsor.name}
-                          width={sponsor.logo.width}
-                          height={sponsor.logo.height}
+                          width={sponsor.light.width}
+                          height={sponsor.light.height}
                           class:list={[
-                            sponsor.logoHeight,
-                            "w-auto max-w-full object-contain",
-                            sponsor.light ? "hidden dark:block" : "brightness-0",
-                            !sponsor.colorOnDark && "dark:brightness-0 dark:invert",
+                            sponsor.lightHeight ?? sponsor.logoHeight,
+                            "w-auto max-w-full object-contain dark:hidden",
                           ]}
                         />
-                      </span>
-                      <ArrowUpRight
-                        size={16}
-                        aria-hidden="true"
-                        class="absolute top-3 right-3 text-muted-foreground opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+                      )}
+                      <img
+                        src={sponsor.logo.src}
+                        alt={sponsor.name}
+                        width={sponsor.logo.width}
+                        height={sponsor.logo.height}
+                        class:list={[
+                          sponsor.logoHeight,
+                          "w-auto max-w-full object-contain",
+                          sponsor.light ? "hidden dark:block" : "brightness-0",
+                          !sponsor.colorOnDark && "dark:brightness-0 dark:invert",
+                        ]}
                       />
-                    </a>
-                  ))}
-                </div>
+                    </span>
+                    <ArrowUpRight
+                      size={16}
+                      aria-hidden="true"
+                      class="absolute top-3 right-3 text-muted-foreground opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+                    />
+                  </a>
+                ))}
               </div>
-            )
-          })
-        }
+            </div>
+          )
+        })}
       </div>
     </div>
   </Section>
@@ -642,63 +617,61 @@ const FAQ_COLUMNS = [
     <SectionHeader eyebrow="Only 100 tickets" title="Choose your pass" />
 
     <div class="mt-12 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-8">
-      {
-        PASSES.map((pass) => (
-          <Card
-            class={
-              pass.featured
-                ? "flex flex-col border-border-strong p-8"
-                : "flex flex-col border-border p-8"
-            }
-          >
-            {/* Day count comes from the pass itself, so it stays true if a day
+      {PASSES.map((pass) => (
+        <Card
+          class={
+            pass.featured
+              ? "flex flex-col border-border-strong p-8"
+              : "flex flex-col border-border p-8"
+          }
+        >
+          {/* Day count comes from the pass itself, so it stays true if a day
                 is ever added or dropped. */}
-            <span class="self-start border border-border-strong bg-background px-2 py-0.5 font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-              {pass.soldOut
-                ? "Sold out"
-                : `${pass.days.filter((day) => day.included).length}-day pass`}
-            </span>
-            <h3 class="mt-4 text-lg font-semibold text-foreground">{pass.name}</h3>
+          <span class="self-start border border-border-strong bg-background px-2 py-0.5 font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
+            {pass.soldOut
+              ? "Sold out"
+              : `${pass.days.filter((day) => day.included).length}-day pass`}
+          </span>
+          <h3 class="mt-4 text-lg font-semibold text-foreground">{pass.name}</h3>
 
-            {/* Day checklist, mono style. The marker is the same ticked box the
+          {/* Day checklist, mono style. The marker is the same ticked box the
                 editions timeline uses, minus the opaque fill that only exists
                 there to mask the connector line. */}
-            <div class="mt-6 space-y-3 font-mono text-sm">
-              {pass.days.map((day) => (
-                <div class="flex items-center gap-3">
-                  <span class="flex h-4 w-4 shrink-0 items-center justify-center border border-border-strong">
-                    {day.included && <Check size={10} class="text-foreground" aria-hidden="true" />}
+          <div class="mt-6 space-y-3 font-mono text-sm">
+            {pass.days.map((day) => (
+              <div class="flex items-center gap-3">
+                <span class="flex h-4 w-4 shrink-0 items-center justify-center border border-border-strong">
+                  {day.included && <Check size={10} class="text-foreground" aria-hidden="true" />}
+                </span>
+                <span class:list={day.included ? "text-foreground" : "text-muted-foreground"}>
+                  {day.date}
+                  <span class="px-1.5 text-subtle-foreground" aria-hidden="true">
+                    ·
                   </span>
-                  <span class:list={day.included ? "text-foreground" : "text-muted-foreground"}>
-                    {day.date}
-                    <span class="px-1.5 text-subtle-foreground" aria-hidden="true">
-                      ·
-                    </span>
-                    {day.name}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            {!pass.soldOut && (
-              <div class="mt-6 space-y-3 border-t border-dashed border-border-strong pt-6">
-                <PurchaseRow
-                  href={pass.pricing.self.url}
-                  label="Buy self-pay"
-                  price={pass.pricing.self.price}
-                  ariaLabel={`Buy the ${pass.name}, self-pay, ${pass.pricing.self.price}`}
-                />
-                <PurchaseRow
-                  href={pass.pricing.business.url}
-                  label="Buy business*"
-                  price={pass.pricing.business.price}
-                  ariaLabel={`Buy the ${pass.name}, business, ${pass.pricing.business.price}`}
-                />
+                  {day.name}
+                </span>
               </div>
-            )}
-          </Card>
-        ))
-      }
+            ))}
+          </div>
+
+          {!pass.soldOut && (
+            <div class="mt-6 space-y-3 border-t border-dashed border-border-strong pt-6">
+              <PurchaseRow
+                href={pass.pricing.self.url}
+                label="Buy self-pay"
+                price={pass.pricing.self.price}
+                ariaLabel={`Buy the ${pass.name}, self-pay, ${pass.pricing.self.price}`}
+              />
+              <PurchaseRow
+                href={pass.pricing.business.url}
+                label="Buy business*"
+                price={pass.pricing.business.price}
+                ariaLabel={`Buy the ${pass.name}, business, ${pass.pricing.business.price}`}
+              />
+            </div>
+          )}
+        </Card>
+      ))}
     </div>
   </Section>
 
@@ -708,128 +681,121 @@ const FAQ_COLUMNS = [
     <SectionHeader eyebrow="3rd Edition" title="The journey continues" />
 
     <div class="relative mt-12">
-      {
-        /* Timeline line (desktop) — fades out past the last node, so the
+      {/* Timeline line (desktop) — fades out past the last node, so the
           trailing run reads as the journey continuing rather than an
-          unterminated rule */
-      }
+          unterminated rule */}
       <div
         class="absolute top-3.5 right-0 left-8 hidden text-subtle-foreground md:block"
         style="height: 1px; background-image: repeating-linear-gradient(to right, currentColor 0px, currentColor 4px, transparent 4px, transparent 8px); mask-image: linear-gradient(to right, #000 0%, #000 93%, transparent 100%); -webkit-mask-image: linear-gradient(to right, #000 0%, #000 93%, transparent 100%)"
         aria-hidden="true"
-      >
-      </div>
-      {
-        /* Two across in mobile landscape (2024 beside 2025, 2026 starting the
+      ></div>
+      {/* Two across in mobile landscape (2024 beside 2025, 2026 starting the
           next row), one column in portrait, all three in a row from md where
-          the dashed timeline connects them. */
-      }
+          the dashed timeline connects them. */}
       <div class="grid grid-cols-1 gap-12 sm:grid-cols-2 sm:gap-4 md:grid-cols-3">
-        {
-          EDITIONS.map((edition) => (
-            <div
-              class:list={[
-                "relative",
-                edition.status === "next" ? "sm:col-span-2 md:col-span-1" : "",
-              ]}
-            >
-              {/* Timeline node — labels carry an opaque background so the dashed
+        {EDITIONS.map((edition) => (
+          <div
+            class:list={[
+              "relative",
+              edition.status === "next" ? "sm:col-span-2 md:col-span-1" : "",
+            ]}
+          >
+            {/* Timeline node — labels carry an opaque background so the dashed
                   line reads as a connector between nodes, not a rule struck
                   through the text */}
-              <div class="relative z-10 mb-6 flex items-center">
-                <span
-                  class:list={[
-                    "flex h-4 w-4 shrink-0 items-center justify-center border",
-                    edition.status === "next"
-                      ? "border-zinc-300 bg-border-strong"
-                      : "border-border-strong bg-background",
-                  ]}
-                >
-                  {/* Past editions are ticked off; the next one stays an empty
-                      marker */}
-                  {edition.status === "past" && (
-                    <Check size={10} class="text-foreground" aria-hidden="true" />
-                  )}
-                </span>
-                {/* Never wraps — a second line here would push the next
-                    edition's card below the other two. */}
-                <h3 class="bg-background px-3 text-lg font-semibold whitespace-nowrap text-foreground">
-                  Effect Days {edition.year}
-                </h3>
-                {/* Title plus badge does not fit a third of the md grid, so the
-                    badge waits for lg rather than wrapping the row. */}
-                {edition.status === "next" && (
-                  <span class="hidden shrink-0 border border-border-strong bg-background px-2 py-0.5 font-mono text-xs font-medium tracking-wider whitespace-nowrap text-muted-foreground uppercase lg:inline-block">
-                    Next stop
-                  </span>
-                )}
-              </div>
-
-              <div
+            <div class="relative z-10 mb-6 flex items-center">
+              <span
                 class:list={[
-                  "flex flex-col overflow-hidden border bg-background",
-                  edition.status === "next" ? "border-border-strong" : "border-border",
+                  "flex h-4 w-4 shrink-0 items-center justify-center border",
+                  edition.status === "next"
+                    ? "border-zinc-300 bg-border-strong"
+                    : "border-border-strong bg-background",
                 ]}
               >
-                {edition.image ? (
-                  <div class="relative isolate aspect-21/9 overflow-hidden">
-                    <Image
-                      src={edition.image}
-                      alt={`Effect Days ${edition.year}`}
-                      width={edition.image.width}
-                      height={edition.image.height}
-                      class:list={["h-full w-full object-cover", edition.tint ? "grayscale" : ""]}
-                    />
-                    {/* Duotone — grayscale underneath, hue and saturation from
-                        this layer, matching the pre-tinted photos */}
-                    {edition.tint && (
-                      <div class="pointer-events-none absolute inset-0 bg-[#5b5fc7] mix-blend-color" />
-                    )}
-                    <div class="pointer-events-none absolute inset-0 hidden bg-linear-to-t from-background via-background/10 to-transparent dark:block" />
-                  </div>
-                ) : (
-                  <div class="flex aspect-21/9 items-center justify-center border-b border-border">
-                    <span class="font-mono text-sm text-foreground">
-                      Dec 9–11, 2026
-                      <span class="animate-[terminal-blink_1s_step-end_infinite]">{" ▊"}</span>
-                    </span>
-                  </div>
+                {/* Past editions are ticked off; the next one stays an empty
+                      marker */}
+                {edition.status === "past" && (
+                  <Check size={10} class="text-foreground" aria-hidden="true" />
                 )}
-                <div class="flex flex-1 flex-col p-6">
-                  <div class="flex items-baseline justify-between gap-3">
-                    <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                      {edition.location}
-                    </span>
-                    <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                      {edition.dates}
-                    </span>
-                  </div>
-                  <p class="mt-4 text-sm leading-normal text-muted-foreground">{edition.note}</p>
-                  {edition.playlistUrl ? (
-                    <a
-                      href={edition.playlistUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      <ListVideo size={16} aria-hidden="true" />
-                      Full playlist
-                      <ArrowUpRight size={12} aria-hidden="true" />
-                    </a>
-                  ) : (
-                    <a
-                      href="#tickets"
-                      class="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      Be part of it
-                      <ArrowUp size={12} aria-hidden="true" />
-                    </a>
+              </span>
+              {/* Never wraps — a second line here would push the next
+                    edition's card below the other two. */}
+              <h3 class="bg-background px-3 text-lg font-semibold whitespace-nowrap text-foreground">
+                Effect Days {edition.year}
+              </h3>
+              {/* Title plus badge does not fit a third of the md grid, so the
+                    badge waits for lg rather than wrapping the row. */}
+              {edition.status === "next" && (
+                <span class="hidden shrink-0 border border-border-strong bg-background px-2 py-0.5 font-mono text-xs font-medium tracking-wider whitespace-nowrap text-muted-foreground uppercase lg:inline-block">
+                  Next stop
+                </span>
+              )}
+            </div>
+
+            <div
+              class:list={[
+                "flex flex-col overflow-hidden border bg-background",
+                edition.status === "next" ? "border-border-strong" : "border-border",
+              ]}
+            >
+              {edition.image ? (
+                <div class="relative isolate aspect-21/9 overflow-hidden">
+                  <Image
+                    src={edition.image}
+                    alt={`Effect Days ${edition.year}`}
+                    width={edition.image.width}
+                    height={edition.image.height}
+                    class:list={["h-full w-full object-cover", edition.tint ? "grayscale" : ""]}
+                  />
+                  {/* Duotone — grayscale underneath, hue and saturation from
+                        this layer, matching the pre-tinted photos */}
+                  {edition.tint && (
+                    <div class="pointer-events-none absolute inset-0 bg-[#5b5fc7] mix-blend-color" />
                   )}
+                  <div class="pointer-events-none absolute inset-0 hidden bg-linear-to-t from-background via-background/10 to-transparent dark:block" />
                 </div>
+              ) : (
+                <div class="flex aspect-21/9 items-center justify-center border-b border-border">
+                  <span class="font-mono text-sm text-foreground">
+                    Dec 9–11, 2026
+                    <span class="animate-[terminal-blink_1s_step-end_infinite]">{" ▊"}</span>
+                  </span>
+                </div>
+              )}
+              <div class="flex flex-1 flex-col p-6">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                    {edition.location}
+                  </span>
+                  <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                    {edition.dates}
+                  </span>
+                </div>
+                <p class="mt-4 text-sm leading-normal text-muted-foreground">{edition.note}</p>
+                {edition.playlistUrl ? (
+                  <a
+                    href={edition.playlistUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <ListVideo size={16} aria-hidden="true" />
+                    Full playlist
+                    <ArrowUpRight size={12} aria-hidden="true" />
+                  </a>
+                ) : (
+                  <a
+                    href="#tickets"
+                    class="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    Be part of it
+                    <ArrowUp size={12} aria-hidden="true" />
+                  </a>
+                )}
               </div>
             </div>
-          ))
-        }
+          </div>
+        ))}
       </div>
     </div>
   </Section>
@@ -841,40 +807,38 @@ const FAQ_COLUMNS = [
 
     {/* Two independent columns — opening one never reflows the other */}
     <div class="mt-12 grid grid-cols-1 items-start gap-x-4 md:grid-cols-2 md:gap-x-8">
-      {
-        FAQ_COLUMNS.map((column) => (
-          <div>
-            {column.map((faq) => (
-              <div class="border-b border-border" data-faq-row>
-                <h3>
-                  <button
-                    type="button"
-                    data-faq-toggle
-                    aria-expanded="false"
-                    class="group flex w-full cursor-pointer items-center justify-between gap-4 py-6 text-left"
-                  >
-                    <span class="text-base font-semibold text-foreground">{faq.question}</span>
-                    <ChevronDown
-                      data-faq-chevron
-                      size={16}
-                      class="shrink-0 text-subtle-foreground transition-transform duration-200 group-hover:text-prose-foreground"
-                      aria-hidden="true"
-                    />
-                  </button>
-                </h3>
-                <div class="faq-panel grid grid-rows-[0fr] opacity-0 transition-all duration-300 ease-out">
-                  <div class="overflow-hidden">
-                    <div
-                      class="faq-answer pb-6 text-base leading-relaxed text-muted-foreground"
-                      set:html={faq.html}
-                    />
-                  </div>
+      {FAQ_COLUMNS.map((column) => (
+        <div>
+          {column.map((faq) => (
+            <div class="border-b border-border" data-faq-row>
+              <h3>
+                <button
+                  type="button"
+                  data-faq-toggle
+                  aria-expanded="false"
+                  class="group flex w-full cursor-pointer items-center justify-between gap-4 py-6 text-left"
+                >
+                  <span class="text-base font-semibold text-foreground">{faq.question}</span>
+                  <ChevronDown
+                    data-faq-chevron
+                    size={16}
+                    class="shrink-0 text-subtle-foreground transition-transform duration-200 group-hover:text-prose-foreground"
+                    aria-hidden="true"
+                  />
+                </button>
+              </h3>
+              <div class="faq-panel grid grid-rows-[0fr] opacity-0 transition-all duration-300 ease-out">
+                <div class="overflow-hidden">
+                  <div
+                    class="faq-answer pb-6 text-base leading-relaxed text-muted-foreground"
+                    set:html={faq.html}
+                  />
                 </div>
               </div>
-            ))}
-          </div>
-        ))
-      }
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   </Section>
 

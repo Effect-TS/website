@@ -6,7 +6,10 @@ import {
   PackageSlug,
   ApiReferencePackageManifest,
 } from "@website/domain/ApiReference"
-import { Effect, FileSystem, Path, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Path from "effect/Path"
+import * as Schema from "effect/Schema"
 
 export class InvalidDataset extends Schema.TaggedError<InvalidDataset>()(
   "InvalidDataset",

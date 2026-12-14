@@ -21,106 +21,100 @@ const repositories = [
       <path data-wire="A-website" class="a" d="M126 75 C230 75 230 215 336 215"></path>
       <path data-wire="B-api" class="b" d="M126 225 C230 225 230 95 336 95"></path>
       <path data-wire="B-website" class="b" d="M126 225 H336"></path>
-      {
-        reviewers.flatMap((reviewer) =>
-          repositories.map(({ id }) => (
-            <circle
-              data-wire={`${reviewer}-${id}`}
-              data-endpoint={`${reviewer}-${id}`}
-              class={reviewer === "A" ? "a" : "b"}
-              r="4"
-            />
-          )),
-        )
-      }
+      {reviewers.flatMap((reviewer) =>
+        repositories.map(({ id }) => (
+          <circle
+            data-wire={`${reviewer}-${id}`}
+            data-endpoint={`${reviewer}-${id}`}
+            class={reviewer === "A" ? "a" : "b"}
+            r="4"
+          />
+        )),
+      )}
     </svg>
     <div role="group" aria-label="Select a reviewer">
-      {
-        reviewers.map((reviewer) => (
-          <button
-            class:list={["reviewer", reviewer === "A" ? "a" : "b"]}
-            type="button"
-            data-reviewer={reviewer}
-            aria-pressed={reviewer === "A" ? "true" : "false"}
-          >
-            <span class="avatar">
-              <svg
-                viewBox="0 0 48 48"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="8" y="13" width="32" height="26" rx="8" />
-                <path d="M24 13 V7 M4 23 V29 M44 23 V29 M19 32 H29" />
-                <circle cx="17" cy="24" r="2" fill="currentColor" stroke="none" />
-                <circle cx="31" cy="24" r="2" fill="currentColor" stroke="none" />
-              </svg>
-            </span>
-            <span>Reviewer {reviewer}</span>
-          </button>
-        ))
-      }
+      {reviewers.map((reviewer) => (
+        <button
+          class:list={["reviewer", reviewer === "A" ? "a" : "b"]}
+          type="button"
+          data-reviewer={reviewer}
+          aria-pressed={reviewer === "A" ? "true" : "false"}
+        >
+          <span class="avatar">
+            <svg
+              viewBox="0 0 48 48"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="8" y="13" width="32" height="26" rx="8" />
+              <path d="M24 13 V7 M4 23 V29 M44 23 V29 M19 32 H29" />
+              <circle cx="17" cy="24" r="2" fill="currentColor" stroke="none" />
+              <circle cx="31" cy="24" r="2" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+          <span>Reviewer {reviewer}</span>
+        </button>
+      ))}
     </div>
     <div role="group" aria-label="Connect or release the selected reviewer's repository">
-      {
-        repositories.map(({ id, key }) => (
-          <button
-            class="repository"
-            type="button"
-            data-repo={id}
-            data-state="absent"
-            aria-label={`Connect Reviewer A to ${key}`}
-          >
-            <span class="folder-space">
-              <svg
-                class="folder"
-                viewBox="0 0 80 64"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z" />
-                <path d="M6 25 H74" />
-              </svg>
-              <span class="count" aria-hidden="true">
-                <span class="tape">
-                  <>
-                    <span>0</span>
-                    <span>1</span>
-                    <span>2</span>
-                  </>
-                </span>
-              </span>
-              <span class="progress" aria-hidden="true" />
-              <svg
-                class="empty"
-                viewBox="0 0 80 64"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <path
-                  class="ghost"
-                  d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z M6 25 H74"
-                />
+      {repositories.map(({ id, key }) => (
+        <button
+          class="repository"
+          type="button"
+          data-repo={id}
+          data-state="absent"
+          aria-label={`Connect Reviewer A to ${key}`}
+        >
+          <span class="folder-space">
+            <svg
+              class="folder"
+              viewBox="0 0 80 64"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z" />
+              <path d="M6 25 H74" />
+            </svg>
+            <span class="count" aria-hidden="true">
+              <span class="tape">
                 <>
-                  <circle cx="40" cy="41" r="7" />
-                  <path d="M35 46 L45 36" />
+                  <span>0</span>
+                  <span>1</span>
+                  <span>2</span>
                 </>
-              </svg>
+              </span>
             </span>
-            <code>{key}</code>
-            <span class="status">No checkout</span>
-          </button>
-        ))
-      }
+            <span class="progress" aria-hidden="true" />
+            <svg
+              class="empty"
+              viewBox="0 0 80 64"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path
+                class="ghost"
+                d="M5 51 V13 Q5 8 10 8 H29 L38 18 H69 Q75 18 75 24 V51 Q75 57 69 57 H11 Q5 57 5 51Z M6 25 H74"
+              />
+              <>
+                <circle cx="40" cy="41" r="7" />
+                <path d="M35 46 L45 36" />
+              </>
+            </svg>
+          </span>
+          <code>{key}</code>
+          <span class="status">No checkout</span>
+        </button>
+      ))}
     </div>
   </div>
   <p class="hint">Select a reviewer, then click a repository to connect or release.</p>

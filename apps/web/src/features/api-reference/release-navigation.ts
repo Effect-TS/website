@@ -3,7 +3,7 @@ import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 export function isReleaseList(
   version: string,
   input: unknown,
-): input is string[] {
+): input is Array<string> {
   return (
     Array.isArray(input) &&
     input.every((value) => ReleaseVersion.belongsTo(version, value))

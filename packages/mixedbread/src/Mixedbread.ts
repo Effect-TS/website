@@ -28,7 +28,7 @@ import {
   UPLOAD_CONCURRENCY,
 } from "./Config.ts"
 import {
-  FailedToDeleteError,
+  type FailedToDeleteError,
   FailedToIndexError,
   InvalidStoreError,
   UnknownError,
@@ -68,7 +68,7 @@ export class Mixedbread extends Context.Service<
     ) => Effect.Effect<void, MixedbreadError>
     readonly deleteStore: (
       options: DeleteOptions,
-    ) => Effect.Effect<void, InvalidStoreError | UnknownError, never>
+    ) => Effect.Effect<void, InvalidStoreError | UnknownError>
   }
 >()("Mixedbread", {
   make: Effect.gen(function* () {
@@ -124,7 +124,7 @@ export class Mixedbread extends Context.Service<
 
     const requireStoreId = (
       name: string,
-      storeId: Option.Option<Redacted.Redacted<string>>,
+      storeId: Option.Option<Redacted.Redacted>,
       purpose: string,
     ) =>
       Option.match(storeId, {

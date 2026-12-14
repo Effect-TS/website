@@ -197,7 +197,7 @@ export const syncApiReference = Effect.fn("ApiReferenceSync.sync")(
     )
   },
 )
-import MixedbreadClient from "@mixedbread/sdk"
+import type MixedbreadClient from "@mixedbread/sdk"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"

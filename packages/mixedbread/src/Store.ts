@@ -1,4 +1,5 @@
-import MixedbreadClient, { NotFoundError } from "@mixedbread/sdk"
+import type MixedbreadClient from "@mixedbread/sdk"
+import { NotFoundError } from "@mixedbread/sdk"
 import { HiddenFiles } from "@website/domain"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"

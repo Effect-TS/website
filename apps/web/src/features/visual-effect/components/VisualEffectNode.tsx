@@ -13,7 +13,7 @@ import type {
   VisualEffectNotification,
   VisualEffectState,
 } from "@/features/visual-effect/model/domain"
-import { type EffectMotionValues } from "@/features/visual-effect/hooks/animation/useEffectMotionValues"
+import type { EffectMotionValues } from "@/features/visual-effect/hooks/animation/useEffectMotionValues"
 import { COLORS, SHADOW_COLORS, SPRINGS, VFX } from "@/lib/animation"
 import { cn } from "@/lib/utils"
 import { VisualEffectNotificationBubble } from "./VisualEffectNotificationBubble"

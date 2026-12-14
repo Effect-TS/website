@@ -13,7 +13,7 @@ import {
 import React, { useCallback, useMemo, useState } from "react"
 import { cn } from "@/lib/utils"
 import { useWorkspaceHandle } from "../../context/workspace"
-import { Directory, File } from "../../domain/workspace"
+import type { Directory, File } from "../../domain/workspace"
 import {
   State,
   useExplorerDispatch,
@@ -205,7 +205,7 @@ function FileNodeIcon(
 }
 
 function FileNodeName({ node }: { readonly node: File | Directory }) {
-  const fileName = node.name.split("/").filter(Boolean).pop()
+  const fileName = node.name.split("/").findLast(Boolean)
   return <span>{fileName}</span>
 }
 

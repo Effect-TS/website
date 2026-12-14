@@ -12,11 +12,11 @@ import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
 import {
-  Directory,
-  File,
+  type Directory,
+  type File,
   makeDefaultWorkspace,
   Workspace,
-  WorkspaceTerminal,
+  type WorkspaceTerminal,
 } from "../domain/workspace"
 import { DevToolsLayer } from "../services/devtools"
 import { Loader, layer as layerLoader } from "../services/loader"

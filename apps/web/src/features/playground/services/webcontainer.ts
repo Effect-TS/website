@@ -23,8 +23,8 @@ import {
   makeDirectory,
   makeFile,
   File,
-  Directory,
-  Workspace,
+  type Directory,
+  type Workspace,
 } from "../domain/workspace"
 import * as DevToolsSchemaCompat from "./devtools/schema"
 import {

@@ -105,7 +105,9 @@ const overflow = [...layout.plain].filter((o, s) => o !== layout.capped[s]).leng
 <figure class="bb" data-bounded-buckets>
   <div class="bb-band bb-controls">
     <button type="button" class="bb-switch" role="switch" aria-checked="false" data-cap>
-      <span class="bb-track" aria-hidden="true"><span class="bb-knob"></span></span>
+      <span class="bb-track" aria-hidden="true">
+        <span class="bb-knob"></span>
+      </span>
       Cap at fair share
     </button>
     <p class="bb-stat" aria-live="polite">
@@ -116,9 +118,15 @@ const overflow = [...layout.plain].filter((o, s) => o !== layout.capped[s]).leng
 
   <div class="bb-band bb-chart">
     <div class="bb-key" aria-hidden="true">
-      <span><span class="bb-key-line"></span>Fair share</span>
-      <span><span class="bb-key-sq is-over"></span>Over the line</span>
-      <span><span class="bb-key-sq is-rerouted"></span>Rerouted</span>
+      <span>
+        <span class="bb-key-line"></span>Fair share
+      </span>
+      <span>
+        <span class="bb-key-sq is-over"></span>Over the line
+      </span>
+      <span>
+        <span class="bb-key-sq is-rerouted"></span>Rerouted
+      </span>
     </div>
     <div class="bb-plot" data-plot>
       <svg class="bb-svg" role="img" aria-label="Runner buckets" data-svg>
@@ -129,17 +137,15 @@ const overflow = [...layout.plain].filter((o, s) => o !== layout.capped[s]).leng
       </svg>
     </div>
     <div class="bb-names" data-names aria-hidden="true">
-      {
-        Array.from({ length: RUNNERS }, (_, i) => (
-          <span class="bb-name" style={`--c: var(--bb-r${i + 1})`}>
-            <span class="bb-name-k">
-              <span class="bb-name-word">Runner </span>
-              {i + 1}
-            </span>
-            <span class="bb-name-count" data-name-count />
+      {Array.from({ length: RUNNERS }, (_, i) => (
+        <span class="bb-name" style={`--c: var(--bb-r${i + 1})`}>
+          <span class="bb-name-k">
+            <span class="bb-name-word">Runner </span>
+            {i + 1}
           </span>
-        ))
-      }
+          <span class="bb-name-count" data-name-count />
+        </span>
+      ))}
     </div>
   </div>
 

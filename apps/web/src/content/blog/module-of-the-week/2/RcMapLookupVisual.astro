@@ -19,19 +19,19 @@ const { scopes = false, idle } = Astro.props
   data-idle-mode={idle}
 >
   <div class="request-control">
-    <button type="button" class="request">Get checkout</button>
+    <button type="button" class="request">
+      Get checkout
+    </button>
     <code class="request-key">RcMap.get("acme/api")</code>
-    {
-      idle === "compare" && (
-        <>
-          <button type="button" class="request option-request">
-            Get existing
-          </button>
-          <code class="request-key">RcMap.getOption("acme/api")</code>
-          <span class="option-result" aria-live="polite" />
-        </>
-      )
-    }
+    {idle === "compare" && (
+      <>
+        <button type="button" class="request option-request">
+          Get existing
+        </button>
+        <code class="request-key">RcMap.getOption("acme/api")</code>
+        <span class="option-result" aria-live="polite" />
+      </>
+    )}
   </div>
 
   <svg
@@ -41,34 +41,51 @@ const { scopes = false, idle } = Astro.props
     aria-label="Get checks whether the key exists. Missing keys go through lookup; existing keys go directly to the checkout."
   >
     <path class="connector incoming" d="M0 115 H30 M24 110 L30 115 L24 120"></path>
-    <text class="question" x="85" y="120">Key exists?</text>
+    <text class="question" x="85" y="120">
+      Key exists?
+    </text>
     <g class="branch missing">
       <path class="connector" d="M85 98 V48 Q85 38 95 38 H190 M184 33 L190 38 L184 43"></path>
-      <text x="145" y="42" class="answer">No</text>
+      <text x="145" y="42" class="answer">
+        No
+      </text>
       <rect class="lookup-box" x="200" y="8" width="116" height="60" rx="8"></rect>
-      <text class="code" x="258" y="42">lookup(key)</text>
+      <text class="code" x="258" y="42">
+        lookup(key)
+      </text>
       <path
         class="connector outgoing"
-        d="M316 38 H350 Q360 38 360 48 V115 H390 M384 110 L390 115 L384 120"></path>
+        d="M316 38 H350 Q360 38 360 48 V115 H390 M384 110 L390 115 L384 120"
+      ></path>
     </g>
     <g class="branch existing">
       <path
         class="connector"
         d="M85 136 V182 Q85 192 95 192 H350 Q360 192 360 182 V115 H390 M384 110 L390 115 L384 120"
       ></path>
-      <text x="145" y="196" class="answer">Yes</text>
-      <text x="258" y="180" class="small">Reuse</text>
+      <text x="145" y="196" class="answer">
+        Yes
+      </text>
+      <text x="258" y="180" class="small">
+        Reuse
+      </text>
     </g>
     <g class="checkout" transform="translate(400 89)">
       <path
         class="folder"
         d="M2 44 V8 Q2 3 7 3 H25 L33 12 H63 Q68 12 68 17 V44 Q68 49 63 49 H7 Q2 49 2 44Z M3 19 H67"
       ></path>
-      <text class="count" x="35" y="40" data-references>0</text>
+      <text class="count" x="35" y="40" data-references>
+        0
+      </text>
       <path class="clone-progress" d="M11 44 H59"></path>
     </g>
-    <text class="small checkout-label" x="435" y="160" data-directory-label>No checkout</text>
-    <text class="small checkout-label" x="435" y="176" data-directory-detail>yet</text>
+    <text class="small checkout-label" x="435" y="160" data-directory-label>
+      No checkout
+    </text>
+    <text class="small checkout-label" x="435" y="176" data-directory-detail>
+      yet
+    </text>
     {idle && <path class="idle-meter" d="M402 192 H468" pathLength="1" />}
   </svg>
 
@@ -79,24 +96,36 @@ const { scopes = false, idle } = Astro.props
     aria-label="Get checks whether the key exists. Missing keys go through lookup; existing keys go directly to the checkout."
   >
     <path class="connector incoming" d="M160 0 V30 M155 24 L160 30 L165 24"></path>
-    <text class="question" x="160" y="55">Key exists?</text>
+    <text class="question" x="160" y="55">
+      Key exists?
+    </text>
 
     <g class="branch missing">
       <path class="connector" d="M125 70 H70 V125 M65 119 L70 125 L75 119"></path>
-      <text x="70" y="101" class="answer">No</text>
+      <text x="70" y="101" class="answer">
+        No
+      </text>
       <rect class="lookup-box" x="12" y="136" width="116" height="60" rx="8"></rect>
-      <text class="code" x="70" y="170">lookup(key)</text>
+      <text class="code" x="70" y="170">
+        lookup(key)
+      </text>
       <path
         class="connector outgoing"
-        d="M70 196 V222 Q70 232 80 232 H160 V251 M155 245 L160 251 L165 245"></path>
+        d="M70 196 V222 Q70 232 80 232 H160 V251 M155 245 L160 251 L165 245"
+      ></path>
     </g>
 
     <g class="branch existing">
       <path
         class="connector"
-        d="M195 70 H250 V222 Q250 232 240 232 H160 V251 M155 245 L160 251 L165 245"></path>
-      <text x="250" y="101" class="answer">Yes</text>
-      <text x="246" y="167" class="small reuse-label">Reuse</text>
+        d="M195 70 H250 V222 Q250 232 240 232 H160 V251 M155 245 L160 251 L165 245"
+      ></path>
+      <text x="250" y="101" class="answer">
+        Yes
+      </text>
+      <text x="246" y="167" class="small reuse-label">
+        Reuse
+      </text>
     </g>
 
     <g class="checkout" transform="translate(125 256)">
@@ -104,32 +133,34 @@ const { scopes = false, idle } = Astro.props
         class="folder"
         d="M2 44 V8 Q2 3 7 3 H25 L33 12 H63 Q68 12 68 17 V44 Q68 49 63 49 H7 Q2 49 2 44Z M3 19 H67"
       ></path>
-      <text class="count" x="35" y="40" data-references>0</text>
+      <text class="count" x="35" y="40" data-references>
+        0
+      </text>
       <path class="clone-progress" d="M11 44 H59"></path>
     </g>
-    <text class="small checkout-label" x="160" y="326" data-checkout-label>No checkout yet</text>
+    <text class="small checkout-label" x="160" y="326" data-checkout-label>
+      No checkout yet
+    </text>
     {idle && <path class="idle-meter" d="M127 342 H193" pathLength="1" />}
   </svg>
 
-  <p class="outcome" aria-live="polite" aria-atomic="true">Click to request your first checkout.</p>
-  {
-    (scopes || idle) && (
-      <div class="scope-bar">
-        <span class="scope-heading">
-          Scopes <span>Click to close</span>
-        </span>
-        <div
-          class="scope-list"
-          role="group"
-          aria-label="Active scopes. Click a scope to close it."
-        />
-        <span class="empty-scopes">No active scopes</span>
-      </div>
-    )
-  }
+  <p class="outcome" aria-live="polite" aria-atomic="true">
+    Click to request your first checkout.
+  </p>
+  {(scopes || idle) && (
+    <div class="scope-bar">
+      <span class="scope-heading">
+        Scopes <span>Click to close</span>
+      </span>
+      <div class="scope-list" role="group" aria-label="Active scopes. Click a scope to close it." />
+      <span class="empty-scopes">No active scopes</span>
+    </div>
+  )}
   <button type="button" class="reset" aria-label="Reset">
     <RotateCcw size={18} stroke-width={1.75} aria-hidden="true" />
-    <span class="reset-tooltip" aria-hidden="true">Reset</span>
+    <span class="reset-tooltip" aria-hidden="true">
+      Reset
+    </span>
   </button>
 </figure>
 

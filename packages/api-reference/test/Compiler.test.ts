@@ -2,12 +2,11 @@ import { TypeDocProjectReflection } from "@website/domain/ApiReference"
 import { fingerprint } from "../src/Fingerprint.ts"
 import { assert, layer } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Effect, FileSystem, Path } from "effect"
+import { Effect, FileSystem, Path, Schema } from "effect"
 import { objectKey, layerLocal, makeLocal } from "../src/Artifacts.ts"
 import { digest } from "../src/Digest.ts"
 import * as Compiler from "../src/Compiler.ts"
 import * as Dataset from "../src/Dataset.ts"
-import { Schema } from "effect"
 
 const compile = (
   data: string,
@@ -153,7 +152,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
           )
           return {
             hits: result.stats.hits,
-            hash: Dataset.moduleEntries(result.manifest.channels)[0]!.digest,
+            hash: Dataset.moduleEntries(result.manifest.channels)[0].digest,
           }
         })
         const unrelated = ["String", "src/String.ts"] as const
@@ -218,7 +217,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
         assert.lengthOf(yield* fs.readDirectory(join(out, "objects")), 1)
         const keys = yield* fs.readDirectory(join(out, "inputs"))
         assert.lengthOf(keys, 1)
-        const key = join(out, "inputs", keys[0]!)
+        const key = join(out, "inputs", keys[0])
         const record = yield* fs.readFileString(key)
         yield* fs.writeFileString(key, record.replace("Array", "Other"))
         assert.equal((yield* build).stats.hits, 0)
@@ -252,12 +251,12 @@ layer(NodeServices.layer)("Compiler", (it) => {
           )
           const manifest = yield* dataset.load(b.stats.dataset)
           const selected = yield* Dataset.releaseChannels(manifest, "4.2.1")
-          const entry = Dataset.moduleEntries(selected)[0]!
-          assert.deepEqual(selected.v4!.packages[0].modules[0], {
+          const entry = Dataset.moduleEntries(selected)[0]
+          assert.deepEqual(selected.v4.packages[0].modules[0], {
             path: "Array",
             digest: entry.digest,
           })
-          assert.equal(selected.v4!.revision, "b".repeat(40))
+          assert.equal(selected.v4.revision, "b".repeat(40))
           assert.equal(JSON.stringify(manifest).split("b".repeat(40)).length, 2)
           assert.equal(
             entry.data.packageSourceUrl,
@@ -276,7 +275,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
           )
           assert.equal(
             entry.digest,
-            Dataset.moduleEntries(a.manifest.channels)[0]!.digest,
+            Dataset.moduleEntries(a.manifest.channels)[0].digest,
           )
           const path = join(dir, objectKey(entry.digest))
           const bytes = yield* fs.readFileString(path)
@@ -285,7 +284,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
           const declaration = (yield* dataset.readDocument(
             entry,
             "/docs/v4/api/releases/4.2.1",
-          )).groups[0]!.declarations[0]!
+          )).groups[0].declarations[0]
           assert.include(
             declaration.commentHtml!,
             'href="/docs/v4/api/releases/4.2.1/effect/Array#map"',
@@ -308,7 +307,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
           assert.equal(yield* fs.readFileString(path), bytes)
           yield* snapshot(dir, "b".repeat(40), 200, "flatMap")
           assert.notEqual(
-            Dataset.moduleEntries((yield* compile(dir)).manifest.channels)[0]!
+            Dataset.moduleEntries((yield* compile(dir)).manifest.channels)[0]
               .digest,
             entry.digest,
           )

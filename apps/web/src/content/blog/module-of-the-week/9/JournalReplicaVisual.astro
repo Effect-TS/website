@@ -20,79 +20,77 @@ const labels: Record<Props["stage"], string> = {
 }
 ---
 
-{
-  stage === "projection" ? (
-    <ProjectionPlayground client:visible />
-  ) : stage === "sync" ? (
-    <SyncPlayground client:visible />
-  ) : (
-    <figure
-      class:list={["jr", `jr--${stage}`]}
-      data-journal-replica
-      data-stage={stage}
-      aria-label={labels[stage]}
-    >
-      {stage === "local" && (
-        <>
-          <div class="jr-stage jr-local" data-stage>
-            <div class="jr-local-top">
-              <div class="jr-node">
-                <span class="jr-cap">Write</span>
-                <div class="jr-stack">
-                  <button type="button" class="jr-chip is-d1" data-local="log">
-                    Log idea
-                  </button>
-                  <button type="button" class="jr-chip is-stop" data-local="ship">
-                    Ship
-                  </button>
-                </div>
-              </div>
-
-              <span class="jr-arrow" aria-hidden="true">
-                →
-              </span>
-
-              <div class="jr-node">
-                <span class="jr-cap">Handler</span>
-                <div class="jr-gate" data-gate>
-                  <span data-gate-text>gate</span>
-                </div>
-              </div>
-
-              <span class="jr-arrow" aria-hidden="true">
-                →
-              </span>
-
-              <div class="jr-node">
-                <span class="jr-cap">css-compiler</span>
-                <div class="jr-tile" data-tile>
-                  <span data-tile-text>empty</span>
-                </div>
+{stage === "projection" ? (
+  <ProjectionPlayground client:visible />
+) : stage === "sync" ? (
+  <SyncPlayground client:visible />
+) : (
+  <figure
+    class:list={["jr", `jr--${stage}`]}
+    data-journal-replica
+    data-stage={stage}
+    aria-label={labels[stage]}
+  >
+    {stage === "local" && (
+      <>
+        <div class="jr-stage jr-local" data-stage>
+          <div class="jr-local-top">
+            <div class="jr-node">
+              <span class="jr-cap">Write</span>
+              <div class="jr-stack">
+                <button type="button" class="jr-chip is-d1" data-local="log">
+                  Log idea
+                </button>
+                <button type="button" class="jr-chip is-stop" data-local="ship">
+                  Ship
+                </button>
               </div>
             </div>
 
-            <div class="jr-tape-row">
-              <span class="jr-cap">Journal</span>
-              <div class="jr-tape" data-tape>
-                <span class="jr-slot" data-slot="0" />
-                <span class="jr-slot" data-slot="1" />
-                <span class="jr-slot" data-slot="2" />
+            <span class="jr-arrow" aria-hidden="true">
+              →
+            </span>
+
+            <div class="jr-node">
+              <span class="jr-cap">Handler</span>
+              <div class="jr-gate" data-gate>
+                <span data-gate-text>gate</span>
               </div>
-              <span class="jr-tally" data-tally aria-live="polite">
-                0 entries
-              </span>
+            </div>
+
+            <span class="jr-arrow" aria-hidden="true">
+              →
+            </span>
+
+            <div class="jr-node">
+              <span class="jr-cap">css-compiler</span>
+              <div class="jr-tile" data-tile>
+                <span data-tile-text>empty</span>
+              </div>
             </div>
           </div>
-          <div class="jr-bar">
-            <button type="button" class="jr-reset" data-reset>
-              Reset
-            </button>
+
+          <div class="jr-tape-row">
+            <span class="jr-cap">Journal</span>
+            <div class="jr-tape" data-tape>
+              <span class="jr-slot" data-slot="0" />
+              <span class="jr-slot" data-slot="1" />
+              <span class="jr-slot" data-slot="2" />
+            </div>
+            <span class="jr-tally" data-tally aria-live="polite">
+              0 entries
+            </span>
           </div>
-        </>
-      )}
-    </figure>
-  )
-}
+        </div>
+        <div class="jr-bar">
+          <button type="button" class="jr-reset" data-reset>
+            Reset
+          </button>
+        </div>
+      </>
+    )}
+  </figure>
+)}
 
 <script>
   const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches

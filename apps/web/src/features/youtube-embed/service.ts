@@ -15,7 +15,7 @@ import {
   EmbedCommand,
   EmbedState,
   PlaybackState,
-  PlayerInfoPatch,
+  type PlayerInfoPatch,
   YouTubeEvent,
   type YouTubeVideo,
 } from "./domain"

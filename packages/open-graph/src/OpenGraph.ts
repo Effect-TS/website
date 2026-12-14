@@ -5,15 +5,15 @@ import * as Layer from "effect/Layer"
 import type { ResvgRenderOptions } from "@resvg/resvg-wasm"
 import type { SatoriOptions } from "satori/standalone"
 import {
-  FontLoadError,
-  FontResolveError,
+  type FontLoadError,
+  type FontResolveError,
   Fonts,
   layer as fontsLayer,
 } from "./Fonts.ts"
 import { Resvg, ResvgError, layer as resvgLayer } from "./Resvg.ts"
 import {
   Satori,
-  SatoriError,
+  type SatoriError,
   type VNode,
   layer as satoriLayer,
 } from "./Satori.ts"

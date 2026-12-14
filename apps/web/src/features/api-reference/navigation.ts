@@ -3,11 +3,11 @@ import * as Release from "@website/api-reference/Release"
 import * as Versions from "@/lib/versions"
 
 type ModuleEntry = ModuleDocument.ModuleEntry
-type PackageEntries = [ModuleEntry, ...ModuleEntry[]]
+type PackageEntries = [ModuleEntry, ...Array<ModuleEntry>]
 
 interface NavigationSection {
   readonly label: string | undefined
-  readonly groups: ReadonlyArray<[string, ModuleEntry[]]>
+  readonly groups: ReadonlyArray<[string, Array<ModuleEntry>]>
 }
 
 interface PackageNavigation {

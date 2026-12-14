@@ -14,7 +14,7 @@ const NAVBAR_HEIGHT = 64
 
 type SortOrder = "newest" | "oldest"
 
-function readCategoryFromUrl(tags: SerializedTag[]): string {
+function readCategoryFromUrl(tags: Array<SerializedTag>): string {
   if (typeof window === "undefined") return "all"
   const param = new URLSearchParams(window.location.search).get("category")
   if (param && tags.some((tag) => tag.id === param)) return param
@@ -26,9 +26,9 @@ export default function BlogControls({
   tags,
   railTagIds = [],
 }: {
-  posts: SerializedPost[]
-  tags: SerializedTag[]
-  railTagIds?: string[]
+  posts: Array<SerializedPost>
+  tags: Array<SerializedTag>
+  railTagIds?: Array<string>
 }) {
   const [activeTagId, setActiveTagId] = useState<string>(() =>
     readCategoryFromUrl(tags),

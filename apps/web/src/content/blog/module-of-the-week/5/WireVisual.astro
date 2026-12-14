@@ -44,47 +44,51 @@ const counts = ack
   data-to={receiver}
   data-y={wireY}
   style={`--wv-message: ${people.Sebastian.avatar}`}
-  aria-label={ack
-    ? "A sender sends messages to a receiver over a wire, and waits for an ack back for each one. The wire drops some messages and some acks. When no ack comes back in time, the sender sends the message again, so a lost ack means the receiver gets the same message twice."
-    : "A sender sends a stream of messages to a receiver over a wire. The wire drops some of them on the way. The sender counts every message as sent, while the receiver gets fewer."}
+  aria-label={
+    ack
+      ? "A sender sends messages to a receiver over a wire, and waits for an ack back for each one. The wire drops some messages and some acks. When no ack comes back in time, the sender sends the message again, so a lost ack means the receiver gets the same message twice."
+      : "A sender sends a stream of messages to a receiver over a wire. The wire drops some of them on the way. The sender counts every message as sent, while the receiver gets fewer."
+  }
 >
   <svg class="wv-svg" viewBox="0 0 420 112" aria-hidden="true">
-    <text class="wv-head" x={sender} y="18">Sender</text>
-    <text class="wv-head" x={receiver} y="18">Receiver</text>
+    <text class="wv-head" x={sender} y="18">
+      Sender
+    </text>
+    <text class="wv-head" x={receiver} y="18">
+      Receiver
+    </text>
 
     <line class="wv-wire" x1={sender} y1={wireY} x2={receiver} y2={wireY}></line>
-    {
-      ack && (
-        <circle
-          class="wv-timer"
-          data-timer
-          cx={sender}
-          cy={wireY}
-          r="13"
-          transform={`rotate(-90 ${sender} ${wireY})`}
-        />
-      )
-    }
+    {ack && (
+      <circle
+        class="wv-timer"
+        data-timer
+        cx={sender}
+        cy={wireY}
+        r="13"
+        transform={`rotate(-90 ${sender} ${wireY})`}
+      />
+    )}
     <circle class="wv-node" data-sender cx={sender} cy={wireY} r="8"></circle>
     <circle class="wv-node" data-receiver cx={receiver} cy={wireY} r="8"></circle>
     <g data-messages></g>
 
-    {
-      counts.map((c) => (
-        <>
-          <text class="wv-count" data-count={c.key} x={c.x} y={wireY + 40}>
-            0
-          </text>
-          <text class="wv-count-label" x={c.x} y={wireY + 54}>
-            {c.label}
-          </text>
-        </>
-      ))
-    }
+    {counts.map((c) => (
+      <>
+        <text class="wv-count" data-count={c.key} x={c.x} y={wireY + 40}>
+          0
+        </text>
+        <text class="wv-count-label" x={c.x} y={wireY + 54}>
+          {c.label}
+        </text>
+      </>
+    ))}
   </svg>
 
   <div class="wv-controls">
-    <button type="button" class="wv-button" data-play>Pause</button>
+    <button type="button" class="wv-button" data-play>
+      Pause
+    </button>
   </div>
 </figure>
 

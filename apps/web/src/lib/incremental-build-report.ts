@@ -59,7 +59,7 @@ export const incrementalBuildReport = (): AstroIntegration => {
     name: "incremental-build-report",
     hooks: {
       "astro:config:done": ({ config }) => {
-        if (config.experimental.incrementalBuild !== true) return
+        if (!config.experimental.incrementalBuild) return
         manifestFile = new URL("incremental-build.json", config.cacheDir)
       },
       "astro:build:start": () => {

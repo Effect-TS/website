@@ -34,29 +34,25 @@ const {
 } = Astro.props
 ---
 
-<BaseLayout {...title ? { title } : undefined} {...description ? { description } : undefined}>
+<BaseLayout {...(title ? { title } : undefined)} {...(description ? { description } : undefined)}>
   <div class="relative min-h-screen bg-background text-foreground antialiased">
     {dither && <DitheredOverlay />}
 
     <EffectDaysNavigation activePath={activePath} />
 
-    {
-      /* Vertical border lines container — behind content, so full-bleed images
-        cover them. */
-    }
-    {
-      rails && (
-        <div
-          class="pointer-events-none absolute top-0 right-0 bottom-0 left-0 z-0 hidden lg:block"
-          aria-hidden="true"
-        >
-          <div class="relative mx-auto h-full w-full max-w-295">
-            <div class="absolute top-0 bottom-0 left-0 w-px bg-muted" />
-            <div class="absolute top-0 right-0 bottom-0 w-px bg-muted" />
-          </div>
+    {/* Vertical border lines container — behind content, so full-bleed images
+        cover them. */}
+    {rails && (
+      <div
+        class="pointer-events-none absolute top-0 right-0 bottom-0 left-0 z-0 hidden lg:block"
+        aria-hidden="true"
+      >
+        <div class="relative mx-auto h-full w-full max-w-295">
+          <div class="absolute top-0 bottom-0 left-0 w-px bg-muted" />
+          <div class="absolute top-0 right-0 bottom-0 w-px bg-muted" />
         </div>
-      )
-    }
+      </div>
+    )}
 
     {/* Centre vertical line — dashed, behind content. */}
     {centreLine && <CentreLine />}
@@ -65,6 +61,6 @@ const {
       <slot />
     </main>
 
-    <Footer {...activePath ? { activePath } : {}} />
+    <Footer {...(activePath ? { activePath } : {})} />
   </div>
 </BaseLayout>

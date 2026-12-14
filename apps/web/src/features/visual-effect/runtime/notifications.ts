@@ -5,7 +5,7 @@ import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import {
-  RenderableResult,
+  type RenderableResult,
   VisualEffectState,
   type VisualEffectNotification,
 } from "@/features/visual-effect/model/domain"

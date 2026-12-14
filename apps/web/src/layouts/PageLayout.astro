@@ -19,16 +19,16 @@ const { title, description, activeSlug, themeable = false, feed } = Astro.props
 ---
 
 <BaseLayout
-  {...title ? { title } : undefined}
-  {...description ? { description } : undefined}
-  {...!themeable ? { forceDark: true } : undefined}
-  {...feed ? { feed } : undefined}
+  {...(title ? { title } : undefined)}
+  {...(description ? { description } : undefined)}
+  {...(!themeable ? { forceDark: true } : undefined)}
+  {...(feed ? { feed } : undefined)}
 >
   <div class="relative min-h-screen bg-background text-foreground antialiased">
     <DitheredOverlay />
     <GridRails />
 
-    <Navigation {...activeSlug ? { activeSlug } : undefined} showThemeToggle={themeable} />
+    <Navigation {...(activeSlug ? { activeSlug } : undefined)} showThemeToggle={themeable} />
 
     <main id={PAGE_TITLE_ID} tabindex="-1" class="relative w-full">
       <slot />
