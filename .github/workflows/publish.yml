@@ -123,9 +123,9 @@ jobs:
 
   deploy-production:
     needs: [resolve-snapshot, resolve-website-revision]
-    uses: ./.github/workflows/deploy.yml
+    uses: ./.github/workflows/production.yml
     with:
-      website-ref: ${{ needs.resolve-website-revision.outputs.revision }}
-      api-reference-snapshot: ${{ needs.resolve-snapshot.outputs.snapshot_tag }}
-      mixedbread-scope: api-reference
+      website_ref: ${{ needs.resolve-website-revision.outputs.revision }}
+      api_reference_snapshot: ${{ needs.resolve-snapshot.outputs.snapshot_tag }}
+      mixedbread_scope: api-reference
     secrets: inherit

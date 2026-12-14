@@ -1,6 +1,12 @@
 name: Production Deployment
 
+# Deploys the current origin/main revision. A push to main, a manual run and
+# the Publish workflow all run the same job, which decides once in the "Plan
+# deployment" step what to compile, render, force and index.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       api_reference_snapshot:
@@ -21,19 +27,200 @@ on:
         required: false
         default: false
         type: boolean
-  push:
-    branches:
-      - main
+  workflow_call:
+    inputs:
+      website_ref:
+        description: Full commit SHA of the current origin/main revision to deploy
+        required: true
+        type: string
+      api_reference_snapshot:
+        description: Exact API reference snapshot tag; latest published snapshot when omitted
+        required: false
+        default: ""
+        type: string
+      mixedbread_scope:
+        description: Mixedbread content scope to synchronize
+        required: false
+        default: markdown
+        type: string
+      force_full_build:
+        description: Discard the Astro incremental build cache and re-render every page
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      MXBAI_ADMIN_API_KEY:
+        required: true
+      MXBAI_SEARCH_API_KEY:
+        required: true
+      MXBAI_VECTOR_STORE_ID:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
+      KV_REST_API_URL:
+        required: true
+      KV_REST_API_TOKEN:
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   deploy:
-    uses: ./.github/workflows/deploy.yml
-    with:
-      website-ref: ${{ github.sha }}
-      api-reference-snapshot: ${{ inputs.api_reference_snapshot || '' }}
-      mixedbread-scope: ${{ inputs.mixedbread_scope || 'markdown' }}
-      force-full-build: ${{ inputs.force_full_build || false }}
-    secrets: inherit
+    runs-on: ubuntu-latest
+    environment: Production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    env:
+      # Only the Publish workflow passes website_ref; otherwise deploy the
+      # commit that triggered this run.
+      WEBSITE_REVISION: ${{ inputs.website_ref || github.sha }}
+      API_REFERENCE_REMOTE: ${{ vars.API_REFERENCE_REMOTE }}
+      PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
+      PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.WEBSITE_REVISION }}
+          fetch-depth: 0
+
+      - name: Validate website revision
+        shell: bash
+        run: |
+          if [[ ! "$WEBSITE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Website revision must be a full lowercase commit SHA."
+            exit 1
+          fi
+          if [[ "$(git rev-parse HEAD)" != "$WEBSITE_REVISION" ]]; then
+            echo "::error::Checked-out commit does not match requested website revision."
+            exit 1
+          fi
+          git fetch origin main --no-tags
+          if [[ "$WEBSITE_REVISION" != "$(git rev-parse origin/main)" ]]; then
+            echo "::error::Deployments must use the current origin/main revision."
+            exit 1
+          fi
+
+      # Runs from the validated main checkout. Cases are covered by
+      # .github/scripts/production-plan.test.sh.
+      - name: Plan deployment
+        id: plan
+        shell: bash
+        env:
+          API_REFERENCE_SNAPSHOT: ${{ inputs.api_reference_snapshot }}
+          MIXEDBREAD_SCOPE: ${{ inputs.mixedbread_scope }}
+          FORCE_FULL_BUILD: ${{ inputs.force_full_build }}
+        run: bash .github/scripts/production-plan.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+
+      - name: Restore API reference snapshot
+        id: api-reference-snapshot
+        uses: ./.github/actions/restore-api-reference-snapshot
+        with:
+          snapshot: ${{ steps.plan.outputs.snapshot }}
+
+      - name: Compile API reference
+        if: steps.plan.outputs.compile == 'true'
+        uses: ./.github/actions/compile-api-reference
+        with:
+          snapshot: ${{ steps.api-reference-snapshot.outputs.tag }}
+
+      # The snapshot comes first in the key, so a build prefers a cache rendered
+      # from the same API reference data, and a deploy of a new snapshot saves
+      # its own cache instead of colliding with the earlier deploy of the commit.
+      - name: Restore Astro incremental build cache
+        if: steps.plan.outputs.force != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: apps/web/.astro-cache
+          key: astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
+          restore-keys: |
+            astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-
+            astro-incremental-${{ runner.os }}-
+
+      # Alchemy's --force re-runs the resource, while deleting this directory
+      # forces Astro to re-render every prerendered page during that build.
+      - name: Discard Astro incremental build cache
+        if: steps.plan.outputs.force == 'true'
+        shell: bash
+        run: rm -rf apps/web/.astro-cache
+
+      # The first deployment provisions the bucket with remote delivery off.
+      # Publish both channels before enabling their Worker routes.
+      - name: Render current API channels
+        if: steps.plan.outputs.publish_channels == 'true'
+        shell: bash
+        run: |
+          vp -C apps/web exec astro build --root api-renderer
+          node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist-api
+
+      - name: Publish current API channels
+        if: steps.plan.outputs.publish_channels == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          API_REFERENCE_BUCKET: ${{ vars.API_REFERENCE_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          vp exec api-reference publish-render --data apps/web/dist-api --version v3
+          vp exec api-reference publish-render --data apps/web/dist-api --version v4
+
+      - name: Write public build inputs
+        shell: bash
+        run: node apps/web/scripts/write-alchemy-build-input.mjs
+
+      - name: Deploy website to Cloudflare
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MXBAI_API_KEY: ${{ secrets.MXBAI_SEARCH_API_KEY }}
+          MXBAI_VECTOR_STORE_ID: ${{ secrets.MXBAI_VECTOR_STORE_ID }}
+          KV_REST_API_URL: ${{ secrets.KV_REST_API_URL }}
+          KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FORCE_FULL_BUILD: ${{ steps.plan.outputs.force }}
+        run: |
+          args=(deploy --stage prod --yes)
+          if [[ "$FORCE_FULL_BUILD" == "true" ]]; then
+            args+=(--force)
+          fi
+          vp exec alchemy "${args[@]}"
+
+      - name: Verify generated API reference links
+        id: verify-links
+        shell: bash
+        run: |
+          if [[ -d apps/web/dist/client/docs ]]; then
+            node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist/client
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Alchemy reused the unchanged deployment; no local build output to verify."
+          fi
+
+      # Without a build, the cache directory is still the one restored above,
+      # which may belong to another snapshot.
+      - name: Save Astro incremental build cache
+        if: success() && steps.verify-links.outputs.built == 'true' && hashFiles('apps/web/.astro-cache/incremental-build.json') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: apps/web/.astro-cache
+          key: astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
+
+      - name: Synchronize Mixedbread production store
+        shell: bash
+        env:
+          MXBAI_ADMIN_API_KEY: ${{ secrets.MXBAI_ADMIN_API_KEY }}
+          MXBAI_VECTOR_STORE_ID: ${{ secrets.MXBAI_VECTOR_STORE_ID }}
+          SEARCH_SCOPE: ${{ steps.plan.outputs.search_scope }}
+        run: vp exec mixedbread sync --scope "$SEARCH_SCOPE" --sha "$WEBSITE_REVISION"
