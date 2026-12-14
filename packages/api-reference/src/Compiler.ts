@@ -62,7 +62,7 @@ interface ModuleResult {
 }
 
 type CompileError =
-  | Reflection.InvalidDataset
+  | Reflection.ReflectionError
   | DuplicateAnchor
   | ModuleConversionError
   | Digest.IntegrityError
@@ -207,16 +207,6 @@ const make = Effect.gen(function* () {
   }: CompileOptions) {
     const started = yield* Clock.currentTimeMillis
     const entries = yield* reflections.loadEntries(data)
-    if (!entries.length) {
-      return yield* new Reflection.InvalidDataset({
-        message: "Empty API dataset: " + data,
-      })
-    }
-    if (new Set(entries.map((entry) => entry.id)).size !== entries.length) {
-      return yield* new Reflection.InvalidDataset({
-        message: "Duplicate API module path",
-      })
-    }
     const results: Array<ModuleResult> = []
     for (const group of Map.groupBy(
       entries,

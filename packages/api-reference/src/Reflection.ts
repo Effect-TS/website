@@ -16,11 +16,13 @@ export class Reflection extends Context.Service<
     /**
      * Reads the channel and package manifests under the snapshot directory.
      * Validates module paths and metadata without opening reflection files.
-     * A missing directory returns an empty list.
+     * Fails if the snapshot is missing, a channel is empty, or a channel
+     * listed in `requiredChannels` is absent. Local builds can omit the list.
      */
     readonly loadEntries: (
       baseDirectory: string,
-    ) => Effect.Effect<ReadonlyArray<Entry>, InvalidDataset | ReadError>
+      requiredChannels?: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<Entry>, ReadError>
 
     /**
      * Reads one TypeDoc project on demand. Checks the file's SHA-256 digest
@@ -35,7 +37,7 @@ export class Reflection extends Context.Service<
   }
 >()("@website/api-reference/Reflection") {}
 
-type ReadError = PlatformError.PlatformError | Schema.SchemaError
+type ReadError = PlatformError.PlatformError | ReflectionError
 
 export interface Entry {
   readonly fingerprint?: string | undefined
@@ -45,10 +47,65 @@ export interface Entry {
   readonly reflectionPath: string
 }
 
-export class InvalidDataset extends Schema.TaggedError<
-  InvalidDataset,
+const Reason = Schema.Union([
+  Schema.TaggedStruct("MissingDataset", {}),
+  Schema.TaggedStruct("EmptyDataset", {}),
+  Schema.TaggedStruct("MissingChannel", { channel: Schema.String }),
+  Schema.TaggedStruct("InvalidManifest", {
+    detail: Schema.String,
+    cause: Schema.Defect(),
+  }),
+  Schema.TaggedStruct("ManifestMismatch", {
+    field: Schema.String,
+    expected: Schema.String,
+    actual: Schema.String,
+  }),
+  Schema.TaggedStruct("InvalidReflection", {
+    module: Schema.String,
+    detail: Schema.String,
+    cause: Schema.Defect(),
+  }),
+])
+
+export class ReflectionError extends Schema.TaggedError<
+  ReflectionError,
   { readonly brand: unique symbol }
->()("InvalidDataset", { message: Schema.String }) {}
+>()("ReflectionError", { path: Schema.String, reason: Reason }) {
+  override get message() {
+    const { path, reason } = this
+    switch (reason._tag) {
+      case "MissingDataset":
+        return `Missing API dataset at ${path}`
+      case "EmptyDataset":
+        return `No API modules found in ${path}`
+      case "MissingChannel":
+        return `Missing channel ${reason.channel} in ${path}`
+      case "InvalidManifest":
+        return `Invalid manifest ${path}: ${reason.detail}`
+      case "ManifestMismatch":
+        return `Manifest ${path} declares ${reason.field} ${reason.actual}, expected ${reason.expected}`
+      case "InvalidReflection":
+        return `Invalid reflection for ${reason.module} in ${path}: ${reason.detail}`
+    }
+  }
+}
+
+const invalidManifest = (path: string) => (cause: Schema.SchemaError) =>
+  new ReflectionError({
+    path,
+    reason: { _tag: "InvalidManifest", detail: cause.message, cause },
+  })
+
+const mismatch = (
+  path: string,
+  field: string,
+  expected: string,
+  actual: string,
+) =>
+  new ReflectionError({
+    path,
+    reason: { _tag: "ManifestMismatch", field, expected, actual },
+  })
 
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -66,33 +123,55 @@ const make = Effect.gen(function* () {
 
   const loadEntries = Effect.fn("Reflection.loadEntries")(function* (
     baseDirectory: string,
+    requiredChannels: ReadonlyArray<string> = [],
   ) {
     const { join, relative, dirname } = path
-    const directories = yield* fs
-      .readDirectoryEntries(baseDirectory)
-      .pipe(
-        Effect.catchReason("PlatformError", "NotFound", () =>
-          Effect.succeed([]),
+    const directories = yield* fs.readDirectoryEntries(baseDirectory).pipe(
+      Effect.catchReason("PlatformError", "NotFound", () =>
+        Effect.fail(
+          new ReflectionError({
+            path: baseDirectory,
+            reason: { _tag: "MissingDataset" },
+          }),
         ),
-      )
+      ),
+    )
     const versions = directories
       .filter(
         (entry) => entry.type === "Directory" && /^v\d+$/.test(entry.name),
       )
       .map((entry) => entry.name)
       .sort()
+    for (const channel of requiredChannels) {
+      if (!versions.includes(channel)) {
+        return yield* new ReflectionError({
+          path: baseDirectory,
+          reason: { _tag: "MissingChannel", channel },
+        })
+      }
+    }
+    if (versions.length === 0) {
+      return yield* new ReflectionError({
+        path: baseDirectory,
+        reason: { _tag: "EmptyDataset" },
+      })
+    }
     const entries: Array<Entry> = []
 
     for (const version of versions) {
+      const start = entries.length
       const versionDirectory = join(baseDirectory, version)
       const datasetManifestPath = join(versionDirectory, "manifest.json")
       const dataset = yield* decodeDataset(
         yield* fs.readFileString(datasetManifestPath),
-      )
+      ).pipe(Effect.mapError(invalidManifest(datasetManifestPath)))
       if (dataset.channel !== version) {
-        return yield* new InvalidDataset({
-          message: `API reference dataset channel mismatch: ${datasetManifestPath} declares ${dataset.channel}`,
-        })
+        return yield* mismatch(
+          datasetManifestPath,
+          "channel",
+          version,
+          dataset.channel,
+        )
       }
 
       for (const packageEntry of dataset.packages) {
@@ -102,16 +181,27 @@ const make = Effect.gen(function* () {
         )
         const packageManifest = yield* decodePackage(
           yield* fs.readFileString(packageManifestPath),
-        )
-        if (
-          packageManifest.channel !== version ||
-          packageManifest.revision !== dataset.revision ||
-          packageManifest.name !== packageEntry.name ||
-          packageManifest.version !== packageEntry.version
-        ) {
-          return yield* new InvalidDataset({
-            message: `API package manifest does not match its dataset entry: ${packageManifestPath}`,
-          })
+        ).pipe(Effect.mapError(invalidManifest(packageManifestPath)))
+        const expected = {
+          channel: version,
+          revision: dataset.revision,
+          name: packageEntry.name,
+          version: packageEntry.version,
+        }
+        for (const field of [
+          "channel",
+          "revision",
+          "name",
+          "version",
+        ] as const) {
+          if (packageManifest[field] !== expected[field]) {
+            return yield* mismatch(
+              packageManifestPath,
+              field,
+              expected[field],
+              packageManifest[field],
+            )
+          }
         }
         const packageSlug = Domain.packageSlug(packageManifest.name)
         const source = yield* decodePackageSource(
@@ -119,7 +209,7 @@ const make = Effect.gen(function* () {
             packageManifest.sourceDirectory,
             packageManifest.sourceUrl,
           ),
-        )
+        ).pipe(Effect.mapError(invalidManifest(packageManifestPath)))
         const packageDirectory = dirname(packageManifestPath)
         for (const module of packageManifest.modules) {
           const modulePath = Domain.modulePath(module.export)
@@ -154,6 +244,12 @@ const make = Effect.gen(function* () {
           })
         }
       }
+      if (entries.length === start) {
+        return yield* new ReflectionError({
+          path: versionDirectory,
+          reason: { _tag: "EmptyDataset" },
+        })
+      }
     }
 
     return entries
@@ -170,7 +266,20 @@ const make = Effect.gen(function* () {
   }: Entry) {
     const bytes = yield* fs.readFile(reflectionPath)
     yield* Digest.verify(id, bytes, data.reflectionDigest)
-    return yield* decodeReflection(new TextDecoder().decode(bytes))
+    return yield* decodeReflection(new TextDecoder().decode(bytes)).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ReflectionError({
+            path: reflectionPath,
+            reason: {
+              _tag: "InvalidReflection",
+              module: id,
+              detail: cause.message,
+              cause,
+            },
+          }),
+      ),
+    )
   })
 
   return Reflection.of({ loadEntries, loadReflection })

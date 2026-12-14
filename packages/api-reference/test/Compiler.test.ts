@@ -139,6 +139,67 @@ const snapshot = Effect.fnUntraced(function* (
 
 layer(NodeServices.layer)("Compiler", (it) => {
   it.effect(
+    "distinguishes absent and empty snapshots from incomplete production metadata",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { join } = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped()
+        const reflections = yield* Reflection.Reflection
+        const missing = yield* Effect.flip(
+          reflections.loadEntries(join(dir, "missing")),
+        )
+        assert.equal(missing.reason._tag, "MissingDataset")
+        const empty = yield* Effect.flip(reflections.loadEntries(dir))
+        assert.equal(empty.reason._tag, "EmptyDataset")
+        yield* snapshot(dir, "a".repeat(40), 10)
+        const partial = yield* Effect.flip(
+          reflections.loadEntries(dir, ["v3", "v4"]),
+        )
+        assert.deepEqual(partial.reason, {
+          _tag: "MissingChannel",
+          channel: "v3",
+        })
+        assert.lengthOf(yield* reflections.loadEntries(dir), 1)
+        yield* fs.remove(join(dir, "v4/effect/manifest.json"))
+        const absentPackage = yield* Effect.flip(reflections.loadEntries(dir))
+        assert.equal(absentPackage._tag, "PlatformError")
+      }).pipe(Effect.provide(Reflection.layer)),
+  )
+
+  it.effect(
+    "reports the manifest path, schema issue and mismatched field",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { join } = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped()
+        const reflections = yield* Reflection.Reflection
+        const revision = "a".repeat(40)
+        yield* snapshot(dir, revision, 10)
+        const file = join(dir, "v4/effect/manifest.json")
+        const raw = yield* fs.readFileString(file)
+        yield* fs.writeFileString(file, raw.replace(revision, "b".repeat(40)))
+        const mismatch = yield* Effect.flip(reflections.loadEntries(dir))
+        assert.deepEqual(mismatch.reason, {
+          _tag: "ManifestMismatch",
+          field: "revision",
+          expected: revision,
+          actual: "b".repeat(40),
+        })
+        assert.include(mismatch.message, file)
+        yield* fs.writeFileString(
+          file,
+          raw.replace("Array.json", "../Array.json"),
+        )
+        const invalid = yield* Effect.flip(reflections.loadEntries(dir))
+        assert.equal(invalid.reason._tag, "InvalidManifest")
+        assert.include(invalid.message, file)
+        assert.include(invalid.message, '["modules"][0]["json"]')
+      }).pipe(Effect.provide(Reflection.layer)),
+  )
+
+  it.effect(
     "loads metadata independently and verifies reflection bytes before decoding",
     () =>
       Effect.gen(function* () {
@@ -156,6 +217,15 @@ layer(NodeServices.layer)("Compiler", (it) => {
         yield* fs.writeFileString(file, "invalid JSON")
         const error = yield* Effect.flip(reflections.loadReflection(entry))
         assert.equal(error._tag, "IntegrityError")
+        const malformed = yield* Effect.flip(
+          reflections.loadReflection({
+            ...entry,
+            data: { ...entry.data, reflectionDigest: digest("invalid JSON") },
+          }),
+        )
+        assert.equal(malformed._tag, "ReflectionError")
+        assert.include(malformed.message, entry.id)
+        assert.include(malformed.message, file)
       }).pipe(Effect.provide(Reflection.layer)),
   )
 

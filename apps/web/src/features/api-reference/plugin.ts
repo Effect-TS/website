@@ -88,7 +88,7 @@ export function apiReferencePlugin(release?: string, metadataOnly = false) {
         Effect.gen(function* () {
           if (metadataOnly) {
             return yield* Reflection.Reflection.use((service) =>
-              service.loadEntries(data),
+              service.loadEntries(data, ["v3", "v4"]),
             ).pipe(Effect.provide(layerReflection))
           }
           const { channels } = yield* dataset
