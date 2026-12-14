@@ -3,13 +3,30 @@ name: Preview Deployment
 run-name: "Preview PR #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}"
 
 # Runs from main's copy of this file, so a pull request cannot change it.
-# Same-repo pull requests from authors with write access deploy automatically.
-# Any other pull request (forks included) waits for a reviewer of the `fork`
-# environment to approve its exact head commit under "Review deployments".
+#
+# Lifecycle:
+#   authorize  trusted code decides `trusted`, `fork` or `skip`
+#              (.github/scripts/preview-authorization.mjs, tested with
+#              `node --test ".github/scripts/*.test.mjs"`)
+#   deploy     `trusted` deploys now; `fork` waits for a reviewer of the
+#              `fork` environment to approve the exact head commit under
+#              "Review deployments"; `skip` never starts it
+#   cleanup    destroys the preview when the pull request closes
+#
 # Approved code, including its local actions and alchemy.run.ts, runs with the
 # deploy secrets, so review the diff first. A new push or closing the pull
 # request cancels this run (see `concurrency`), and the new run needs a new
 # approval.
+#
+# Only this file and the authorization script, both loaded from main, run
+# before the pull request is checked out. Neither persists Git credentials.
+#
+# Caches: pull_request_target runs in main's cache scope, which production
+# restores from, so this workflow only restores production's Astro cache for
+# the restored API reference snapshot and never saves one. The setup action
+# turns off setup-node's pnpm cache for pull_request_target, since it saves
+# in a post step.
+#
 # No branch filter, so cleanup also runs when a pull request is closed after
 # being retargeted away from main. Only pull requests to main deploy.
 on:
@@ -29,60 +46,32 @@ jobs:
     permissions:
       contents: read
       actions: read
-    # `trusted` deploys now, `fork` waits for approval, empty skips the deploy.
     outputs:
-      mode: ${{ steps.permission.outputs.mode }}
+      mode: ${{ steps.decide.outputs.mode }}
+      stage: ${{ steps.decide.outputs.stage }}
     steps:
-      - name: Check PR author repository permission
-        id: permission
+      # The exact commit this workflow definition came from, never the pull
+      # request.
+      - name: Check out trusted preview scripts
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .preview-trusted
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Decide how to preview
+        id: decide
         uses: actions/github-script@v8
         with:
           script: |
-            const pr = context.payload.pull_request
-            const trusted = async () => {
-              if (pr.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) return false
-              // Preserve the existing trust exception for the Janitor app's immutable ID.
-              if (pr.user.id === 349016676) return true
-              let permission = "none"
-              try {
-                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
-                  ...context.repo,
-                  username: pr.user.login,
-                })
-                permission = data.permission
-              } catch (error) {
-                if (error.status !== 404) throw error
-              }
-              core.info(`PR author repository permission: ${permission}`)
-              return ["write", "maintain", "admin"].includes(permission)
-            }
-            if (await trusted()) {
-              core.setOutput("mode", "trusted")
-              return
-            }
-            // GitHub creates a missing environment without reviewers, and an
-            // environment without reviewers does not pause the job, so only
-            // wait on `fork` while it has required reviewers.
-            let environment
-            try {
-              ;({ data: environment } = await github.rest.repos.getEnvironment({
-                ...context.repo,
-                environment_name: "fork",
-              }))
-            } catch (error) {
-              if (error.status !== 404) throw error
-            }
-            if (!environment?.protection_rules?.some((rule) => rule.type === "required_reviewers" && rule.reviewers?.length)) {
-              core.warning('Environment "fork" is missing or has no required reviewers; skipping the preview.')
-              return
-            }
-            core.setOutput("mode", "fork")
-            core.info(`PR #${pr.number} at ${pr.head.sha} is waiting for approval on environment "fork".`)
+            const { runAuthorize } = await import(`${process.env.GITHUB_WORKSPACE}/.preview-trusted/.github/scripts/preview-authorization.mjs`)
+            await runAuthorize({ github, context, core })
 
   deploy:
     name: "Deploy PR #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}"
     needs: authorize
-    if: github.event.action != 'closed' && needs.authorize.outputs.mode != ''
+    if: needs.authorize.outputs.mode == 'trusted' || needs.authorize.outputs.mode == 'fork'
     environment: ${{ needs.authorize.outputs.mode == 'fork' && 'fork' || '' }}
     runs-on: ubuntu-latest
     permissions:
@@ -90,44 +79,44 @@ jobs:
       actions: read
       pull-requests: write
     steps:
-      # Runs before any pull request code. A rerun reuses the `mode` from
-      # `authorize`, and retargeting or rerunning after close starts no new run,
-      # so check the live pull request and, for `fork`, that a reviewer approved
-      # this run, instead of trusting earlier results.
-      - name: Check pull request state and approval
-        id: precheck
+      - name: Check out trusted preview scripts
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .preview-trusted
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # Runs before any pull request code. A rerun reuses `authorize`, and
+      # closing, retargeting or rerunning after close starts no new run, so
+      # this checks the live pull request is still open on main at the event's
+      # commit, then that a reviewer approved this run (`fork`) or that the
+      # author is still trusted (`trusted`).
+      - name: Verify pull request and approval
+        id: verify
         uses: actions/github-script@v8
         env:
           MODE: ${{ needs.authorize.outputs.mode }}
         with:
           script: |
-            const event = context.payload.pull_request
-            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: event.number })
-            if (pr.state !== "open" || pr.base.ref !== "main" || pr.head.sha !== event.head.sha) {
-              core.setFailed(`PR #${event.number} is no longer open on main at ${event.head.sha}; not deploying.`)
-              return
-            }
-            if (process.env.MODE === "fork") {
-              const { data: reviews } = await github.rest.actions.getReviewsForRun({ ...context.repo, run_id: context.runId })
-              const fork = reviews.filter((review) => review.environments.some((environment) => environment.name === "fork"))
-              if (!fork.length || !fork.every((review) => review.state === "approved")) {
-                core.setFailed('This run has no approval for environment "fork"; not deploying.')
-                return
-              }
-            }
-            core.setOutput("passed", "true")
+            const { runVerify } = await import(`${process.env.GITHUB_WORKSPACE}/.preview-trusted/.github/scripts/preview-authorization.mjs`)
+            await runVerify({ github, context, core, mode: process.env.MODE })
 
       # The event's head SHA, never the live head, so the approved commit is the
-      # one that runs. Fork checkout is opt-in under pull_request_target.
+      # one that runs. Fork checkout is opt-in under pull_request_target. This
+      # replaces the whole workspace, trusted scripts included.
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          persist-credentials: false
           allow-unsafe-pr-checkout: true
 
       - name: Install dependencies
         uses: ./.github/actions/setup
 
+      # Fails on a Git error instead of reporting "unchanged", so a broken diff
+      # never silently drops the preview's own search store.
       - name: Detect search index changes
         id: search-changes
         env:
@@ -135,6 +124,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           changed=$(vp exec mixedbread search-changes --base "$BASE_SHA" --head "$HEAD_SHA")
+          echo "Search overlay: $changed"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       # Pull requests that leave the generator alone preview the same API
@@ -155,23 +145,17 @@ jobs:
         with:
           snapshot: ${{ steps.api-reference-snapshot.outputs.restored == 'true' && steps.api-reference-snapshot.outputs.tag || '' }}
 
-      # Caches are keyed by the API reference data first: the restored
-      # snapshot, or `generated` when this pull request generated its own.
-      - name: Name Astro incremental build cache
-        id: astro-cache
-        env:
-          SNAPSHOT: ${{ steps.api-reference-snapshot.outputs.restored == 'true' && steps.api-reference-snapshot.outputs.tag || 'generated' }}
-        run: echo "prefix=astro-incremental-$RUNNER_OS-$SNAPSHOT" >> "$GITHUB_OUTPUT"
-
+      # Restore only, and only production's cache for the restored snapshot.
+      # A generated API reference matches no production cache, and a broader
+      # prefix could match caches from other snapshots or older previews.
       - name: Restore Astro incremental build cache
+        if: steps.api-reference-snapshot.outputs.restored == 'true'
         uses: actions/cache/restore@v5
         with:
           path: apps/web/.astro-cache
-          key: ${{ steps.astro-cache.outputs.prefix }}-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          key: astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-${{ github.event.pull_request.base.sha }}
           restore-keys: |
-            ${{ steps.astro-cache.outputs.prefix }}-pr-${{ github.event.pull_request.number }}-
-            ${{ steps.astro-cache.outputs.prefix }}-main-
-            astro-incremental-${{ runner.os }}-
+            astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-
 
       - name: Write public build inputs
         run: node apps/web/scripts/write-alchemy-build-input.mjs
@@ -180,10 +164,9 @@ jobs:
           PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
 
       - name: Deploy Cloudflare preview
-        run: |
-          stage=$(vp exec mixedbread preview-stage --pr "$PULL_REQUEST")
-          vp exec alchemy deploy --stage "$stage" --yes
+        run: vp exec alchemy deploy --stage "$STAGE" --yes
         env:
+          STAGE: ${{ needs.authorize.outputs.stage }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           MXBAI_ADMIN_API_KEY: ${{ secrets.MXBAI_PREVIEW_ADMIN_API_KEY }}
@@ -200,29 +183,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify generated API reference links
-        id: verify-links
         run: |
           if [[ -d apps/web/dist/client/docs ]]; then
             node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist/client
-            echo "built=true" >> "$GITHUB_OUTPUT"
           else
             echo "Alchemy reused the unchanged deployment; no local build output to verify."
           fi
 
-      # Without a build, the cache directory is still the one restored above,
-      # which may belong to another snapshot. Caches saved here land in main's
-      # scope, where production can restore them, so approved fork code skips it.
-      - name: Save Astro incremental build cache
-        if: success() && needs.authorize.outputs.mode == 'trusted' && steps.verify-links.outputs.built == 'true' && hashFiles('apps/web/.astro-cache/incremental-build.json') != ''
-        uses: actions/cache/save@v5
-        with:
-          path: apps/web/.astro-cache
-          key: ${{ steps.astro-cache.outputs.prefix }}-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-
       # alchemy.run.ts only comments on success. Skipped and denied runs never
-      # start this job, and refused ones fail the pre-check, so they stay silent.
+      # start this job, cancelled runs are not failures, and refused runs fail
+      # before `verified` is set, so they stay silent.
       - name: Report failed preview
-        if: failure() && steps.precheck.outputs.passed == 'true'
+        if: failure() && steps.verify.outputs.verified == 'true'
         uses: actions/github-script@v8
         with:
           script: |
@@ -245,16 +217,24 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: main
+          persist-credentials: false
+
+      # The same stage name the deploy job used.
+      - name: Name preview stage
+        id: stage
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { previewStage } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/preview-authorization.mjs`)
+            core.setOutput("stage", previewStage(context.payload.pull_request.number))
 
       - name: Install dependencies
         uses: ./.github/actions/setup
 
       - name: Destroy Cloudflare preview
-        run: |
-          stage=$(vp exec mixedbread preview-stage --pr "$PR_NUMBER")
-          vp exec alchemy destroy --stage "$stage" --yes
+        run: vp exec alchemy destroy --stage "$STAGE" --yes
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          STAGE: ${{ steps.stage.outputs.stage }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           MXBAI_ADMIN_API_KEY: ${{ secrets.MXBAI_PREVIEW_ADMIN_API_KEY }}

@@ -14,7 +14,6 @@ import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import { InvalidStoreError } from "./Error.ts"
 import { Mixedbread, layer as layerMixedbread } from "./Mixedbread.ts"
-import * as Preview from "./Preview.ts"
 import { SearchChanges, layer as layerSearchChanges } from "./SearchChanges.ts"
 
 const pullRequest = Flag.Int("pr").pipe(
@@ -98,23 +97,9 @@ const searchChangesCommand = Command.make("search-changes", {
   Command.provide(layerSearchChanges),
 )
 
-const previewStageCommand = Command.make("preview-stage", {
-  pullRequest,
-}).pipe(
-  Command.withDescription("Compute a validated Alchemy preview stage"),
-  Command.withHandler(({ pullRequest }) =>
-    Preview.stage(pullRequest).pipe(Effect.flatMap(Console.log)),
-  ),
-)
-
 const indexCommand = Command.make("mixedbread").pipe(
   Command.withDescription("Manage Mixedbread documentation search stores"),
-  Command.withSubcommands([
-    syncCommand,
-    deleteCommand,
-    searchChangesCommand,
-    previewStageCommand,
-  ]),
+  Command.withSubcommands([syncCommand, deleteCommand, searchChangesCommand]),
 )
 
 const program = Command.run(indexCommand, { version: "0.0.0" })

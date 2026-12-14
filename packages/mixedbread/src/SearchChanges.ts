@@ -1,9 +1,11 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+
 const DIRECTORIES_OF_INTEREST = [
   "apps/web/src/content/docs/",
   "apps/web/src/content/blog/",
@@ -35,36 +37,83 @@ export const any = (paths: Iterable<string>): boolean => {
   return false
 }
 
+export class SearchChangesError extends Schema.TaggedError<
+  SearchChangesError,
+  { readonly brand: unique symbol }
+>()("SearchChangesError", { message: Schema.String }) {}
+
+export interface BetweenOptions {
+  /** Repository to diff; the current directory when omitted. */
+  readonly cwd?: string | undefined
+}
+
 export class SearchChanges extends Context.Service<
   SearchChanges,
   {
-    readonly between: (base: string, head: string) => Effect.Effect<boolean>
+    /**
+     * Whether the commits on `head` since it forked from `base` change the
+     * search index. Commits that landed on `base` afterwards do not count, so
+     * a pull request that is behind its base is judged by its own changes.
+     */
+    readonly between: (
+      base: string,
+      head: string,
+      options?: BetweenOptions,
+    ) => Effect.Effect<boolean, SearchChangesError>
   }
 >()("@website/mixedbread/SearchChanges", {
   make: Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
-    const between = Effect.fn("SearchChanges.between")(
-      function* (base: string, head: string) {
-        const command = ChildProcess.make`git diff --name-only ${base} ${head}`
-
-        const process = yield* spawner.spawn(command)
-
-        const paths = yield* process.stdout.pipe(
-          Stream.decodeText({ encoding: "utf8" }),
-          Stream.splitLines,
-          Stream.runCollect,
+    const diff = (range: string, cwd: string | undefined) =>
+      Effect.gen(function* () {
+        const process = yield* spawner.spawn(
+          ChildProcess.make({ cwd })`git diff --name-only ${range}`,
         )
+        const [paths, stderr] = yield* Effect.all(
+          [
+            process.stdout.pipe(
+              Stream.decodeText({ encoding: "utf8" }),
+              Stream.splitLines,
+              Stream.runCollect,
+            ),
+            process.stderr.pipe(
+              Stream.decodeText({ encoding: "utf8" }),
+              Stream.mkString,
+            ),
+          ],
+          { concurrency: 2 },
+        )
+        const exitCode = yield* process.exitCode
+        return { paths, stderr, exitCode }
+      }).pipe(
+        Effect.scoped,
+        Effect.mapError(
+          (cause) =>
+            new SearchChangesError({
+              message: `git diff ${range} failed: ${cause.message}`,
+            }),
+        ),
+      )
 
-        return any(paths)
-      },
-      Effect.scoped,
-      Effect.orDie,
-    )
+    const between = Effect.fn("SearchChanges.between")(function* (
+      base: string,
+      head: string,
+      options?: BetweenOptions,
+    ) {
+      const range = `${base}...${head}`
+      const { paths, stderr, exitCode } = yield* diff(range, options?.cwd)
+      // An unknown revision prints nothing on stdout, which would otherwise
+      // read as "no search changes" and silently skip the preview store.
+      if (exitCode !== ChildProcessSpawner.ExitCode(0)) {
+        return yield* new SearchChangesError({
+          message: `git diff ${range} exited with ${String(exitCode)}: ${stderr.trim()}`,
+        })
+      }
+      return any(paths)
+    })
 
-    return {
-      between,
-    }
+    return { between }
   }),
 }) {}
 
