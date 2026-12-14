@@ -1,4 +1,3 @@
-import * as Domain from "@website/domain/ApiReference"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -16,7 +15,6 @@ import * as Dataset from "./Dataset.ts"
 import * as Digest from "./Digest.ts"
 import * as ModuleDocument from "./ModuleDocument.ts"
 import * as Reflection from "./Reflection.ts"
-import * as Release from "./Release.ts"
 
 export class Compiler extends Context.Service<
   Compiler,
@@ -60,11 +58,6 @@ interface SymbolDiagnostics {
   readonly examples: ReadonlyArray<SymbolLookup & { readonly module: string }>
 }
 
-interface LinkIndex {
-  readonly ids: ReadonlySet<string>
-  readonly resolveSymbol: ReturnType<typeof Reflection.createSymbolResolver>
-}
-
 interface ModuleResult {
   readonly written: number
   readonly entry: Dataset.CompiledModule
@@ -92,33 +85,6 @@ export class ModuleConversionError extends Schema.TaggedError<
   module: Schema.String,
   cause: Schema.Defect(),
 }) {}
-
-function linkIndex(entries: ReadonlyArray<Reflection.Entry>): LinkIndex {
-  return {
-    ids: new Set(entries.map((entry) => entry.id)),
-    resolveSymbol: Reflection.createSymbolResolver(
-      entries.map((entry) => entry.data),
-    ),
-  }
-}
-
-function resolver(
-  { data }: Reflection.Entry,
-  index: LinkIndex,
-  symbols: Map<string, SymbolLookup>,
-): CompilationCache.Resolve {
-  return (target) => {
-    if (typeof target !== "string") {
-      const result = index.resolveSymbol(target)
-      symbols.set(JSON.stringify(target), { target, status: result._tag })
-      return result._tag === "Resolved" ? result.href : undefined
-    }
-    const { version, packageSlug } = data
-    return index.ids.has(Domain.moduleId(version, packageSlug, target))
-      ? Release.moduleHref(version, packageSlug, target)
-      : undefined
-  }
-}
 
 function summarizeSymbols(
   results: ReadonlyArray<ModuleResult>,
@@ -209,7 +175,7 @@ const make = Effect.gen(function* () {
 
   const compileModule = Effect.fn("Compiler.compileModule")(function* (
     entry: Reflection.Entry,
-    index: LinkIndex,
+    links: Reflection.LinkResolver,
     previous: CompileOptions["previous"],
   ) {
     const { id, data, packageSource } = entry
@@ -226,7 +192,14 @@ const make = Effect.gen(function* () {
         ]),
       )
     const symbols = new Map<string, SymbolLookup>()
-    const resolve = resolver(entry, index, symbols)
+    const resolve: CompilationCache.Resolve = (target) => {
+      if (typeof target === "string") {
+        return links.resolveModule(data.packageSlug, target)
+      }
+      const result = links.resolveSymbol(target)
+      symbols.set(JSON.stringify(target), { target, status: result._tag })
+      return result._tag === "Resolved" ? result.href : undefined
+    }
     const cached = yield* cache.lookup(key, resolve, previous)
     const stored = yield* Option.match(cached, {
       onSome: Effect.succeed,
@@ -254,14 +227,14 @@ const make = Effect.gen(function* () {
     const started = yield* Clock.currentTimeMillis
     const entries = yield* reflections.loadEntries(data)
     const results: Array<ModuleResult> = []
-    for (const group of Map.groupBy(
+    for (const [channel, group] of Map.groupBy(
       entries,
       (entry) => entry.data.version,
-    ).values()) {
-      const index = linkIndex(group)
+    )) {
+      const links = Reflection.createLinkResolver(channel, group)
       const modules = yield* Effect.forEach(
         group,
-        (entry) => compileModule(entry, index, previous),
+        (entry) => compileModule(entry, links, previous),
         { concurrency: 4 },
       )
       results.push(...modules)

@@ -2,6 +2,7 @@ import * as Domain from "@website/domain/ApiReference"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Fn from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Path from "effect/Path"
@@ -335,10 +336,13 @@ export interface SymbolTarget {
   readonly qualifiedName: string
 }
 
-type ResolverEntry = Pick<
-  Domain.ApiReferenceEntry,
-  "modulePath" | "packageName" | "packageSlug" | "sourcePath" | "version"
->
+export interface ResolverEntry {
+  readonly id: string
+  readonly data: Pick<
+    Domain.ApiReferenceEntry,
+    "modulePath" | "packageName" | "packageSlug" | "sourcePath"
+  >
+}
 
 export const SymbolResolution = Schema.TaggedUnion({
   Resolved: { href: Schema.String },
@@ -349,50 +353,59 @@ export const SymbolResolution = Schema.TaggedUnion({
 })
 export type SymbolResolution = typeof SymbolResolution.Type
 
-/** Resolves a symbol to a module page only when one source matches within the channel. */
-export function createSymbolResolver(
-  entries: ReadonlyArray<ResolverEntry>,
-): (target: SymbolTarget) => SymbolResolution {
-  const packages = new Map<
-    string,
-    Map<string | undefined, Array<ResolverEntry>>
-  >()
-  for (const [name, group] of Map.groupBy(
-    entries,
-    (entry) => entry.packageName,
-  )) {
-    packages.set(
-      name,
-      Map.groupBy(group, (entry) => normalizeSourcePath(entry.sourcePath)),
-    )
-  }
+export interface LinkResolver {
+  /** Returns a module URL only if the requested path exists in this package. */
+  readonly resolveModule: (
+    packageSlug: string,
+    modulePath: string,
+  ) => string | undefined
 
-  return (target) => {
+  /** Resolves a TypeDoc symbol only when one source matches in its package. */
+  readonly resolveSymbol: (target: SymbolTarget) => SymbolResolution
+}
+
+/** Build once per channel and share between cache replay and conversion. */
+export function createLinkResolver(
+  channel: string,
+  entries: ReadonlyArray<ResolverEntry>,
+): LinkResolver {
+  const ids = new Set(entries.map((entry) => entry.id))
+  const packages = Map.groupBy(entries, (entry) => entry.data.packageName)
+
+  // Each group has a stable identity. Only packages targeted by symbols need a source index.
+  const indexSources = Fn.memoize((group: ReadonlyArray<ResolverEntry>) =>
+    Map.groupBy(group, (entry) => normalizeSourcePath(entry.data.sourcePath)),
+  )
+
+  const resolveModule = (packageSlug: string, modulePath: string) =>
+    ids.has(Domain.moduleId(channel, packageSlug, modulePath))
+      ? Release.moduleHref(channel, packageSlug, modulePath)
+      : undefined
+
+  const resolveSymbol = (target: SymbolTarget): SymbolResolution => {
     // A partial snapshot may deliberately omit a package.
-    const sources = packages.get(target.packageName)
-    if (!sources) {
+    const group = packages.get(target.packageName)
+    if (!group) {
       return SymbolResolution.cases.External.make({})
     }
     const sourcePath = normalizeSourcePath(target.packagePath)
     if (sourcePath === undefined) {
       return SymbolResolution.cases.InvalidPath.make({})
     }
-    const matches = sources.get(sourcePath)
+    const matches = indexSources(group).get(sourcePath)
     if (!matches) {
       return SymbolResolution.cases.Missing.make({})
     }
     if (matches.length !== 1) {
       return SymbolResolution.cases.Ambiguous.make({})
     }
-    const [entry] = matches
+    const [{ data }] = matches
     return SymbolResolution.cases.Resolved.make({
-      href: Release.moduleHref(
-        entry.version,
-        entry.packageSlug,
-        entry.modulePath,
-      ),
+      href: Release.moduleHref(channel, data.packageSlug, data.modulePath),
     })
   }
+
+  return { resolveModule, resolveSymbol }
 }
 
 function normalizeSourcePath(value: string): string | undefined {

@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest"
+import * as Domain from "@website/domain/ApiReference"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
@@ -7,14 +8,12 @@ import * as Reflection from "../src/Reflection.ts"
 
 const entries = [
   {
-    version: "v4",
     packageName: "effect",
     packageSlug: "effect",
     sourcePath: "src/Effect.ts",
     modulePath: "Effect",
   },
   {
-    version: "v4",
     packageName: "@effect/platform-node",
     packageSlug: "platform-node",
     sourcePath: "src/NodeSocket.ts",
@@ -22,11 +21,66 @@ const entries = [
   },
 ] as const
 
+function resolver(
+  modules: ReadonlyArray<Reflection.ResolverEntry["data"]>,
+  channel = "v4",
+) {
+  return Reflection.createLinkResolver(
+    channel,
+    modules.map((data) => ({
+      id: Domain.moduleId(channel, data.packageSlug, data.modulePath),
+      data,
+    })),
+  )
+}
+
+it("resolves module paths only within the specified package and channel", () => {
+  const links = resolver(entries, "v3")
+  assert.equal(
+    links.resolveModule("effect", "Effect"),
+    "/docs/v3/api/effect/Effect",
+  )
+  assert.isUndefined(links.resolveModule("effect", "NodeSocket"))
+  assert.isUndefined(links.resolveModule("missing", "Effect"))
+})
+
+it("indexes only referenced packages and reuses each source index", () => {
+  const reads: Array<string> = []
+  const links = resolver(
+    entries.map((entry) => ({
+      ...entry,
+      get sourcePath() {
+        reads.push(entry.packageName)
+        return entry.sourcePath
+      },
+    })),
+  )
+  links.resolveModule("effect", "Effect")
+  assert.deepEqual(reads, [])
+
+  const target = {
+    packageName: "effect",
+    packagePath: "src/Effect.ts",
+    qualifiedName: "Effect",
+  }
+  links.resolveSymbol(target)
+  links.resolveSymbol({ ...target, qualifiedName: "Effect.runPromise" })
+  links.resolveSymbol({ ...target, packagePath: "src/Missing.ts" })
+  assert.deepEqual(reads, ["effect"])
+
+  links.resolveSymbol({
+    ...target,
+    packageName: "@effect/platform-node",
+    packagePath: "src/NodeSocket.ts",
+  })
+  assert.deepEqual(reads, ["effect", "@effect/platform-node"])
+})
+
 it("resolves TypeDoc symbol IDs to versioned module pages", () => {
-  const resolve = Reflection.createSymbolResolver(entries)
+  const { resolveSymbol } = resolver(entries)
 
   assert.deepEqual(
-    resolve({
+    resolveSymbol({
       packageName: "effect",
       packagePath: "./src\\Effect.ts",
       qualifiedName: "Effect.runPromise",
@@ -36,7 +90,7 @@ it("resolves TypeDoc symbol IDs to versioned module pages", () => {
     }),
   )
   assert.deepEqual(
-    resolve({
+    resolveSymbol({
       packageName: "@effect/platform-node",
       packagePath: "src//NodeSocket.ts",
       qualifiedName: "",
@@ -46,7 +100,7 @@ it("resolves TypeDoc symbol IDs to versioned module pages", () => {
     }),
   )
   assert.deepEqual(
-    resolve({
+    resolveSymbol({
       packageName: "typescript",
       packagePath: "lib/lib.es5.d.ts",
       qualifiedName: "Promise",
@@ -54,7 +108,7 @@ it("resolves TypeDoc symbol IDs to versioned module pages", () => {
     Reflection.SymbolResolution.cases.External.make({}),
   )
   assert.deepEqual(
-    resolve({
+    resolveSymbol({
       packageName: "effect",
       packagePath: "../src/Effect.ts",
       qualifiedName: "Effect",
@@ -65,7 +119,7 @@ it("resolves TypeDoc symbol IDs to versioned module pages", () => {
 
 it("scopes normalized source paths and ambiguity to each package", () => {
   const [core, platform] = entries
-  const resolve = Reflection.createSymbolResolver([
+  const { resolveSymbol } = resolver([
     core,
     { ...core, sourcePath: "./src//Effect.ts", modulePath: "Alias" },
     { ...platform, sourcePath: core.sourcePath },
@@ -76,25 +130,25 @@ it("scopes normalized source paths and ambiguity to each package", () => {
     qualifiedName: "Effect",
   }
   assert.deepEqual(
-    resolve(target),
+    resolveSymbol(target),
     Reflection.SymbolResolution.cases.Ambiguous.make({}),
   )
   assert.deepEqual(
-    resolve({ ...target, packageName: platform.packageName }),
+    resolveSymbol({ ...target, packageName: platform.packageName }),
     Reflection.SymbolResolution.cases.Resolved.make({
       href: "/docs/v4/api/platform-node/NodeSocket",
     }),
   )
   assert.deepEqual(
-    resolve({ ...target, packagePath: platform.sourcePath }),
+    resolveSymbol({ ...target, packagePath: platform.sourcePath }),
     Reflection.SymbolResolution.cases.Missing.make({}),
   )
 })
 
 it("does not choose between duplicate symbol targets", () => {
-  const resolve = Reflection.createSymbolResolver([...entries, entries[0]])
+  const { resolveSymbol } = resolver([...entries, entries[0]])
   assert.deepEqual(
-    resolve({
+    resolveSymbol({
       packageName: "effect",
       packagePath: "src/Effect.ts",
       qualifiedName: "Effect",
