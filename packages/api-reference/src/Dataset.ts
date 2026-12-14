@@ -2,7 +2,6 @@ import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import * as Domain from "@website/domain/ApiReference"
 import * as Snapshot from "@website/domain/ApiReferenceSnapshot"
 import type * as PlatformError from "effect/PlatformError"
-import type * as ApiReferenceDataset from "./ApiReferenceDataset.ts"
 import * as Arr from "effect/Array"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -43,7 +42,7 @@ export interface StoredDataset {
 }
 
 export interface CompiledModule {
-  readonly data: ApiReferenceDataset.ApiReferenceDatasetEntry["data"]
+  readonly data: Domain.ApiReferenceEntry
   readonly packageSource: SourceLocation.PackageSource
   readonly digest: Digest.ModuleDigest
 }

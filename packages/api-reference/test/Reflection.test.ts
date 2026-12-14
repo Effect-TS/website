@@ -1,5 +1,5 @@
 import { assert, test } from "vite-plus/test"
-import { createReflectionSymbolResolver } from "../src/ReflectionSymbolResolver.ts"
+import * as Reflection from "../src/Reflection.ts"
 
 const entries = [
   {
@@ -19,7 +19,7 @@ const entries = [
 ] as const
 
 test("resolves TypeDoc symbol IDs to versioned module pages", () => {
-  const resolve = createReflectionSymbolResolver(entries)
+  const resolve = Reflection.createSymbolResolver(entries)
 
   assert.equal(
     resolve({
@@ -56,7 +56,7 @@ test("resolves TypeDoc symbol IDs to versioned module pages", () => {
 })
 
 test("does not choose between duplicate symbol targets", () => {
-  const resolve = createReflectionSymbolResolver([...entries, entries[0]])
+  const resolve = Reflection.createSymbolResolver([...entries, entries[0]])
   assert.equal(
     resolve({
       packageName: "effect",

@@ -7,6 +7,7 @@ import { objectKey, layerLocal, makeLocal } from "../src/Artifacts.ts"
 import { digest } from "../src/Digest.ts"
 import * as Compiler from "../src/Compiler.ts"
 import * as Dataset from "../src/Dataset.ts"
+import * as Reflection from "../src/Reflection.ts"
 
 const compile = (
   data: string,
@@ -137,6 +138,27 @@ const snapshot = Effect.fnUntraced(function* (
 })
 
 layer(NodeServices.layer)("Compiler", (it) => {
+  it.effect(
+    "loads metadata independently and verifies reflection bytes before decoding",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { join } = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped()
+        const reflections = yield* Reflection.Reflection
+        yield* snapshot(dir, "a".repeat(40), 10)
+        const file = join(dir, "v4/effect/Array.json")
+        yield* fs.remove(file)
+
+        const [entry] = yield* reflections.loadEntries(dir)
+        assert.isDefined(entry)
+        assert.equal(entry.id, "v4/effect/Array")
+        yield* fs.writeFileString(file, "invalid JSON")
+        const error = yield* Effect.flip(reflections.loadReflection(entry))
+        assert.equal(error._tag, "IntegrityError")
+      }).pipe(Effect.provide(Reflection.layer)),
+  )
+
   it.effect(
     "replays missing, resolved and ambiguous lookups independently of unrelated modules",
     () =>

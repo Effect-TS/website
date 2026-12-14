@@ -9,14 +9,12 @@ import * as Schema from "effect/Schema"
 import type * as PlatformError from "effect/PlatformError"
 import type * as Artifacts from "./Artifacts.ts"
 import * as ApiReference from "./ApiReference.ts"
-import * as ApiReferenceDataset from "./ApiReferenceDataset.ts"
 import * as BuildInputs from "./BuildInputs.ts"
 import * as CompilationCache from "./CompilationCache.ts"
 import * as Dataset from "./Dataset.ts"
 import * as Digest from "./Digest.ts"
 import * as ModuleDocument from "./ModuleDocument.ts"
 import * as Reflection from "./Reflection.ts"
-import * as ReflectionSymbolResolver from "./ReflectionSymbolResolver.ts"
 
 export class Compiler extends Context.Service<
   Compiler,
@@ -51,7 +49,7 @@ export interface CompileStats {
 interface LinkIndex {
   readonly ids: ReadonlySet<string>
   readonly resolveSymbolHref: (
-    target: ReflectionSymbolResolver.ReflectionSymbolTarget,
+    target: Reflection.SymbolTarget,
   ) => string | undefined
 }
 
@@ -62,13 +60,12 @@ interface ModuleResult {
 }
 
 type CompileError =
-  | ApiReferenceDataset.InvalidDataset
+  | Reflection.InvalidDataset
   | DuplicateAnchor
   | ModuleConversionError
   | Digest.IntegrityError
   | PlatformError.PlatformError
   | Schema.SchemaError
-type Entry = ApiReferenceDataset.ApiReferenceDatasetEntry
 
 export class DuplicateAnchor extends Schema.TaggedError<
   DuplicateAnchor,
@@ -82,16 +79,19 @@ export class ModuleConversionError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
-function linkIndex(entries: ReadonlyArray<Entry>): LinkIndex {
+function linkIndex(entries: ReadonlyArray<Reflection.Entry>): LinkIndex {
   return {
     ids: new Set(entries.map((entry) => entry.id)),
-    resolveSymbolHref: ReflectionSymbolResolver.createReflectionSymbolResolver(
+    resolveSymbolHref: Reflection.createSymbolResolver(
       entries.map((entry) => entry.data),
     ),
   }
 }
 
-function resolver({ data }: Entry, index: LinkIndex): CompilationCache.Resolve {
+function resolver(
+  { data }: Reflection.Entry,
+  index: LinkIndex,
+): CompilationCache.Resolve {
   return (target) => {
     if (typeof target !== "string") {
       return index.resolveSymbolHref(target)
@@ -106,6 +106,7 @@ function resolver({ data }: Entry, index: LinkIndex): CompilationCache.Resolve {
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const reflections = yield* Reflection.Reflection
   const dataset = yield* Dataset.Dataset
   const cache = yield* CompilationCache.CompilationCache
   const root = new URL("../../../", import.meta.url)
@@ -124,7 +125,7 @@ const make = Effect.gen(function* () {
   )
 
   const convert = Effect.fn("Compiler.convert")(function* (
-    entry: Entry,
+    entry: Reflection.Entry,
     resolve: CompilationCache.Resolve,
   ) {
     const {
@@ -137,7 +138,7 @@ const make = Effect.gen(function* () {
       lookups.set(JSON.stringify(target), { target, href: href ?? null })
       return href
     }
-    const reflection = yield* Reflection.loadReflection(entry)
+    const reflection = yield* reflections.loadReflection(entry)
     const view = yield* Effect.try({
       try: () =>
         ApiReference.ApiReference.moduleView(reflection, {
@@ -164,7 +165,7 @@ const make = Effect.gen(function* () {
   })
 
   const compileModule = Effect.fn("Compiler.compileModule")(function* (
-    entry: Entry,
+    entry: Reflection.Entry,
     index: LinkIndex,
     previous: CompileOptions["previous"],
   ) {
@@ -198,54 +199,55 @@ const make = Effect.gen(function* () {
     }
   })
 
-  const compile = Effect.fn("Compiler.compile")(
-    function* ({ data, previous }: CompileOptions) {
-      const started = yield* Clock.currentTimeMillis
-      const entries = yield* ApiReferenceDataset.loadApiReferenceDataset(data)
-      if (!entries.length) {
-        return yield* new ApiReferenceDataset.InvalidDataset({
-          message: "Empty API dataset: " + data,
-        })
-      }
-      if (new Set(entries.map((entry) => entry.id)).size !== entries.length) {
-        return yield* new ApiReferenceDataset.InvalidDataset({
-          message: "Duplicate API module path",
-        })
-      }
-      const results: Array<ModuleResult> = []
-      for (const group of Map.groupBy(
-        entries,
-        (entry) => entry.data.version,
-      ).values()) {
-        const index = linkIndex(group)
-        const modules = yield* Effect.forEach(
-          group,
-          (entry) => compileModule(entry, index, previous),
-          { concurrency: 4 },
-        )
-        results.push(...modules)
-      }
-      const { manifest, id } = yield* dataset.save(
-        results.map((result) => result.entry),
+  const compile = Effect.fn("Compiler.compile")(function* ({
+    data,
+    previous,
+  }: CompileOptions) {
+    const started = yield* Clock.currentTimeMillis
+    const entries = yield* reflections.loadEntries(data)
+    if (!entries.length) {
+      return yield* new Reflection.InvalidDataset({
+        message: "Empty API dataset: " + data,
+      })
+    }
+    if (new Set(entries.map((entry) => entry.id)).size !== entries.length) {
+      return yield* new Reflection.InvalidDataset({
+        message: "Duplicate API module path",
+      })
+    }
+    const results: Array<ModuleResult> = []
+    for (const group of Map.groupBy(
+      entries,
+      (entry) => entry.data.version,
+    ).values()) {
+      const index = linkIndex(group)
+      const modules = yield* Effect.forEach(
+        group,
+        (entry) => compileModule(entry, index, previous),
+        { concurrency: 4 },
       )
-      const stats = {
-        dataset: id,
-        modules: entries.length,
-        hits: results.filter((result) => result.hit).length,
-        written: results.reduce((total, result) => total + result.written, 0),
-        elapsedMs: (yield* Clock.currentTimeMillis) - started,
-        peakRssKiB: process.resourceUsage().maxRSS,
-      }
-      yield* Effect.annotateCurrentSpan(stats)
-      return { manifest, stats }
-    },
-    Effect.provideService(FileSystem.FileSystem, fs),
-    Effect.provideService(Path.Path, path),
-  )
+      results.push(...modules)
+    }
+    const { manifest, id } = yield* dataset.save(
+      results.map((result) => result.entry),
+    )
+    const stats = {
+      dataset: id,
+      modules: entries.length,
+      hits: results.filter((result) => result.hit).length,
+      written: results.reduce((total, result) => total + result.written, 0),
+      elapsedMs: (yield* Clock.currentTimeMillis) - started,
+      peakRssKiB: process.resourceUsage().maxRSS,
+    }
+    yield* Effect.annotateCurrentSpan(stats)
+    return { manifest, stats }
+  })
 
   return Compiler.of({ compile })
 })
 
 export const layer = Layer.effect(Compiler, make).pipe(
-  Layer.provide(Layer.merge(CompilationCache.layer, Dataset.layer)),
+  Layer.provide(
+    Layer.mergeAll(CompilationCache.layer, Dataset.layer, Reflection.layer),
+  ),
 )

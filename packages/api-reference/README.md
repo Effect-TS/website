@@ -4,6 +4,7 @@ The snapshot CLI generates and verifies TypeDoc snapshots. The compiler resolves
 
 ## Where to make changes
 
+- `Reflection.ts` reads raw snapshot manifests, verifies TypeDoc files and resolves symbol links. Astro can read the manifests alone when it only needs module metadata.
 - Start in `Compiler.ts` for the order of compilation and the limits on parallel work. `CompilationCache.ts` decides whether a module can be reused from this build or a previous one.
 - `Dataset.ts` owns the manifest and selects channels for a release. `ModuleDocument.ts` defines the serialized module. Both the renderer and search read documents through the dataset service.
 - `Artifacts.ts` handles local reads, integrity checks and atomic writes. A missing cache entry can be rebuilt. A missing document referenced by a published manifest is an error.

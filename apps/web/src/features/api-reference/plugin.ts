@@ -1,9 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import * as ApiReferenceDataset from "@website/api-reference/ApiReferenceDataset"
 import * as Artifacts from "@website/api-reference/Artifacts"
 import * as Dataset from "@website/api-reference/Dataset"
 import * as Digest from "@website/api-reference/Digest"
 import * as Process from "@website/api-reference/Process"
+import * as Reflection from "@website/api-reference/Reflection"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -22,6 +22,7 @@ const cli = Url.fileURLToPath(
 const voteModule = "virtual:api-vote-modules"
 const datasetModule = "virtual:api-dataset"
 const services = Process.layer.pipe(Layer.provideMerge(NodeServices.layer))
+const layerReflection = Reflection.layer.pipe(Layer.provide(NodeServices.layer))
 
 // Keep TypeDoc and its heap in a separate process when local builds need compilation.
 const compileLocal = Effect.fn("ApiReferencePlugin.compileLocal")(function* (
@@ -86,9 +87,9 @@ export function apiReferencePlugin(release?: string, metadataOnly = false) {
       const metadata = yield* Effect.cached(
         Effect.gen(function* () {
           if (metadataOnly) {
-            return yield* ApiReferenceDataset.loadApiReferenceDataset(
-              data,
-            ).pipe(Effect.provide(NodeServices.layer))
+            return yield* Reflection.Reflection.use((service) =>
+              service.loadEntries(data),
+            ).pipe(Effect.provide(layerReflection))
           }
           const { channels } = yield* dataset
           return Dataset.moduleEntries(channels)

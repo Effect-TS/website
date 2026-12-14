@@ -15,18 +15,32 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 export class R2 extends Context.Service<
   R2,
   {
-    /** Returns the object bytes and ETag. Only a missing key yields None. */
+    /**
+     * Reads the bytes at `key` and preserves the ETag exactly as R2 returned it,
+     * including quotes, for a later `putObjectIfMatch`. The ETag may be absent.
+     * A 404 returns `None`. Other read failures yield `StorageError`.
+     */
     readonly getObject: (
       key: string,
     ) => Effect.Effect<Option.Option<R2Object>, StorageError>
 
-    /** Creates the object and returns false if a writer already claimed the key. */
+    /**
+     * Creates the object only if the key is unused. Returns `true` on creation
+     * and `false` if R2 rejects the write because the key already exists.
+     * The caller must read the existing object to verify its contents.
+     * Other write failures yield `StorageError`.
+     */
     readonly putObjectIfAbsent: (
       key: string,
       bytes: Uint8Array,
     ) => Effect.Effect<boolean, StorageError>
 
-    /** Replaces the object only when its ETag matches. A failed precondition returns false. */
+    /**
+     * Replaces the object only if its current ETag matches the value from
+     * `getObject`. Returns `true` on replacement and `false` when R2 rejects
+     * the precondition (HTTP 412). Read the object again before retrying
+     * a conflicting update. Other write failures yield `StorageError`.
+     */
     readonly putObjectIfMatch: (
       key: string,
       bytes: Uint8Array,
