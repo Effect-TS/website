@@ -57,14 +57,26 @@ fetch() {
   if [[ ! -x "$directory/$name" ]]; then
     local download actual
     download=$(mktemp -d)
-    curl -fsSL -o "$download/archive" "$url"
+    if ! curl -fsSL \
+      --connect-timeout 15 \
+      --max-time 120 \
+      --retry 3 \
+      --retry-delay 2 \
+      --retry-max-time 120 \
+      -o "$download/archive" "$url"; then
+      rm -rf "$download"
+      return 1
+    fi
     actual=$( (sha256sum "$download/archive" 2>/dev/null || shasum -a 256 "$download/archive") | cut -d ' ' -f 1)
     if [[ "$actual" != "$sha256" ]]; then
       rm -rf "$download"
       echo "error: $name $version checksum mismatch: expected $sha256, received $actual" >&2
       return 1
     fi
-    tar -xf "$download/archive" -C "$download" "$member"
+    if ! tar -xf "$download/archive" -C "$download" "$member"; then
+      rm -rf "$download"
+      return 1
+    fi
     mkdir -p "$directory"
     mv "$download/$member" "$directory/$name"
     rm -rf "$download"
