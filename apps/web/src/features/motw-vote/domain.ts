@@ -16,7 +16,7 @@ export type ModuleRef = typeof ModuleRef.Type
 
 export const Tally = Schema.Struct({
   id: Schema.String,
-  votes: Schema.Number,
+  votes: Schema.Finite,
 })
 
 export type Tally = typeof Tally.Type
@@ -52,11 +52,10 @@ export const VoteRefusal = Schema.Literals([
 
 export type VoteRefusal = typeof VoteRefusal.Type
 
-export class VoteRefusedError extends Schema.TaggedError<VoteRefusedError>()(
-  "VoteRefusedError",
-  { reason: VoteRefusal },
-  { httpApiStatus: 409 },
-) {}
+export class VoteRefusedError extends Schema.TaggedError<
+  VoteRefusedError,
+  { readonly brand: unique symbol }
+>()("VoteRefusedError", { reason: VoteRefusal }, { httpApiStatus: 409 }) {}
 
 export const VOTE_DATA_PATH = "/module-of-the-week/vote-data.json"
 

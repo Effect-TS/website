@@ -3,7 +3,7 @@ import { assert, test } from "vite-plus/test"
 import { StoreSearchResponse } from "../../../src/features/search/domain.ts"
 
 test("decodes search results with unclassified file metadata", () => {
-  const response = Schema.decodeUnknownSync(StoreSearchResponse)({
+  const response = Schema.decodeSync(StoreSearchResponse)({
     object: "list",
     data: [
       {

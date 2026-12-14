@@ -35,10 +35,10 @@ export type ReadError =
   | Digest.IntegrityError
   | PlatformError.PlatformError
 
-export class MissingArtifact extends Schema.TaggedError<MissingArtifact>()(
-  "MissingArtifact",
-  { key: Schema.String },
-) {}
+export class MissingArtifact extends Schema.TaggedError<
+  MissingArtifact,
+  { readonly brand: unique symbol }
+>()("MissingArtifact", { key: Schema.String }) {}
 export const makeLocal = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

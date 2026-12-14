@@ -44,9 +44,10 @@ const effectVersionOf = (dependencies: Record<string, string>): EffectVersion =>
     (isV4) => (isV4 ? "v4" : "v3"),
   )
 
-export class WorkspaceShell extends Schema.Class<WorkspaceShell>(
-  "WorkspaceShell",
-)({
+export class WorkspaceShell extends Schema.Class<
+  WorkspaceShell,
+  { readonly brand: unique symbol }
+>("WorkspaceShell")({
   command: Schema.optional(Schema.String),
   label: Schema.optional(Schema.String),
 }) {}
@@ -55,7 +56,10 @@ export class WorkspaceTerminal extends Data.Class<{
   command: string | undefined
 }> {}
 
-export class File extends Schema.TaggedClass<File>()("File", {
+export class File extends Schema.TaggedClass<
+  File,
+  { readonly brand: unique symbol }
+>()("File", {
   name: Schema.String,
   initialContent: Schema.String,
   solution: Schema.String.pipe(Schema.optional),
@@ -133,7 +137,10 @@ export interface WorkspaceCreate {
   readonly snapshots?: ReadonlyArray<string>
 }
 
-export class Workspace extends Schema.Class<Workspace>("Workspace")({
+export class Workspace extends Schema.Class<
+  Workspace,
+  { readonly brand: unique symbol }
+>("Workspace")({
   name: Schema.String,
   tree: FileTree,
   initialFilePath: Schema.optional(Schema.String),

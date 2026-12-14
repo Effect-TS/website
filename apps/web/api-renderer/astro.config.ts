@@ -2,6 +2,7 @@ import { apiRoutes } from "../src/features/api-reference/routes"
 import { fileURLToPath } from "node:url"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Publish from "@website/api-reference/Publish"
@@ -60,8 +61,9 @@ export default {
               release,
             )
           }).pipe(
-            Effect.provide(Publish.layer),
-            Effect.provide(NodeServices.layer),
+            Effect.provide(
+              Publish.layer.pipe(Layer.provideMerge(NodeServices.layer)),
+            ),
             Effect.runPromise,
           ),
       },

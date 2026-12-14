@@ -15,7 +15,10 @@ export interface Bucket {
   readonly get: (key: string) => Promise<BucketObject | null>
 }
 
-class BucketError extends Schema.TaggedError<BucketError>()("BucketError", {
+class BucketError extends Schema.TaggedError<
+  BucketError,
+  { readonly brand: unique symbol }
+>()("BucketError", {
   key: Schema.String,
   cause: Schema.Defect(),
 }) {}

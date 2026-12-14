@@ -1,6 +1,7 @@
 import { toFile } from "@mixedbread/sdk"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import {
@@ -36,8 +37,9 @@ export const generateApiReferenceFiles = Effect.fn(
       ),
     )
     return yield* generate(apiReferenceDir, hash).pipe(
-      Effect.provide(Dataset.layer),
-      Effect.provide(Artifacts.layerLocal(directory)),
+      Effect.provide(
+        Dataset.layer.pipe(Layer.provideMerge(Artifacts.layerLocal(directory))),
+      ),
     )
   },
   Effect.mapError((cause) =>

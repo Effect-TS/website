@@ -36,10 +36,7 @@ export default defineConfig({
         rules: { "typescript/no-unsafe-enum-comparison": "off" },
       },
       {
-        files: [
-          "apps/web/test/features/motw-vote/sqlite-d1.ts",
-          "apps/web/src/features/podcast/components/PodcastChapters.tsx",
-        ],
+        files: ["apps/web/test/features/motw-vote/sqlite-d1.ts"],
         rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
       },
       {

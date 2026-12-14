@@ -131,7 +131,7 @@ export default Alchemy.Stack(
     providers: Layer.mergeAll(
       Cloudflare.providers(),
       GitHub.providers(),
-      Mixedbread.providers(),
+      Mixedbread.providers,
     ),
     state: Cloudflare.state(),
   },

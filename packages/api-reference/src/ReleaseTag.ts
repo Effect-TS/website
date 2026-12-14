@@ -5,15 +5,15 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Process from "./Process.ts"
 
-export class InvalidReleaseTag extends Schema.TaggedError<InvalidReleaseTag>()(
-  "InvalidReleaseTag",
-  {
-    channel: Schema.String,
-    release: Schema.optional(Schema.String),
-    revision: Snapshot.GitRevision,
-    actual: Schema.optional(Schema.String),
-  },
-) {}
+export class InvalidReleaseTag extends Schema.TaggedError<
+  InvalidReleaseTag,
+  { readonly brand: unique symbol }
+>()("InvalidReleaseTag", {
+  channel: Schema.String,
+  release: Schema.optional(Schema.String),
+  revision: Snapshot.GitRevision,
+  actual: Schema.optional(Schema.String),
+}) {}
 
 /** Annotated tags point to a tag object. Only the peeled commit identifies the snapshot. */
 export function tagCommit(output: string, tag: string) {

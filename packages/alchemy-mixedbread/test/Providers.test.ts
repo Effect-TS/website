@@ -6,7 +6,7 @@ import { test } from "vite-plus/test"
 import { providers } from "../src/Providers.ts"
 
 test("builds without eagerly resolving credentials", async () => {
-  const layer = providers().pipe(
+  const layer = providers.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(Stack, {

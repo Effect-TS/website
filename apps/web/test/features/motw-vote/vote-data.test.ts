@@ -1,7 +1,6 @@
 import { assert, describe, test } from "vite-plus/test"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Option from "effect/Option"
 import { ModuleContent } from "../../../src/features/module-of-the-week/content.ts"
 import type { ModulePost } from "../../../src/features/module-of-the-week/domain.ts"
 import { layer as layerModules } from "../../../src/features/module-of-the-week/service.ts"
@@ -43,7 +42,7 @@ const layer = (
           Layer.provide(
             Layer.succeed(ModuleContent, {
               posts: Effect.succeed(posts),
-              intro: Effect.succeed(Option.none()),
+              intro: Effect.succeedNone,
             }),
           ),
         ),

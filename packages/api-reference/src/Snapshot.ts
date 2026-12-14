@@ -110,7 +110,7 @@ export class Snapshot extends Context.Service<
       value: string,
       name: string,
     ) =>
-      Schema.decodeUnknownEffect(schema)(value).pipe(
+      Schema.decodeEffect(schema)(value).pipe(
         Effect.mapError(
           (cause) => new SnapshotError({ message: `Invalid ${name}`, cause }),
         ),
@@ -166,7 +166,7 @@ export class Snapshot extends Context.Service<
       manifestPath: string,
     ) {
       const source = yield* fs.readFileString(manifestPath)
-      return yield* Schema.decodeUnknownEffect(ManifestJson)(source).pipe(
+      return yield* Schema.decodeEffect(ManifestJson)(source).pipe(
         Effect.mapError(
           (cause) =>
             new SnapshotError({
@@ -184,7 +184,7 @@ export class Snapshot extends Context.Service<
       const readChannel = Effect.fnUntraced(function* (channel: "v3" | "v4") {
         const manifestPath = path.join(dataDirectory, channel, "manifest.json")
         const source = yield* fs.readFileString(manifestPath)
-        const manifest = yield* Schema.decodeUnknownEffect(
+        const manifest = yield* Schema.decodeEffect(
           Schema.fromJsonString(ApiReferenceDatasetManifest),
         )(source).pipe(
           Effect.mapError(

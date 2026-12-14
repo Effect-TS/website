@@ -14,14 +14,14 @@ export function digest(bytes: string | Uint8Array) {
   return Digest.make(Crypto.createHash("sha256").update(bytes).digest("hex"))
 }
 
-export class IntegrityError extends Schema.TaggedError<IntegrityError>()(
-  "IntegrityError",
-  {
-    key: Schema.String,
-    expected: Schema.String,
-    actual: Schema.String,
-  },
-) {}
+export class IntegrityError extends Schema.TaggedError<
+  IntegrityError,
+  { readonly brand: unique symbol }
+>()("IntegrityError", {
+  key: Schema.String,
+  expected: Schema.String,
+  actual: Schema.String,
+}) {}
 
 export const verify = Effect.fnUntraced(function* (
   key: string,

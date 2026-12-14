@@ -271,7 +271,9 @@ const compileCommand = Command.make("compile", {
         : undefined
       const { stats } = yield* Compiler.Compiler.use((compiler) =>
         compiler.compile({ data, previous: cache }),
-      ).pipe(Effect.provide(Compiler.layer), Effect.provide(layerLocal(output)))
+      ).pipe(
+        Effect.provide(Compiler.layer.pipe(Layer.provide(layerLocal(output)))),
+      )
       yield* write(JSON.stringify(stats) + "\n")
     }),
   ),

@@ -109,24 +109,24 @@ type PublishError =
   | ReleaseTag.InvalidReleaseTag
   | R2.StorageError
 
-export class InvalidRender extends Schema.TaggedError<InvalidRender>()(
-  "InvalidRender",
-  {
-    path: Schema.String,
-    message: Schema.String,
-  },
-) {}
-export class ImmutableRelease extends Schema.TaggedError<ImmutableRelease>()(
-  "ImmutableRelease",
-  {
-    release: ApiReference.Release,
-  },
-) {}
+export class InvalidRender extends Schema.TaggedError<
+  InvalidRender,
+  { readonly brand: unique symbol }
+>()("InvalidRender", {
+  path: Schema.String,
+  message: Schema.String,
+}) {}
+export class ImmutableRelease extends Schema.TaggedError<
+  ImmutableRelease,
+  { readonly brand: unique symbol }
+>()("ImmutableRelease", {
+  release: ApiReference.Release,
+}) {}
 
-export class CatalogConflict extends Schema.TaggedError<CatalogConflict>()(
-  "CatalogConflict",
-  { key: Schema.String },
-) {}
+export class CatalogConflict extends Schema.TaggedError<
+  CatalogConflict,
+  { readonly brand: unique symbol }
+>()("CatalogConflict", { key: Schema.String }) {}
 
 const makePublisher = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

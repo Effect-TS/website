@@ -8,6 +8,8 @@ import type * as Atom from "effect/reactivity/Atom"
 import * as AtomHttpApi from "effect/reactivity/AtomHttpApi"
 import { MotwVoteApi } from "./api"
 
+// The generated client has no requirements. Both branches of its generic response-mode condition resolve to never.
+// oxlint-disable-next-line effecttsgo/leaking-requirements
 export class MotwVoteClient extends AtomHttpApi.Service<MotwVoteClient>()(
   "app/MotwVoteClient",
   { api: MotwVoteApi, httpClient: FetchHttpClient.layer },
@@ -114,10 +116,10 @@ export const layerBotCheck = Layer.succeed(BotCheck, {
       return yield* renderWidget(turnstile, siteKey)
     },
     Effect.scoped,
-    Effect.timeout("20 seconds"),
-    Effect.catchTag("TimeoutError", () =>
-      Effect.fail(new ChallengeUnavailable()),
-    ),
+    Effect.timeoutOrElse({
+      duration: "20 seconds",
+      orElse: () => Effect.fail(new ChallengeUnavailable()),
+    }),
   ),
 })
 

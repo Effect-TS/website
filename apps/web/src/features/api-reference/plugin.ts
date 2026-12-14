@@ -62,8 +62,9 @@ const load = Effect.fn("ApiReferencePlugin.load")(function* (release?: string) {
   const manifest = yield* Dataset.Dataset.use((dataset) =>
     dataset.load(id),
   ).pipe(
-    Effect.provide(Dataset.layer),
-    Effect.provide(Artifacts.layerLocal(directory)),
+    Effect.provide(
+      Dataset.layer.pipe(Layer.provide(Artifacts.layerLocal(directory))),
+    ),
   )
   const channels = release
     ? yield* Dataset.releaseChannels(manifest, release)

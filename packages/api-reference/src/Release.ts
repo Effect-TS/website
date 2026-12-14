@@ -2,10 +2,10 @@ import * as Schema from "effect/Schema"
 import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import * as Domain from "@website/domain/ApiReference"
 
-export class ReleaseMismatch extends Schema.TaggedError<ReleaseMismatch>()(
-  "ReleaseMismatch",
-  { release: Domain.Release },
-) {}
+export class ReleaseMismatch extends Schema.TaggedError<
+  ReleaseMismatch,
+  { readonly brand: unique symbol }
+>()("ReleaseMismatch", { release: Domain.Release }) {}
 
 /** The current channel has a stable root. Archive roots include the exact release. */
 export function apiRoot(channel: string, release?: string) {

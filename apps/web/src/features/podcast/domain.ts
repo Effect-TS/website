@@ -48,18 +48,20 @@ export const PodcastEpisodeId = Schema.Trimmed.check(Schema.isNonEmpty()).pipe(
 )
 export type PodcastEpisodeId = typeof PodcastEpisodeId.Type
 
-export class PodcastChapter extends Schema.Class<PodcastChapter>(
-  "PodcastChapter",
-)({
+export class PodcastChapter extends Schema.Class<
+  PodcastChapter,
+  { readonly brand: unique symbol }
+>("PodcastChapter")({
   id: Schema.String,
   title: Schema.String,
   label: Schema.String,
   startTimeSeconds: Schema.Int,
 }) {}
 
-export class PodcastTranscriptCue extends Schema.Class<PodcastTranscriptCue>(
-  "PodcastTranscriptCue",
-)({
+export class PodcastTranscriptCue extends Schema.Class<
+  PodcastTranscriptCue,
+  { readonly brand: unique symbol }
+>("PodcastTranscriptCue")({
   id: Schema.String,
   label: Schema.String,
   text: Schema.String,
@@ -67,21 +69,26 @@ export class PodcastTranscriptCue extends Schema.Class<PodcastTranscriptCue>(
   endTimeSeconds: Schema.Int,
 }) {}
 
-export class PodcastYouTubeInfo extends Schema.Class<PodcastYouTubeInfo>(
-  "PodcastYouTubeInfo",
-)({
+export class PodcastYouTubeInfo extends Schema.Class<
+  PodcastYouTubeInfo,
+  { readonly brand: unique symbol }
+>("PodcastYouTubeInfo")({
   id: Schema.String,
 }) {}
 
-export class PodcastLinks extends Schema.Class<PodcastLinks>("PodcastLinks")({
+export class PodcastLinks extends Schema.Class<
+  PodcastLinks,
+  { readonly brand: unique symbol }
+>("PodcastLinks")({
   apple: Schema.String,
   spotify: Schema.String,
   youtube: Schema.String,
 }) {}
 
-export class PodcastEpisode extends Schema.Class<PodcastEpisode>(
-  "PodcastEpisode",
-)({
+export class PodcastEpisode extends Schema.Class<
+  PodcastEpisode,
+  { readonly brand: unique symbol }
+>("PodcastEpisode")({
   id: PodcastEpisodeId,
   number: Schema.Int,
   title: Schema.String,
@@ -102,133 +109,3 @@ export class PodcastEpisode extends Schema.Class<PodcastEpisode>(
     return formatPodcastPublicationDate(this.publishedOn)
   }
 }
-
-export class PlayVideoCommand extends Schema.Class<PlayVideoCommand>(
-  "PlayVideoCommand",
-)({
-  event: Schema.tag("command"),
-  func: Schema.tag("playVideo"),
-  id: Schema.tag(1),
-}) {}
-
-export class PauseVideoCommand extends Schema.Class<PauseVideoCommand>(
-  "PauseVideoCommand",
-)({
-  event: Schema.tag("command"),
-  func: Schema.tag("pauseVideo"),
-  id: Schema.tag(1),
-}) {}
-
-export class SeekToCommand extends Schema.Class<SeekToCommand>("SeekToCommand")(
-  {
-    event: Schema.tag("command"),
-    func: Schema.tag("seekTo"),
-    args: Schema.Tuple([Schema.Number, Schema.Boolean]),
-    id: Schema.tag(1),
-  },
-) {}
-
-export const EmbedCommand = Schema.Union([
-  PlayVideoCommand,
-  PauseVideoCommand,
-  SeekToCommand,
-]).pipe(Schema.toTaggedUnion("func"))
-export type EmbedCommand = typeof EmbedCommand.Type
-
-export const Channel = Schema.Literal("widget")
-
-export const PlayerStateCode = Schema.Union([
-  Schema.Literal(-1),
-  Schema.Literal(0),
-  Schema.Literal(1),
-  Schema.Literal(2),
-  Schema.Literal(3),
-  Schema.Literal(5),
-])
-export type PlayerStateCode = typeof PlayerStateCode.Type
-
-export const ErrorCode = Schema.Union([
-  Schema.Literal(2),
-  Schema.Literal(5),
-  Schema.Literal(100),
-  Schema.Literal(101),
-  Schema.Literal(150),
-  Schema.Literal(153),
-])
-export type ErrorCode = typeof ErrorCode.Type
-
-export const VideoDataPatch = Schema.Struct({
-  author: Schema.optional(Schema.String),
-  title: Schema.optional(Schema.String),
-  video_id: Schema.optional(Schema.String),
-})
-
-export const PlayerInfoPatch = Schema.Struct({
-  apiInterface: Schema.optional(Schema.Array(Schema.String)),
-  availableQualityLevels: Schema.optional(Schema.Array(Schema.String)),
-  currentTime: Schema.optional(Schema.Number),
-  currentTimeLastUpdated_: Schema.optional(Schema.Number),
-  duration: Schema.optional(Schema.Number),
-  muted: Schema.optional(Schema.Boolean),
-  playbackQuality: Schema.optional(Schema.String),
-  playbackRate: Schema.optional(Schema.Number),
-  playerState: Schema.optional(PlayerStateCode),
-  videoData: Schema.optional(VideoDataPatch),
-  videoLoadedFraction: Schema.optional(Schema.Number),
-  videoUrl: Schema.optional(Schema.String),
-  volume: Schema.optional(Schema.Number),
-})
-export type PlayerInfoPatch = typeof PlayerInfoPatch.Type
-
-export const EventEnvelope = {
-  channel: Schema.optional(Channel),
-  id: Schema.optional(Schema.Number),
-} as const
-
-export class YouTubeInitialDeliveryEvent extends Schema.Class<YouTubeInitialDeliveryEvent>(
-  "YouTubeInitialDeliveryEvent",
-)({
-  ...EventEnvelope,
-  event: Schema.Literal("initialDelivery"),
-  info: PlayerInfoPatch,
-}) {}
-
-export class YouTubeInfoDeliveryEvent extends Schema.Class<YouTubeInfoDeliveryEvent>(
-  "YouTubeInfoDeliveryEvent",
-)({
-  ...EventEnvelope,
-  event: Schema.Literal("infoDelivery"),
-  info: PlayerInfoPatch,
-}) {}
-
-export class YouTubeReadyEvent extends Schema.Class<YouTubeReadyEvent>(
-  "YouTubeReadyEvent",
-)({
-  ...EventEnvelope,
-  event: Schema.Literal("onReady"),
-}) {}
-
-export class YouTubeStateChangeEvent extends Schema.Class<YouTubeStateChangeEvent>(
-  "YouTubeStateChangeEvent",
-)({
-  ...EventEnvelope,
-  event: Schema.Literal("onStateChange"),
-  info: PlayerStateCode,
-}) {}
-
-export class YouTubeErrorEvent extends Schema.Class<YouTubeErrorEvent>(
-  "YouTubeErrorEvent",
-)({
-  ...EventEnvelope,
-  event: Schema.Literal("onError"),
-  info: ErrorCode,
-}) {}
-
-export const YouTubeEvent = Schema.Union([
-  YouTubeInitialDeliveryEvent,
-  YouTubeInfoDeliveryEvent,
-  YouTubeReadyEvent,
-  YouTubeStateChangeEvent,
-  YouTubeErrorEvent,
-])
-export type YouTubeEvent = typeof YouTubeEvent.Type

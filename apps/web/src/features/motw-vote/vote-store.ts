@@ -22,7 +22,7 @@ const byRank: Order.Order<Tally> = Order.combine(
 type Ballots = HashMap.HashMap<string, HashSet.HashSet<string>>
 
 const IdRow = Schema.Struct({ id: Schema.String })
-const CountRow = Schema.Struct({ votes: Schema.Number })
+const CountRow = Schema.Struct({ votes: Schema.Finite })
 
 const decodeCount = Schema.decodeUnknownEffect(Schema.NonEmptyArray(CountRow))
 

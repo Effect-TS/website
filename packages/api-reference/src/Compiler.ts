@@ -70,14 +70,17 @@ type CompileError =
   | Schema.SchemaError
 type Entry = ApiReferenceDataset.ApiReferenceDatasetEntry
 
-export class DuplicateAnchor extends Schema.TaggedError<DuplicateAnchor>()(
-  "DuplicateAnchor",
-  { module: Schema.String, anchor: Schema.String },
-) {}
-export class ModuleConversionError extends Schema.TaggedError<ModuleConversionError>()(
-  "ModuleConversionError",
-  { module: Schema.String, cause: Schema.Defect() },
-) {}
+export class DuplicateAnchor extends Schema.TaggedError<
+  DuplicateAnchor,
+  { readonly brand: unique symbol }
+>()("DuplicateAnchor", { module: Schema.String, anchor: Schema.String }) {}
+export class ModuleConversionError extends Schema.TaggedError<
+  ModuleConversionError,
+  { readonly brand: unique symbol }
+>()("ModuleConversionError", {
+  module: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 function linkIndex(entries: ReadonlyArray<Entry>): LinkIndex {
   return {

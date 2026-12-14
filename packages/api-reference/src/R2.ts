@@ -40,15 +40,15 @@ export interface R2Object {
   readonly etag: string | undefined
 }
 
-export class StorageError extends Schema.TaggedError<StorageError>()(
-  "StorageError",
-  {
-    key: Schema.String,
-    operation: Schema.String,
-    status: Schema.optional(Schema.Number),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {}
+export class StorageError extends Schema.TaggedError<
+  StorageError,
+  { readonly brand: unique symbol }
+>()("StorageError", {
+  key: Schema.String,
+  operation: Schema.String,
+  status: Schema.optional(Schema.Finite),
+  cause: Schema.optional(Schema.Defect()),
+}) {}
 
 type WriteCondition = { "If-None-Match": "*" } | { "If-Match": string }
 

@@ -11,10 +11,10 @@ import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 
-export class InvalidDataset extends Schema.TaggedError<InvalidDataset>()(
-  "InvalidDataset",
-  { message: Schema.String },
-) {}
+export class InvalidDataset extends Schema.TaggedError<
+  InvalidDataset,
+  { readonly brand: unique symbol }
+>()("InvalidDataset", { message: Schema.String }) {}
 const decodeDataset = Schema.decodeEffect(
   Schema.fromJsonString(ApiReferenceDatasetManifest),
 )

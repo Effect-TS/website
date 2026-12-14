@@ -24,7 +24,7 @@ layer(NodeServices.layer)("Publish", (it) => {
         const release = "4.2.1"
         const base = "docs/v4/api/releases/" + release
         const revision = "a".repeat(40)
-        const { channels } = yield* Schema.decodeUnknownEffect(Manifest)({
+        const { channels } = yield* Schema.decodeEffect(Manifest)({
           format: 3,
           channels: {
             v4: {

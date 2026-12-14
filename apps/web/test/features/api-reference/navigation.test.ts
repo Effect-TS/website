@@ -4,7 +4,7 @@ import * as ModuleDocument from "@website/api-reference/ModuleDocument"
 import * as Navigation from "../../../src/features/api-reference/navigation.ts"
 
 const entry = (version: string, modulePath: string) =>
-  Schema.decodeUnknownSync(ModuleDocument.ModuleEntry)({
+  Schema.decodeSync(ModuleDocument.ModuleEntry)({
     id: version + "/effect/" + modulePath,
     digest: "a".repeat(64),
     data: {

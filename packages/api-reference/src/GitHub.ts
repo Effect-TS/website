@@ -72,7 +72,7 @@ export class GitHub extends Context.Service<
           ]),
           `Unable to list releases for ${repository}`,
         )
-        const releases = yield* Schema.decodeUnknownEffect(
+        const releases = yield* Schema.decodeEffect(
           Schema.fromJsonString(Schema.Array(Release)),
         )(output).pipe(
           Effect.mapError(
@@ -155,9 +155,9 @@ export class GitHub extends Context.Service<
           message: `Unable to inspect API reference release ${tag}: ${result.stderr.trim() || `exit status ${String(result.exitCode)}`}`,
         })
       }
-      return yield* Schema.decodeUnknownEffect(
-        Schema.fromJsonString(ReleaseState),
-      )(result.stdout).pipe(
+      return yield* Schema.decodeEffect(Schema.fromJsonString(ReleaseState))(
+        result.stdout,
+      ).pipe(
         Effect.mapError(
           (cause) =>
             new GitHubError({

@@ -41,7 +41,7 @@ export type ApiDeclaration = typeof Declaration.Type
 // Project after linking. TypeDoc's numeric ids are only meaningful inside one reflection.
 export const ModuleDocument = Schema.Struct({
   ...documentation,
-  declarationCount: Schema.Number,
+  declarationCount: Schema.Finite,
   groups: Schema.Array(
     Schema.Struct({
       name: Schema.String,
@@ -64,7 +64,7 @@ export const ModuleEntry = Schema.Struct({
     packageDescription: Schema.String,
     packageNpmUrl: Schema.String,
     packageSourceUrl: Schema.String,
-    packageModuleCount: Schema.Number,
+    packageModuleCount: Schema.Finite,
     modulePath: ApiReference.ModulePath,
   }),
 })
