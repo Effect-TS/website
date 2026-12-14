@@ -13,6 +13,7 @@ import {
 import { digest } from "../src/Digest.ts"
 import * as Compiler from "../src/Compiler.ts"
 import * as Dataset from "../src/Dataset.ts"
+import * as Process from "../src/Process.ts"
 import * as Reflection from "../src/Reflection.ts"
 
 const compile = (
@@ -144,6 +145,32 @@ const snapshot = Effect.fnUntraced(function* (
 })
 
 layer(NodeServices.layer)("Compiler", (it) => {
+  it.effect(
+    "compiles a cold preview through the CLI without --prune",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped()
+        const data = path.join(dir, "api-reference")
+        yield* snapshot(data, "a".repeat(40), 10)
+        const runner = yield* Process.CommandRunner
+        const stdout = yield* runner.run(process.execPath, [
+          yield* path.fromFileUrl(new URL("../src/cli.ts", import.meta.url)),
+          "compile",
+          "--data",
+          data,
+          "--output",
+          path.join(dir, "api-compiled"),
+        ])
+        const stats = yield* Schema.decodeEffect(
+          Schema.fromJsonString(Schema.Struct({ dataset: Schema.String })),
+        )(stdout)
+        assert.match(stats.dataset, /^[0-9a-f]{64}$/)
+      }).pipe(Effect.provide(Process.layer)),
+    30_000,
+  )
+
   it.effect(
     "distinguishes absent and empty snapshots from incomplete production metadata",
     () =>

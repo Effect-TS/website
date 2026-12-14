@@ -97,9 +97,25 @@ const searchChangesCommand = Command.make("search-changes", {
   Command.provide(layerSearchChanges),
 )
 
+// main's pull_request_target workflow still asks Mixedbread for the stage.
+const previewStageCommand = Command.make("preview-stage", { pullRequest }).pipe(
+  Command.withHandler(({ pullRequest }) =>
+    Number.isSafeInteger(pullRequest) && pullRequest > 0
+      ? Console.log(`pr-${pullRequest}`)
+      : Effect.fail(
+          new InvalidStoreError({ message: "Invalid pull request number" }),
+        ),
+  ),
+)
+
 const indexCommand = Command.make("mixedbread").pipe(
   Command.withDescription("Manage Mixedbread documentation search stores"),
-  Command.withSubcommands([syncCommand, deleteCommand, searchChangesCommand]),
+  Command.withSubcommands([
+    syncCommand,
+    deleteCommand,
+    searchChangesCommand,
+    previewStageCommand,
+  ]),
 )
 
 const program = Command.run(indexCommand, { version: "0.0.0" })

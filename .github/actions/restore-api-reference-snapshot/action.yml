@@ -1,0 +1,23 @@
+# Remove once main's pull_request_target workflow uses prepare-api.
+name: Select the legacy preview fallback
+description: The old preview token cannot read active deployments. Generate from source.
+inputs:
+  match-generator:
+    description: Request a compatible preview snapshot
+    required: true
+outputs:
+  restored:
+    description: Let the calling workflow run its generation step
+    value: "false"
+  tag:
+    description: No snapshot was restored
+    value: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MATCH_GENERATOR: ${{ inputs.match-generator }}
+      run: |
+        [[ "$GITHUB_EVENT_NAME" == pull_request_target && "$MATCH_GENERATOR" == true ]]
+        echo "::notice::The legacy preview workflow lacks deployments:read. Generating API data from source."

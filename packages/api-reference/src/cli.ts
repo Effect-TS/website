@@ -278,6 +278,7 @@ const compileCommand = Command.make("compile", {
     Flag.withDescription(
       "Use the existing output as the previous compilation and keep only the entries this dataset uses",
     ),
+    Flag.withDefault(false),
   ),
 }).pipe(
   Command.withDescription("Compile a snapshot into reusable module documents"),

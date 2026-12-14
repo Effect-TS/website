@@ -1,0 +1,29 @@
+# Remove once main's pull_request_target workflow uses prepare-api.
+name: Generate API data for legacy previews
+description: Build the current channels without writing shared preview caches.
+inputs:
+  cache:
+    description: Accepted for compatibility. Generated data is never cached.
+    required: false
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v6
+      with:
+        repository: Effect-TS/effect
+        ref: v3
+        path: .effect-source-v3
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: Effect-TS/effect
+        ref: main
+        path: .effect-source-v4
+        persist-credentials: false
+    - shell: bash
+      run: |
+        vp run api-reference:generate --version v3 --repo .effect-source-v3
+        vp run api-reference:generate --version v4 --repo .effect-source-v4
+        stats=$(vp exec api-reference compile --data apps/web/.data/api-reference --output apps/web/.data/api-compiled)
+        dataset=$(jq -er '.dataset | select(test("^[0-9a-f]{64}$"))' <<< "$stats")
+        echo "API_REFERENCE_CURRENT_DATASET=$dataset" >> "$GITHUB_ENV"
