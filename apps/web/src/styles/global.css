@@ -6,8 +6,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 html {
-  --announcement-height: 2.5rem;
-  scroll-padding-top: calc(5rem + var(--announcement-height));
+  --sticky-header-height: 4rem;
+  scroll-padding-top: calc(var(--sticky-header-height) + 1rem);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -571,13 +571,6 @@ html {
 .dark {
   --hero-glow-a: rgba(255, 255, 255, 0.12);
   --hero-glow-b: rgba(255, 255, 255, 0.08);
-}
-
-:root {
-  /* AnnouncementBanner (h-10) stacked above the navbar (h-16), both pinned in
-     one `sticky top-0` wrapper. Rails pinned below it can't read those heights
-     in CSS, so they offset by this. */
-  --sticky-header-height: 6.5rem;
 }
 
 body {
