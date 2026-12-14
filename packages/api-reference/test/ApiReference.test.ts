@@ -422,3 +422,41 @@ test("renders TypeDoc inline links with their intended semantics", () => {
   assert.match(source?.commentMarkdown ?? "", /\[target\]/)
   assert.match(source?.commentMarkdown ?? "", /#### See/)
 })
+
+test("shares one ID namespace across categories and same-name declarations", () => {
+  const node = { flags: {}, variant: "declaration", name: "Example" }
+  const children = ["api interface", "API interface", "a b", "a-b"].map(
+    (category, i) => ({
+      ...node,
+      id: i + 3,
+      kind: i === 0 ? ReflectionKind.TypeAlias : ReflectionKind.Variable,
+      name: ["x", "x", "category-a-b", "x-type"][i],
+      comment: {
+        summary: [],
+        blockTags: [
+          { tag: "@category", content: [{ kind: "text", text: category }] },
+        ],
+      },
+    }),
+  )
+  const project = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
+    ...node,
+    id: 1,
+    schemaVersion: "2.0",
+    variant: "project",
+    kind: ReflectionKind.Project,
+    children: [{ ...node, id: 2, kind: ReflectionKind.Module, children }],
+  })
+  const { groups } = ApiReference.moduleView(project)
+  assert.equal(groups.length, 3)
+  assert.equal(
+    groups.find((g) => g.name === "API Interface")?.declarations.length,
+    2,
+  )
+  const ids = groups.flatMap((g) => [
+    g.slug,
+    ...g.declarations.map((d) => d.anchor),
+  ])
+  assert.equal(new Set(ids).size, 7)
+  assert.include(ids, "x-type-2")
+})

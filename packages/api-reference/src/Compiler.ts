@@ -145,6 +145,10 @@ const make = Effect.gen(function* () {
     })
     const anchors = new Set<string>()
     for (const group of view.groups) {
+      if (anchors.has(group.slug)) {
+        return yield* new DuplicateAnchor({ module: id, anchor: group.slug })
+      }
+      anchors.add(group.slug)
       for (const { anchor } of group.declarations) {
         if (anchors.has(anchor)) {
           return yield* new DuplicateAnchor({ module: id, anchor })

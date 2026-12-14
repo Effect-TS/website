@@ -81,22 +81,12 @@ function moduleView(
 ): ApiModule {
   const moduleReflection = moduleReflectionOf(reflection)
   const children = moduleReflection?.children ?? []
-  const childAnchorCounts = Map.groupBy(children, (child) =>
-    declarationAnchor(child.name),
-  )
-  const declarationAnchors = new Set(
-    children.map((child) => {
-      const anchor = declarationAnchor(child.name)
-      return (childAnchorCounts.get(anchor)?.length ?? 0) > 1
-        ? `${anchor}-${reflectionKindName(child.kind)}`
-        : anchor
-    }),
-  )
+  const declarationAnchors = new Set<string>()
+  const plan = planDeclarations(children, declarationAnchors)
   const reflectionHrefs = reflectionHrefIndex(
     reflection,
     moduleReflection,
-    children,
-    childAnchorCounts,
+    plan,
     options,
   )
   const renderOptions: ApiReferenceRenderOptions = {
@@ -104,16 +94,17 @@ function moduleView(
     declarationAnchors,
     reflectionHrefs,
   }
-  const declarationCandidates = children.map((child) => {
+  const declarations = plan.map(({ child, anchor, kind }) => {
     const comment = declarationComment(child)
     return {
-      anchor: declarationAnchor(child.name),
+      anchor,
       category: blockTagText(comment?.blockTags, "@category") ?? "Other",
       commentHtml: commentHtml(comment, renderOptions),
       commentMarkdown: commentMarkdown(comment, renderOptions),
       examples: declarationExamples(child),
       id: child.id,
-      kind: child.kind,
+      kind,
+      typeKind: typeKindName(child.kind),
       name: child.name,
       signature: Signature.declaration(child),
       since: blockTagText(comment?.blockTags, "@since"),
@@ -121,25 +112,10 @@ function moduleView(
       stability: blockTagText(comment?.blockTags, "@stability"),
     }
   })
-  const anchorCounts = Map.groupBy(
-    declarationCandidates,
-    (declaration) => declaration.anchor,
+  const groups = Map.groupBy(declarations, (declaration) =>
+    declaration.category.trim().toLowerCase(),
   )
-  const declarations = declarationCandidates.map(
-    ({ kind, ...declaration }) => ({
-      ...declaration,
-      anchor:
-        (anchorCounts.get(declaration.anchor)?.length ?? 0) > 1
-          ? `${declaration.anchor}-${reflectionKindName(kind)}`
-          : declaration.anchor,
-      kind: reflectionKindName(kind),
-      typeKind: typeKindName(kind),
-    }),
-  )
-  const groups = Map.groupBy(
-    declarations,
-    (declaration) => declaration.category,
-  )
+  const ids = new Set(declarationAnchors)
   const sortedGroups = [...groups]
     .map(([name, groupedDeclarations]) => ({
       declarations: groupedDeclarations.toSorted(
@@ -150,8 +126,13 @@ function moduleView(
           (left.typeKind ?? "").localeCompare(right.typeKind ?? "") ||
           left.id - right.id,
       ),
-      name: titleCase(name),
-      slug: `category-${declarationAnchor(name.toLowerCase())}`,
+      name: titleCase(
+        groupedDeclarations.find((d) => /[A-Z]{2}/.test(d.category))
+          ?.category ??
+          groupedDeclarations[0]?.category ??
+          name,
+      ),
+      slug: uniqueId(`category-${declarationAnchor(name)}`, ids),
     }))
     .toSorted((left, right) => left.name.localeCompare(right.name))
   const source = declarations.find(
@@ -180,14 +161,42 @@ function moduleView(
   }
 }
 
+function uniqueId(base: string, used: Set<string>) {
+  let id = base
+  for (let suffix = 2; used.has(id); suffix++) {
+    id = `${base}-${suffix}`
+  }
+  used.add(id)
+  return id
+}
+
+function planDeclarations(
+  children: ReadonlyArray<JSONOutput.DeclarationReflection>,
+  used: Set<string>,
+) {
+  const plan = children.map((child) => ({
+    child,
+    anchor: declarationAnchor(child.name),
+    kind: reflectionKindName(child.kind),
+  }))
+  const groups = Map.groupBy(plan, (item) => item.anchor)
+  for (const [base, group] of groups) {
+    if (group.length === 1) {
+      used.add(base)
+    }
+  }
+  for (const item of plan) {
+    if ((groups.get(item.anchor)?.length ?? 0) > 1) {
+      item.anchor = uniqueId(`${item.anchor}-${item.kind}`, used)
+    }
+  }
+  return plan
+}
+
 function reflectionHrefIndex(
   reflection: JSONOutput.ProjectReflection,
   moduleReflection: JSONOutput.DeclarationReflection | undefined,
-  declarations: ReadonlyArray<JSONOutput.DeclarationReflection>,
-  anchorCounts: ReadonlyMap<
-    string,
-    ReadonlyArray<JSONOutput.DeclarationReflection>
-  >,
+  plan: ReturnType<typeof planDeclarations>,
   options: ApiReferenceOptions,
 ): ReadonlyMap<number, string> {
   const hrefs = new Map<number, string>()
@@ -199,13 +208,8 @@ function reflectionHrefIndex(
 
   hrefs.set(reflection.id, moduleHref)
   if (moduleReflection !== undefined) hrefs.set(moduleReflection.id, moduleHref)
-  for (const declaration of declarations) {
-    const baseAnchor = declarationAnchor(declaration.name)
-    const anchor =
-      (anchorCounts.get(baseAnchor)?.length ?? 0) > 1
-        ? `${baseAnchor}-${reflectionKindName(declaration.kind)}`
-        : baseAnchor
-    indexReflectionHref(declaration, `${moduleHref}#${anchor}`, hrefs)
+  for (const { child, anchor } of plan) {
+    indexReflectionHref(child, `${moduleHref}#${anchor}`, hrefs)
   }
   return hrefs
 }
