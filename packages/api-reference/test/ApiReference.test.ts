@@ -390,14 +390,19 @@ test("renders TypeDoc inline links with their intended semantics", () => {
     ],
   })
 
+  let lookups = 0
   const view = ApiReference.moduleView(reflection, {
     moduleHref: (modulePath) => `/docs/v4/api/effect/${modulePath}`,
     modulePath: "Links",
-    resolveSymbolHref: (target) =>
-      target.packageName === "effect" && target.packagePath === "src/Effect.ts"
+    resolveSymbolHref: (target) => {
+      lookups++
+      return target.packageName === "effect" &&
+        target.packagePath === "src/Effect.ts"
         ? "/docs/v4/api/effect/Effect"
-        : undefined,
+        : undefined
+    },
   })
+  assert.equal(lookups, 1)
   const source = view.groups
     .flatMap((group) => group.declarations)
     .find((declaration) => declaration.name === "source")

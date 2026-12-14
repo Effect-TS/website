@@ -1,3 +1,4 @@
+import * as Projection from "./Projection.ts"
 import * as Domain from "@website/domain/ApiReference"
 import * as Crypto from "node:crypto"
 import type * as TypeDoc from "typedoc"
@@ -7,30 +8,12 @@ type Project = TypeDoc.JSONOutput.ProjectReflection
 type Declaration = TypeDoc.JSONOutput.DeclarationReflection
 type Reflection = TypeDoc.JSONOutput.SomeReflection
 
-export const moduleReflectionOf = (project: Project) =>
-  project.children?.find((child) => child.children !== undefined)
-
-/** These declarations and signatures supply examples to the rendered module. */
-export function declarationReflections(declaration: Declaration) {
-  const reflections: Array<Reflection> = [declaration]
-  if (declaration.signatures) {
-    reflections.push(...declaration.signatures)
-  }
-  if (declaration.getSignature) {
-    reflections.push(declaration.getSignature)
-  }
-  if (declaration.setSignature) {
-    reflections.push(declaration.setSignature)
-  }
-  return reflections
-}
-
 function documentationOwners(module: Declaration | undefined) {
   const owners = new Set<Reflection>()
   if (module) {
     owners.add(module)
     for (const child of module.children ?? []) {
-      for (const owner of declarationReflections(child)) {
+      for (const owner of Projection.declarationReflections(child)) {
         owners.add(owner)
       }
     }
@@ -45,7 +28,7 @@ function relativeId(id: number, projectId: number) {
 }
 
 function projection(project: Project) {
-  const module = moduleReflectionOf(project)
+  const module = Projection.moduleReflectionOf(project)
   const owners = documentationOwners(module)
   return JSON.stringify(
     module ?? null,
