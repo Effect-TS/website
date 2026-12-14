@@ -121,11 +121,15 @@ const make = Effect.gen(function* () {
     SourceLocation.PackageSource,
   )
 
-  const loadEntries = Effect.fn("Reflection.loadEntries")(function* (
+  const isChannel = Schema.is(Domain.Version)
+  const decodeReflection = Schema.decodeEffect(
+    Schema.fromJsonString(Domain.TypeDocProjectReflection),
+  )
+
+  const discoverChannels = Effect.fnUntraced(function* (
     baseDirectory: string,
-    requiredChannels: ReadonlyArray<string> = [],
+    requiredChannels: ReadonlyArray<string>,
   ) {
-    const { join, relative, dirname } = path
     const directories = yield* fs.readDirectoryEntries(baseDirectory).pipe(
       Effect.catchReason("PlatformError", "NotFound", () =>
         Effect.fail(
@@ -137,9 +141,7 @@ const make = Effect.gen(function* () {
       ),
     )
     const versions = directories
-      .filter(
-        (entry) => entry.type === "Directory" && /^v\d+$/.test(entry.name),
-      )
+      .filter((entry) => entry.type === "Directory" && isChannel(entry.name))
       .map((entry) => entry.name)
       .sort()
     for (const channel of requiredChannels) {
@@ -156,108 +158,143 @@ const make = Effect.gen(function* () {
         reason: { _tag: "EmptyDataset" },
       })
     }
-    const entries: Array<Entry> = []
 
-    for (const version of versions) {
-      const start = entries.length
-      const versionDirectory = join(baseDirectory, version)
-      const datasetManifestPath = join(versionDirectory, "manifest.json")
-      const dataset = yield* decodeDataset(
-        yield* fs.readFileString(datasetManifestPath),
-      ).pipe(Effect.mapError(invalidManifest(datasetManifestPath)))
-      if (dataset.channel !== version) {
-        return yield* mismatch(
-          datasetManifestPath,
-          "channel",
-          version,
-          dataset.channel,
-        )
-      }
+    return versions
+  })
 
-      for (const packageEntry of dataset.packages) {
-        const packageManifestPath = join(
-          versionDirectory,
-          packageEntry.manifest,
-        )
-        const packageManifest = yield* decodePackage(
-          yield* fs.readFileString(packageManifestPath),
-        ).pipe(Effect.mapError(invalidManifest(packageManifestPath)))
-        const expected = {
-          channel: version,
+  const readManifest = Effect.fnUntraced(function* <A>(
+    file: string,
+    decode: (source: string) => Effect.Effect<A, Schema.SchemaError>,
+  ) {
+    const source = yield* fs.readFileString(file)
+    return yield* decode(source).pipe(Effect.mapError(invalidManifest(file)))
+  })
+
+  const packageEntries = (
+    baseDirectory: string,
+    packageManifestPath: string,
+    dataset: Domain.ApiReferenceDatasetManifest,
+    packageManifest: Domain.ApiReferencePackageManifest,
+    source: SourceLocation.PackageSource,
+  ) => {
+    const packageSlug = Domain.packageSlug(packageManifest.name)
+    const packageDirectory = path.dirname(packageManifestPath)
+    const makeEntry = (
+      module: Domain.ApiReferencePackageManifest["modules"][number],
+    ): Entry => {
+      const modulePath = Domain.modulePath(module.export)
+      const reflectionPath = path.resolve(packageDirectory, module.json)
+      const id = Domain.moduleId(dataset.channel, packageSlug, modulePath)
+      return {
+        fingerprint: module.fingerprint,
+        id,
+        packageSource: source,
+        reflectionPath,
+        data: {
+          version: dataset.channel,
           revision: dataset.revision,
-          name: packageEntry.name,
-          version: packageEntry.version,
-        }
-        for (const field of [
-          "channel",
-          "revision",
-          "name",
-          "version",
-        ] as const) {
-          if (packageManifest[field] !== expected[field]) {
-            return yield* mismatch(
-              packageManifestPath,
-              field,
-              expected[field],
-              packageManifest[field],
-            )
-          }
-        }
-        const packageSlug = Domain.packageSlug(packageManifest.name)
-        const source = yield* decodePackageSource(
-          SourceLocation.packageSource(
-            packageManifest.sourceDirectory,
-            packageManifest.sourceUrl,
-          ),
-        ).pipe(Effect.mapError(invalidManifest(packageManifestPath)))
-        const packageDirectory = dirname(packageManifestPath)
-        for (const module of packageManifest.modules) {
-          const modulePath = Domain.modulePath(module.export)
-          const reflectionPath = path.resolve(packageDirectory, module.json)
-          const id = Domain.moduleId(version, packageSlug, modulePath)
-          entries.push({
-            fingerprint: module.fingerprint,
-            id,
-            packageSource: source,
-            reflectionPath,
-            data: {
-              version,
-              revision: dataset.revision,
-              packageName: packageManifest.name,
-              packageSlug,
-              packageVersion: packageManifest.version,
-              packageDescription: packageManifest.description,
-              packageModuleCount: packageManifest.modules.length,
-              packageNpmUrl: packageManifest.npmUrl,
-              packageSourceUrl: packageManifest.sourceUrl,
-              modulePath,
-              barrelPath:
-                module.barrel === undefined
-                  ? undefined
-                  : Domain.modulePath(module.barrel),
-              exportPath: module.export,
-              sourcePath: module.source,
-              reflectionPath: relative(baseDirectory, reflectionPath),
-              reflectionDigest: module.sha256,
-              typedocSchemaVersion: dataset.typedocSchemaVersion,
-            },
-          })
-        }
-      }
-      if (entries.length === start) {
-        return yield* new ReflectionError({
-          path: versionDirectory,
-          reason: { _tag: "EmptyDataset" },
-        })
+          packageName: packageManifest.name,
+          packageSlug,
+          packageVersion: packageManifest.version,
+          packageDescription: packageManifest.description,
+          packageModuleCount: packageManifest.modules.length,
+          packageNpmUrl: packageManifest.npmUrl,
+          packageSourceUrl: packageManifest.sourceUrl,
+          modulePath,
+          barrelPath:
+            module.barrel === undefined
+              ? undefined
+              : Domain.modulePath(module.barrel),
+          exportPath: module.export,
+          sourcePath: module.source,
+          reflectionPath: path.relative(baseDirectory, reflectionPath),
+          reflectionDigest: module.sha256,
+          typedocSchemaVersion: dataset.typedocSchemaVersion,
+        },
       }
     }
+    return packageManifest.modules.map(makeEntry)
+  }
 
+  const loadPackage = Effect.fnUntraced(function* (
+    baseDirectory: string,
+    dataset: Domain.ApiReferenceDatasetManifest,
+    packageEntry: Domain.ApiReferenceDatasetManifest["packages"][number],
+  ) {
+    const packageManifestPath = path.join(
+      baseDirectory,
+      dataset.channel,
+      packageEntry.manifest,
+    )
+    const packageManifest = yield* readManifest(
+      packageManifestPath,
+      decodePackage,
+    )
+    const expected = {
+      channel: dataset.channel,
+      revision: dataset.revision,
+      name: packageEntry.name,
+      version: packageEntry.version,
+    }
+    for (const field of ["channel", "revision", "name", "version"] as const) {
+      if (packageManifest[field] !== expected[field]) {
+        return yield* mismatch(
+          packageManifestPath,
+          field,
+          expected[field],
+          packageManifest[field],
+        )
+      }
+    }
+    const source = yield* decodePackageSource(
+      SourceLocation.packageSource(
+        packageManifest.sourceDirectory,
+        packageManifest.sourceUrl,
+      ),
+    ).pipe(Effect.mapError(invalidManifest(packageManifestPath)))
+
+    return packageEntries(
+      baseDirectory,
+      packageManifestPath,
+      dataset,
+      packageManifest,
+      source,
+    )
+  })
+
+  const loadChannel = Effect.fnUntraced(function* (
+    baseDirectory: string,
+    version: string,
+  ) {
+    const versionDirectory = path.join(baseDirectory, version)
+    const file = path.join(versionDirectory, "manifest.json")
+    const dataset = yield* readManifest(file, decodeDataset)
+    if (dataset.channel !== version) {
+      return yield* mismatch(file, "channel", version, dataset.channel)
+    }
+    const packages = yield* Effect.forEach(dataset.packages, (entry) =>
+      loadPackage(baseDirectory, dataset, entry),
+    )
+    const entries = packages.flat()
+    if (entries.length === 0) {
+      return yield* new ReflectionError({
+        path: versionDirectory,
+        reason: { _tag: "EmptyDataset" },
+      })
+    }
     return entries
   })
 
-  const decodeReflection = Schema.decodeEffect(
-    Schema.fromJsonString(Domain.TypeDocProjectReflection),
-  )
+  const loadEntries = Effect.fn("Reflection.loadEntries")(function* (
+    baseDirectory: string,
+    requiredChannels: ReadonlyArray<string> = [],
+  ) {
+    const channels = yield* discoverChannels(baseDirectory, requiredChannels)
+    const entries = yield* Effect.forEach(channels, (channel) =>
+      loadChannel(baseDirectory, channel),
+    )
+    return entries.flat()
+  })
 
   const loadReflection = Effect.fn("Reflection.loadReflection")(function* ({
     reflectionPath,
