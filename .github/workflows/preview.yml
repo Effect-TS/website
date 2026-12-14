@@ -145,6 +145,7 @@ jobs:
       # Generated API reference data matches no production cache, and a broader
       # prefix could match caches from other snapshots or older previews.
       - name: Restore Astro incremental build cache
+        id: astro-cache
         if: steps.api.outputs.source == 'snapshot'
         uses: actions/cache/restore@v5
         with:
@@ -160,7 +161,10 @@ jobs:
           PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
           PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
 
+      # The build fails here when generated API reference links are broken
+      # (the api-reference-link-verification Astro integration).
       - name: Deploy Cloudflare preview
+        id: deploy
         run: vp exec alchemy deploy --stage "$STAGE" --yes
         env:
           STAGE: ${{ needs.authorize.outputs.stage }}
@@ -180,13 +184,50 @@ jobs:
           WEBSITE_REVISION: ${{ github.event.pull_request.head.sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify generated API reference links
+      # Only numbers, SHAs, validated tags and step outcomes: no pull request
+      # text and no secrets. prepare-api reports its own API metrics.
+      - name: Summarize preview
+        if: always() && steps.verify.outputs.verified == 'true'
+        env:
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MODE: ${{ needs.authorize.outputs.mode }}
+          API_SOURCE: ${{ steps.api.outputs.source }}
+          API_TAG: ${{ steps.api.outputs.tag }}
+          CACHE_OUTCOME: ${{ steps.astro-cache.outcome }}
+          CACHE_HIT: ${{ steps.astro-cache.outputs.cache-hit }}
+          CACHE_MATCHED: ${{ steps.astro-cache.outputs.cache-matched-key != '' }}
+          SEARCH_CHANGED: ${{ steps.search-changes.outputs.changed }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
         run: |
-          if [[ -d apps/web/dist/client/docs ]]; then
-            node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist/client
-          else
-            echo "Alchemy reused the unchanged deployment; no local build output to verify."
-          fi
+          if [[ "$API_TAG" =~ ^api-reference-[0-9a-f]{64}$ ]]; then api="active snapshot \`$API_TAG\`"
+          elif [[ "$API_SOURCE" == generated ]]; then api="generated from source"
+          else api="not prepared"; fi
+          if [[ "$CACHE_OUTCOME" == skipped ]]; then cache="not restored (generated API data)"
+          elif [[ "$CACHE_OUTCOME" != success ]]; then cache="not restored"
+          elif [[ "$CACHE_HIT" == true ]]; then cache="production cache for the base commit"
+          elif [[ "$CACHE_MATCHED" == true ]]; then cache="production cache for an earlier commit"
+          else cache="miss"; fi
+          if [[ "$DEPLOY_OUTCOME" != success ]]; then build="deploy ${DEPLOY_OUTCOME:-not run}"
+          elif [[ -d apps/web/dist/client ]]; then build="built and deployed"
+          else build="skipped, deployment unchanged"; fi
+          case "$SEARCH_CHANGED" in
+            true) search="preview store for changed content" ;;
+            false) search="production store, content unchanged" ;;
+            *) search="not detected" ;;
+          esac
+          {
+            echo "## Preview for PR #$PULL_REQUEST ($MODE)"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Website commit | \`$HEAD_SHA\` on base \`$BASE_SHA\` |"
+            echo "| API reference | $api |"
+            echo "| Astro cache | $cache |"
+            echo "| Website build | $build |"
+            echo "| Search | $search |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # alchemy.run.ts only comments on success. Skipped and denied runs never
       # start this job, cancelled runs are not failures, and refused runs fail

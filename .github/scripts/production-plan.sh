@@ -10,6 +10,11 @@
 #   ACTIVE_TAG              `snapshot active` tag, empty when the source is none
 #   MIXEDBREAD_SCOPE        markdown, api-reference or all; empty means markdown
 #   FORCE_FULL_BUILD        true or false; empty means false
+#   WEBSITE_REVISION        Validated current origin/main commit this run checked out
+#   SEARCH_ONLY_REVISION    Empty to deploy. The full website SHA of a deployment
+#                           whose search sync failed to re-synchronize search
+#                           only, for that revision and the recorded active
+#                           snapshot. Must equal WEBSITE_REVISION
 #
 # Prints one key=value line per decision, for $GITHUB_OUTPUT:
 #   snapshot          Pinned snapshot tag, empty when unpinned
@@ -19,7 +24,9 @@
 #                     current channels or the API search index
 #   publish_channels  Render current API channels and publish them to R2
 #   search_scope      Mixedbread content scope to synchronize
-#   record_active     Record tag as the active snapshot after verification
+#   record_active     Record tag as the active snapshot after the deploy
+#   deploy            Build and deploy the website
+#   prepare_api       Restore the snapshot (and compile when compile is true)
 set -euo pipefail
 
 fail() {
@@ -61,6 +68,29 @@ esac
 # finds that snapshot active instead of the base, which changes nothing.
 if [[ -n "$base" && "$base" != "$active_tag" && "$snapshot" != "$active_tag" ]]; then
   fail "Snapshot $snapshot pairs with $base, but production now serves ${active_tag:-nothing}. Another deployment or a rollback changed it after Publish started. Run Publish again for the same Effect commit to pair with the current snapshot."
+fi
+
+# The retry names the revision whose sync failed, so it never indexes
+# markdown of a newer main revision that was not deployed. Never echo the
+# raw input.
+search_only=false
+search_only_revision=${SEARCH_ONLY_REVISION:-}
+if [[ -n "$search_only_revision" ]]; then
+  [[ "$search_only_revision" =~ ^[0-9a-f]{40}$ ]] || fail "Search-only revision must be a full lowercase commit SHA."
+  [[ "${WEBSITE_REVISION:-}" =~ ^[0-9a-f]{40}$ ]] || fail "Website revision must be a full lowercase commit SHA."
+  if [[ "$search_only_revision" != "$WEBSITE_REVISION" ]]; then
+    fail "Search-only revision does not match the current main revision $WEBSITE_REVISION. Main moved since that deployment, so its search cannot be retried alone. Deploy the current main revision instead."
+  fi
+  search_only=true
+fi
+
+# A search retry indexes what production already serves: the recorded
+# snapshot, never a pin, a rebuild or the latest release without a marker.
+if [[ "$search_only" == "true" ]]; then
+  [[ -z "$snapshot" ]] || fail "A search-only retry indexes the active snapshot; leave the API reference snapshot empty."
+  [[ -z "$base" ]] || fail "A search-only retry cannot pair with an API reference base."
+  [[ "${FORCE_FULL_BUILD:-false}" == "false" ]] || fail "A search-only retry does not build; leave force full build off."
+  [[ "$active_source" == "marker" ]] || fail "A search-only retry needs a recorded active snapshot marker. Deploy production first."
 fi
 
 tag=${snapshot:-$active_tag}
@@ -115,6 +145,20 @@ if [[ -n "$snapshot" || "$active_source" != "marker" ]]; then
   record_active=true
 fi
 
+deploy=true
+prepare_api=true
+if [[ "$search_only" == "true" ]]; then
+  deploy=false
+  publish_channels=false
+  record_active=false
+  # Only API pages in the index need the snapshot, then compiled.
+  compile=false
+  if [[ "$search_scope" != "markdown" ]]; then
+    compile=true
+  fi
+  prepare_api=$compile
+fi
+
 echo "snapshot=$snapshot"
 echo "tag=$tag"
 echo "force=$force"
@@ -122,3 +166,5 @@ echo "compile=$compile"
 echo "publish_channels=$publish_channels"
 echo "search_scope=$search_scope"
 echo "record_active=$record_active"
+echo "deploy=$deploy"
+echo "prepare_api=$prepare_api"

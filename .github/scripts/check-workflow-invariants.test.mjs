@@ -274,7 +274,8 @@ void describe("check-workflow-invariants", () => {
     steps:
       - uses: actions/checkout@v6
 `
-      for (const [name, edit, pattern] of [
+      /** @type {Array<[string, { from: string, to: string }, RegExp]>} */
+      const cases = [
         [
           "a removed Test job",
           {
@@ -338,7 +339,8 @@ void describe("check-workflow-invariants", () => {
           },
           /jobs\.test: sets continue-on-error/,
         ],
-      ]) {
+      ]
+      for (const [name, edit, pattern] of cases) {
         void test(`rejects ${name}`, () => {
           rejects([{ file: CHECK, ...edit }], pattern)
         })
@@ -443,16 +445,40 @@ void describe("check-workflow-invariants", () => {
       })
     }
 
-    void test("rejects a marker write without link verification", () => {
+    const RECORD_IF =
+      "if: steps.plan.outputs.record_active == 'true' && steps.deploy.outcome == 'success'"
+    for (const { name, to } of [
+      {
+        name: "that does not require a successful deploy",
+        to: "if: steps.plan.outputs.record_active == 'true'",
+      },
+      {
+        name: "after a failed deploy",
+        to: `if: always() && steps.plan.outputs.record_active == 'true' && steps.deploy.outcome == 'success'`,
+      },
+      {
+        name: "where the deploy outcome is only one side of ||",
+        to: "if: steps.plan.outputs.record_active == 'true' || steps.deploy.outcome == 'success'",
+      },
+    ]) {
+      void test(`rejects a marker write ${name}`, () => {
+        rejects(
+          [{ file: PRODUCTION, from: RECORD_IF, to }],
+          /records the active snapshot without a top-level `steps\.<deploy id>\.outcome == 'success'`/,
+        )
+      })
+    }
+
+    void test("rejects a marker write before the deploy", () => {
       rejects(
         [
           {
             file: PRODUCTION,
-            from: "node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist/client",
-            to: "echo skipped",
+            from: "      - name: Write public build inputs\n",
+            to: `${RECORD}        if: steps.deploy.outcome == 'success'\n        run: vp exec api-reference snapshot record-active --tag t\n      - name: Write public build inputs\n`,
           },
         ],
-        /before deploying and verifying API reference links/,
+        /records the active snapshot without a top-level/,
       )
     })
 

@@ -407,9 +407,9 @@ for (const { file, id, job, workflow, where, steps, triggers } of jobs) {
     }
   }
 
-  // 14. Only the prod deploy job records the active snapshot, after the
-  // deploy and its link verification and before search indexes it, and only
-  // it changes the production search index.
+  // 14. Only the prod deploy job records the active snapshot, only once its
+  // deploy (whose build verifies API reference links) succeeded and before
+  // search indexes it, and only it changes the production search index.
   const recordIndex = steps.findIndex((entry) =>
     /api-reference\s+snapshot\s+record-active\b/.test(runText(entry)),
   )
@@ -423,21 +423,29 @@ for (const { file, id, job, workflow, where, steps, triggers } of jobs) {
     )
   }
   if (recordIndex !== -1 && deploysProduction) {
-    const verified = steps
-      .slice(deployIndex + 1, recordIndex)
-      .some((entry) =>
-        runText(entry).includes("verify-api-reference-links.mjs"),
+    // A skipped deploy also lets later steps pass success(), so the write
+    // must name the deploy's own outcome.
+    const deployId = steps[deployIndex].step.id
+    const record = steps[recordIndex]
+    if (
+      recordIndex < deployIndex ||
+      deployId === undefined ||
+      !record.conditions.some((value) =>
+        clauses(value).includes(`steps.${deployId}.outcome == 'success'`),
+      ) ||
+      record.conditions.some((value) =>
+        /always\(\)|failure\(\)|cancelled\(\)/.test(String(value)),
       )
-    if (!verified) {
+    ) {
       fail(
         where,
-        "records the active snapshot before deploying and verifying API reference links",
+        "records the active snapshot without a top-level `steps.<deploy id>.outcome == 'success'` clause after the deploy step",
       )
     }
     if (syncIndexes.some((index) => index < recordIndex)) {
       fail(where, "synchronizes search before recording the active snapshot")
     }
-    if (steps[recordIndex].step["continue-on-error"] !== undefined) {
+    if (record.step["continue-on-error"] !== undefined) {
       fail(where, "records the active snapshot with continue-on-error")
     }
   }

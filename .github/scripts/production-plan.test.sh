@@ -6,9 +6,11 @@ plan="$(dirname "$0")/production-plan.sh"
 tag="api-reference-$(printf '0%.0s' {1..64})"
 active="api-reference-$(printf '1%.0s' {1..64})"
 other="api-reference-$(printf '2%.0s' {1..64})"
+revision="$(printf 'a%.0s' {1..40})"
+moved="$(printf 'b%.0s' {1..40})"
 failures=0
 
-# run <remote> <snapshot> <scope> <force> <active source> <active tag> <base>
+# run <remote> <snapshot> <scope> <force> <active source> <active tag> <base> [search-only revision] [website revision]
 run() {
   env -i PATH="$PATH" \
     API_REFERENCE_REMOTE="$1" \
@@ -18,6 +20,8 @@ run() {
     ACTIVE_SOURCE="$5" \
     ACTIVE_TAG="$6" \
     API_REFERENCE_BASE="$7" \
+    SEARCH_ONLY_REVISION="${8:-}" \
+    WEBSITE_REVISION="${9-$revision}" \
     bash "$plan" 2>&1
 }
 
@@ -47,9 +51,10 @@ expect_error() {
   fi
 }
 
-# result <snapshot> <tag> <force> <compile> <publish_channels> <search_scope> <record_active>
+# result <snapshot> <tag> <force> <compile> <publish_channels> <search_scope> <record_active> [deploy] [prepare_api]
 result() {
-  printf 'snapshot=%s\ntag=%s\nforce=%s\ncompile=%s\npublish_channels=%s\nsearch_scope=%s\nrecord_active=%s' "$@"
+  printf 'snapshot=%s\ntag=%s\nforce=%s\ncompile=%s\npublish_channels=%s\nsearch_scope=%s\nrecord_active=%s\ndeploy=%s\nprepare_api=%s' \
+    "$1" "$2" "$3" "$4" "$5" "$6" "$7" "${8:-true}" "${9:-true}"
 }
 
 # Push to main: no inputs, the recorded snapshot.
@@ -83,6 +88,34 @@ expect "publish, remote pages" "$(result "$tag" "$tag" false true true api-refer
 expect "publish, base still active" "$(result "$tag" "$tag" false true true api-reference true)" true "$tag" api-reference "" marker "$active" "$active"
 expect "publish rerun, snapshot already recorded" "$(result "$tag" "$tag" false true true api-reference true)" true "$tag" api-reference "" marker "$tag" "$active"
 expect "publish, first snapshot" "$(result "$tag" "$tag" false true false api-reference true)" "" "$tag" api-reference "" none "" ""
+
+# Search-only retry: index the recorded snapshot, deploy and record nothing,
+# and restore the snapshot only to index API pages.
+expect "search retry, markdown" "$(result "" "$active" false false false markdown false false false)" "" "" markdown false marker "$active" "" "$revision"
+expect "search retry, markdown, remote pages" "$(result "" "$active" false false false markdown false false false)" true "" markdown "" marker "$active" "" "$revision"
+expect "search retry, API pages" "$(result "" "$active" false true false api-reference false false true)" true "" api-reference false marker "$active" "" "$revision"
+expect "search retry, all" "$(result "" "$active" false true false all false false true)" "" "" all false marker "$active" "" "$revision"
+expect "empty search-only revision deploys" "$(result "" "$active" false true false markdown false)" "" "" markdown false marker "$active" "" ""
+
+expect_error "search retry with a pinned snapshot" true "$tag" markdown false marker "$active" "" "$revision"
+expect_error "search retry with a base" true "$tag" api-reference false marker "$active" "$active" "$revision"
+expect_error "search retry with force" true "" markdown true marker "$active" "" "$revision"
+expect_error "search retry before the first marker" true "" markdown false latest "$active" "" "$revision"
+expect_error "search retry with nothing published" true "" markdown false none "" "" "$revision"
+expect_error "search retry after main moved" true "" markdown false marker "$active" "" "$moved"
+expect_error "search retry without a website revision" true "" markdown false marker "$active" "" "$revision" ""
+expect_error "search retry with a boolean" true "" markdown false marker "$active" "" true
+expect_error "search retry with a short SHA" true "" markdown false marker "$active" "" "${revision:0:7}"
+expect_error "search retry with an uppercase SHA" true "" markdown false marker "$active" "" "${revision^^}"
+expect_error "search retry with trailing text" true "" markdown false marker "$active" "" "$revision x"
+
+# Rejected input never reaches the log.
+if run true "" markdown false marker "$active" "" "$revision injected" | grep -q injected; then
+  echo "FAIL rejected search-only revision is not echoed"
+  failures=$((failures + 1))
+else
+  echo "ok   rejected search-only revision is not echoed"
+fi
 
 expect_error "publish, base replaced by a rollback" true "$tag" api-reference "" marker "$other" "$active"
 expect_error "publish rerun, another snapshot recorded since" true "$tag" api-reference "" marker "$other" "$active"

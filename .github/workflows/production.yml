@@ -1,10 +1,23 @@
 name: Production Deployment
+# The run list shows what each run does to which commit. A pinned tag is shown
+# only in the step summary, once the plan has validated it.
+run-name: "Production ${{ inputs.search_only_revision != '' && 'search-only retry' || inputs.api_reference_snapshot != '' && 'pinned snapshot deploy' || inputs.force_full_build && 'full rebuild' || 'deploy' }} at ${{ inputs.website_ref || github.sha }}"
 
 # Deploys the current origin/main revision. A push to main, a manual run and
 # the Publish workflow all run the same jobs: check.yml checks the exact
 # revision, then deploy reads the active API reference snapshot under the
 # production lock and decides once in the "Plan deployment" step what to
-# restore, compile, render, force, record and index.
+# restore, compile, render, force, deploy, record and index.
+#
+# The website build verifies generated API reference links itself (the
+# api-reference-link-verification Astro integration), so a deploy that
+# succeeds uploaded verified pages.
+#
+# A manual run with search_only_revision re-synchronizes Mixedbread for that
+# website revision and the recorded active snapshot, after a deploy of it whose
+# search sync failed. The revision must still be the current main revision, so
+# it never indexes undeployed markdown. It deploys, renders, records and saves
+# nothing.
 on:
   push:
     branches:
@@ -29,6 +42,11 @@ on:
         required: false
         default: false
         type: boolean
+      search_only_revision:
+        description: Empty to deploy. Full website SHA of the deployment whose search sync failed to only re-synchronize Mixedbread; must be current main. Leave the snapshot empty and force off
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       website_ref:
@@ -180,13 +198,16 @@ jobs:
           ACTIVE_TAG: ${{ steps.active.outputs.tag }}
           MIXEDBREAD_SCOPE: ${{ inputs.mixedbread_scope }}
           FORCE_FULL_BUILD: ${{ inputs.force_full_build }}
+          SEARCH_ONLY_REVISION: ${{ inputs.search_only_revision }}
         run: bash .github/scripts/production-plan.sh | tee -a "$GITHUB_OUTPUT"
 
       # Restores the planned tag exactly, so it never reads the marker again.
-      # Always restores the raw snapshot, which Alchemy's memo and remote
-      # metadata builds read. Compiles only when the plan needs a dataset.
+      # A deploy always restores the raw snapshot, which Alchemy's memo and
+      # remote metadata builds read. Compiles only when the plan needs a
+      # dataset. A markdown-only search retry needs neither.
       - name: Prepare API reference
         id: api
+        if: steps.plan.outputs.prepare_api == 'true'
         uses: ./.github/actions/prepare-api
         with:
           mode: production
@@ -198,7 +219,8 @@ jobs:
       # snapshot saves its own cache instead of colliding with the earlier
       # deploy of the commit. A new snapshot renders cold.
       - name: Restore Astro incremental build cache
-        if: steps.plan.outputs.force != 'true'
+        id: astro-cache
+        if: steps.plan.outputs.deploy == 'true' && steps.plan.outputs.force != 'true'
         uses: actions/cache/restore@v5
         with:
           path: apps/web/.astro-cache
@@ -209,7 +231,7 @@ jobs:
       # Alchemy's --force re-runs the resource, while deleting this directory
       # forces Astro to re-render every prerendered page during that build.
       - name: Discard Astro incremental build cache
-        if: steps.plan.outputs.force == 'true'
+        if: steps.plan.outputs.deploy == 'true' && steps.plan.outputs.force == 'true'
         shell: bash
         run: rm -rf apps/web/.astro-cache
 
@@ -226,6 +248,7 @@ jobs:
           node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist-api
 
       - name: Publish current API channels
+        id: publish-channels
         if: steps.plan.outputs.publish_channels == 'true'
         shell: bash
         env:
@@ -240,6 +263,7 @@ jobs:
       # Consumers read a set but empty dataset as an ID, so the steps below
       # unset it when the plan skipped compilation.
       - name: Write public build inputs
+        if: steps.plan.outputs.deploy == 'true'
         shell: bash
         env:
           API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
@@ -247,7 +271,10 @@ jobs:
           [[ -n "$API_REFERENCE_CURRENT_DATASET" ]] || unset API_REFERENCE_CURRENT_DATASET
           node apps/web/scripts/write-alchemy-build-input.mjs
 
+      # The build fails here when generated API reference links are broken.
       - name: Deploy website to Cloudflare
+        id: deploy
+        if: steps.plan.outputs.deploy == 'true'
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -267,25 +294,29 @@ jobs:
           fi
           vp exec alchemy "${args[@]}"
 
-      - name: Verify generated API reference links
-        id: verify-links
+      # Only decides whether the Astro cache below holds this build. Alchemy
+      # skips the build when nothing changed, leaving no output.
+      - name: Detect website build output
+        id: build-output
+        if: steps.deploy.outcome == 'success'
         shell: bash
         run: |
           if [[ -d apps/web/dist/client/docs ]]; then
-            node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist/client
             echo "built=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Alchemy reused the unchanged deployment; no local build output to verify."
+            echo "Alchemy reused the unchanged deployment; no local build output."
+            echo "built=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Only after the deploy and its links are verified, and before search
-      # indexes it, so search never runs ahead of the marker. A failure may
-      # come after the write (record-active reads the marker back), so the
-      # marker can name either snapshot. Rerunning the failed job redeploys
-      # and records the same tag, which is idempotent; a paired rerun that
-      # finds its own tag active passes the base check.
+      # Only after a successful deploy, whose build verified its links, and
+      # before search indexes it, so search never runs ahead of the marker. A
+      # failure may come after the write (record-active reads the marker
+      # back), so the marker can name either snapshot. Rerunning the failed
+      # job redeploys and records the same tag, which is idempotent; a paired
+      # rerun that finds its own tag active passes the base check.
       - name: Record active API reference snapshot
-        if: steps.plan.outputs.record_active == 'true'
+        id: record
+        if: steps.plan.outputs.record_active == 'true' && steps.deploy.outcome == 'success'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -301,13 +332,18 @@ jobs:
       # Without a build, the cache directory is still the one restored above,
       # which may belong to another snapshot.
       - name: Save Astro incremental build cache
-        if: success() && steps.verify-links.outputs.built == 'true' && hashFiles('apps/web/.astro-cache/incremental-build.json') != ''
+        id: save-cache
+        if: success() && steps.deploy.outcome == 'success' && steps.build-output.outputs.built == 'true' && hashFiles('apps/web/.astro-cache/incremental-build.json') != ''
         uses: actions/cache/save@v5
         with:
           path: apps/web/.astro-cache
           key: astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
 
+      # A failure leaves production serving the deployed site with stale
+      # search. The retry it prints only re-synchronizes, for this website
+      # revision and the recorded active snapshot, and fails if main moved.
       - name: Synchronize Mixedbread production store
+        id: search
         shell: bash
         env:
           MXBAI_ADMIN_API_KEY: ${{ secrets.MXBAI_ADMIN_API_KEY }}
@@ -322,4 +358,70 @@ jobs:
             fi
             unset API_REFERENCE_CURRENT_DATASET
           fi
-          vp exec mixedbread sync --scope "$SEARCH_SCOPE" --sha "$WEBSITE_REVISION"
+          if ! vp exec mixedbread sync --scope "$SEARCH_SCOPE" --sha "$WEBSITE_REVISION"; then
+            echo "::error::Mixedbread $SEARCH_SCOPE sync failed for $WEBSITE_REVISION. Production serves this deployment, but search is out of date. Retry search alone, without redeploying:"
+            echo "  gh workflow run production.yml --ref main -f search_only_revision=$WEBSITE_REVISION -f mixedbread_scope=$SEARCH_SCOPE"
+            exit 1
+          fi
+
+      # Only validated values and step outcomes, never secrets or free text.
+      - name: Summarize deployment
+        if: always()
+        shell: bash
+        env:
+          DEPLOY_PLANNED: ${{ steps.plan.outputs.deploy }}
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+          PINNED: ${{ steps.plan.outputs.snapshot }}
+          FORCE: ${{ steps.plan.outputs.force }}
+          PRIOR_SOURCE: ${{ steps.active.outputs.source }}
+          PRIOR_TAG: ${{ steps.active.outputs.tag }}
+          TARGET_TAG: ${{ steps.plan.outputs.tag }}
+          CACHE_OUTCOME: ${{ steps.astro-cache.outcome }}
+          CACHE_HIT: ${{ steps.astro-cache.outputs.cache-hit }}
+          CACHE_MATCHED: ${{ steps.astro-cache.outputs.cache-matched-key != '' }}
+          CACHE_SAVE_OUTCOME: ${{ steps.save-cache.outcome }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          BUILT: ${{ steps.build-output.outputs.built }}
+          CHANNELS_OUTCOME: ${{ steps.publish-channels.outcome }}
+          RECORD_OUTCOME: ${{ steps.record.outcome }}
+          SEARCH_SCOPE: ${{ steps.plan.outputs.search_scope }}
+          SEARCH_OUTCOME: ${{ steps.search.outcome }}
+        run: |
+          tag() {
+            if [[ "$1" =~ ^api-reference-[0-9a-f]{64}$ ]]; then echo "\`$1\`"; else echo "${2:-none}"; fi
+          }
+          outcome() { echo "${1:-not run}"; }
+          if [[ "$PLAN_OUTCOME" != success ]]; then mode="not planned"
+          elif [[ "$DEPLOY_PLANNED" != true ]]; then mode="search-only retry"
+          elif [[ -n "$PINNED" ]]; then mode="pinned snapshot deploy"
+          elif [[ "$FORCE" == true ]]; then mode="full rebuild"
+          else mode="deploy"; fi
+          if [[ "$FORCE" == true ]]; then cache="discarded"
+          elif [[ "$CACHE_OUTCOME" != success ]]; then cache="not restored"
+          elif [[ "$CACHE_HIT" == true ]]; then cache="exact match"
+          elif [[ "$CACHE_MATCHED" == true ]]; then cache="earlier revision"
+          else cache="miss"; fi
+          if [[ "$BUILT" == true ]]; then build="built"
+          elif [[ "$BUILT" == false ]]; then build="skipped, deployment unchanged"
+          else build="not deployed"; fi
+          if [[ -n "$SEARCH_SCOPE" ]]; then search="$SEARCH_SCOPE, $(outcome "$SEARCH_OUTCOME")"; else search="not planned"; fi
+          {
+            echo "## Production $mode"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Website commit | \`$WEBSITE_REVISION\` |"
+            echo "| Active snapshot before | $(tag "$PRIOR_TAG") (${PRIOR_SOURCE:-unknown}) |"
+            echo "| Target snapshot | $(tag "$TARGET_TAG") |"
+            echo "| Astro cache | $cache; save $(outcome "$CACHE_SAVE_OUTCOME") |"
+            echo "| Website build | $build; deploy $(outcome "$DEPLOY_OUTCOME") |"
+            echo "| API channels | $(outcome "$CHANNELS_OUTCOME") |"
+            echo "| Marker write | $(outcome "$RECORD_OUTCOME") |"
+            echo "| Search | $search |"
+            if [[ "$SEARCH_OUTCOME" == failure ]]; then
+              echo
+              echo "Search is out of date. Retry it without redeploying:"
+              echo
+              echo "    gh workflow run production.yml --ref main -f search_only_revision=$WEBSITE_REVISION -f mixedbread_scope=$SEARCH_SCOPE"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
