@@ -47,7 +47,7 @@ To skip compilation on subsequent renders, set `API_REFERENCE_DATASET` to the re
 The [compiler](./src/Compiler.ts) stores each module once by content hash. Two releases can reuse a document because Astro builds source links from each release’s Git commit. The [cache](./src/CompilationCache.ts) rechecks link targets before reuse.
 
 - For incorrect links, start with [reflection resolution](./src/Reflection.ts) and the [renderer](../../apps/web/src/features/api-reference/).
-- For stale output, check [build inputs](./src/BuildInputs.ts). If a new field affects rendering, include it in the [fingerprint](./src/Fingerprint.ts) and bump the fingerprint version.
+- For stale output, compare the [source digests](./src/SourceDigest.ts) with `vp exec api-reference digest compiler` or `vp exec api-reference digest generator`. Local imports are tracked automatically. If a new field affects rendering, include it in the [fingerprint](./src/Fingerprint.ts) and bump the fingerprint version.
 
 ## Publish
 

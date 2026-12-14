@@ -14,7 +14,7 @@ runs:
       if: inputs.snapshot != ''
       shell: bash
       run: |
-        digest=$(node --input-type=module -e 'import { compiler } from "./packages/api-reference/src/BuildInputs.ts"; console.log(compiler.join("\n"))' | git hash-object --stdin-paths | git hash-object --stdin)
+        digest=$(vp exec api-reference digest compiler)
         echo "prefix=compiled-api-v3-$RUNNER_OS-$digest-" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v5
       id: compiled

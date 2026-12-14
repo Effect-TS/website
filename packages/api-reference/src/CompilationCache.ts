@@ -1,37 +1,10 @@
-import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import type * as PlatformError from "effect/PlatformError"
 import * as Schema from "effect/Schema"
 import * as Artifacts from "./Artifacts.ts"
 import * as Digest from "./Digest.ts"
 
-export class CompilationCache extends Context.Service<
-  CompilationCache,
-  {
-    /**
-     * Replays every link lookup, including unresolved references. Missing or
-     * damaged records and changed links are misses. Filesystem failures propagate.
-     * Copies verified hits from a previous build into the output store.
-     */
-    readonly lookup: (
-      key: string,
-      resolve: Resolve,
-      previous?: Artifacts.ArtifactStore["Service"],
-    ) => Effect.Effect<Option.Option<StoredModule>, PlatformError.PlatformError>
-
-    /** Stores the document before its lookup record and repairs corrupt objects. */
-    readonly save: (
-      key: string,
-      content: string,
-      lookups: ReadonlyArray<Lookup>,
-    ) => Effect.Effect<
-      StoredModule,
-      PlatformError.PlatformError | Schema.SchemaError
-    >
-  }
->()("@website/api-reference/CompilationCache") {}
+import * as SourceDigest from "./SourceDigest.ts"
 
 export interface StoredModule {
   readonly digest: Digest.ModuleDigest
@@ -61,8 +34,11 @@ const checksum = (
   lookups: ReadonlyArray<Lookup>,
 ) => Digest.digest(JSON.stringify([key, hash, lookups]))
 
-const make = Effect.gen(function* () {
+export const make = Effect.gen(function* () {
   const store = yield* Artifacts.ArtifactStore
+  const compilerId = yield* SourceDigest.compiler
+  const keyFor = (id: string, fingerprint: string) =>
+    "inputs/" + Digest.digest(JSON.stringify([compilerId, id, fingerprint]))
   const recordJson = Schema.fromJsonString(
     Schema.Struct({
       digest: Digest.ModuleDigest,
@@ -73,6 +49,7 @@ const make = Effect.gen(function* () {
   const decodeRecord = Schema.decodeOption(recordJson)
   const encodeRecord = Schema.encodeEffect(recordJson)
 
+  /** Replay links and promote verified hits. Corruption is a miss, filesystem errors propagate. */
   const lookup = Effect.fnUntraced(function* (
     key: string,
     resolve: Resolve,
@@ -108,6 +85,7 @@ const make = Effect.gen(function* () {
     return Option.some({ digest, written: Buffer.byteLength(document.value) })
   })
 
+  /** Repair damaged objects and commit the lookup record last. */
   const save = Effect.fnUntraced(function* (
     key: string,
     content: string,
@@ -129,7 +107,5 @@ const make = Effect.gen(function* () {
     return { digest, written: fresh ? Buffer.byteLength(content) : 0 }
   })
 
-  return CompilationCache.of({ lookup, save })
+  return { keyFor, lookup, save } as const
 })
-
-export const layer = Layer.effect(CompilationCache, make)

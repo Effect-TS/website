@@ -1,6 +1,5 @@
-import * as BuildInputs from "./BuildInputs.ts"
+import * as SourceDigest from "./SourceDigest.ts"
 import { createHash } from "node:crypto"
-import { fileURLToPath } from "node:url"
 import {
   ApiReferenceDatasetManifest,
   EffectRepository,
@@ -28,8 +27,6 @@ const SnapshotTag = Schema.String.check(
   Schema.isPattern(/^api-reference-[a-f0-9]{64}$/),
 )
 const ManifestJson = Schema.fromJsonString(Manifest)
-
-const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url))
 
 export interface IdentityInput {
   readonly v3: string
@@ -142,15 +139,17 @@ export class Snapshot extends Context.Service<
       if (provided !== undefined && provided.length > 0) {
         return yield* decodeDigest(provided, "generator")
       }
-      const hashes = yield* process.run(
-        "git",
-        ["hash-object", ...BuildInputs.generator],
-        { cwd: repositoryRoot },
+      return yield* SourceDigest.generator.pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(
+          (cause) =>
+            new SnapshotError({
+              message: "Unable to hash generator sources",
+              cause,
+            }),
+        ),
       )
-      return (yield* process.run("git", ["hash-object", "--stdin"], {
-        cwd: repositoryRoot,
-        input: hashes,
-      })).trim()
     })
 
     const identity = Effect.fn("Snapshot.identity")(function* (

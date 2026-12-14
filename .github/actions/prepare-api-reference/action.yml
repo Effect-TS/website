@@ -41,7 +41,7 @@ runs:
       id: generator
       shell: bash
       run: |
-        digest=$(node --input-type=module -e 'import { generator } from "./packages/api-reference/src/BuildInputs.ts"; console.log(generator.join("\n"))' | git hash-object --stdin-paths | git hash-object --stdin)
+        digest=$(vp exec api-reference digest generator)
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
     - name: Restore v3 API reference cache

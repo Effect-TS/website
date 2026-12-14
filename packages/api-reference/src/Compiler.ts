@@ -1,18 +1,15 @@
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import type * as PlatformError from "effect/PlatformError"
 import type * as Artifacts from "./Artifacts.ts"
 import * as ApiReference from "./ApiReference.ts"
-import * as BuildInputs from "./BuildInputs.ts"
 import * as CompilationCache from "./CompilationCache.ts"
 import * as Dataset from "./Dataset.ts"
-import * as Digest from "./Digest.ts"
+import type * as Digest from "./Digest.ts"
 import * as ModuleDocument from "./ModuleDocument.ts"
 import * as Reflection from "./Reflection.ts"
 
@@ -113,21 +110,9 @@ function summarizeSymbols(
 }
 
 const make = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
   const reflections = yield* Reflection.Reflection
   const dataset = yield* Dataset.Dataset
-  const cache = yield* CompilationCache.CompilationCache
-  const root = new URL("../../../", import.meta.url)
-  const inputs = yield* Effect.forEach(
-    BuildInputs.compiler,
-    Effect.fnUntraced(function* (file) {
-      const source = yield* path.fromFileUrl(new URL(file, root))
-      return Digest.digest(yield* fs.readFile(source))
-    }),
-    { concurrency: 4 },
-  )
-  const compilerId = Digest.digest(inputs.join(""))
+  const cache = yield* CompilationCache.make
   const encodeDocument = Schema.encodeEffect(ModuleDocument.documentJson)
   const decodeDocument = Schema.decodeUnknownEffect(
     ModuleDocument.ModuleDocument,
@@ -182,15 +167,7 @@ const make = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ module: id })
     // Older snapshots have only the raw byte hash. Newer ones also identify
     // equivalent renderer inputs across revisions and TypeDoc ID shifts.
-    const key =
-      "inputs/" +
-      Digest.digest(
-        JSON.stringify([
-          compilerId,
-          id,
-          entry.fingerprint ?? data.reflectionDigest,
-        ]),
-      )
+    const key = cache.keyFor(id, entry.fingerprint ?? data.reflectionDigest)
     const symbols = new Map<string, SymbolLookup>()
     const resolve: CompilationCache.Resolve = (target) => {
       if (typeof target === "string") {
@@ -259,7 +236,5 @@ const make = Effect.gen(function* () {
 })
 
 export const layer = Layer.effect(Compiler, make).pipe(
-  Layer.provide(
-    Layer.mergeAll(CompilationCache.layer, Dataset.layer, Reflection.layer),
-  ),
+  Layer.provide(Layer.mergeAll(Dataset.layer, Reflection.layer)),
 )

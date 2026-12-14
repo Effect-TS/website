@@ -13,6 +13,7 @@ import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import * as ObjectStore from "./ObjectStore.ts"
+import * as SourceDigest from "./SourceDigest.ts"
 import * as Process from "./Process.ts"
 import * as Snapshot from "./Snapshot.ts"
 
@@ -306,9 +307,30 @@ const publishRenderCommand = Command.make("publish-render", {
   ),
 )
 
+const digestCommand = Command.make("digest").pipe(
+  Command.withDescription("Print the source digest for a build stage"),
+  Command.withSubcommands([
+    Command.make("compiler").pipe(
+      Command.withHandler(() =>
+        SourceDigest.compiler.pipe(
+          Effect.flatMap((hash) => write(hash + "\n")),
+        ),
+      ),
+    ),
+    Command.make("generator").pipe(
+      Command.withHandler(() =>
+        SourceDigest.generator.pipe(
+          Effect.flatMap((hash) => write(hash + "\n")),
+        ),
+      ),
+    ),
+  ]),
+)
+
 const indexCommand = Command.make("api-reference").pipe(
   Command.withDescription("Generate and publish Effect API reference data"),
   Command.withSubcommands([
+    digestCommand,
     compileCommand,
     publishRenderCommand,
     generateCommand,
