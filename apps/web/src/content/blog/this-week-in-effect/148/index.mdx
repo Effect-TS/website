@@ -33,7 +33,7 @@ A lighter week on `main`, with new RPC and MCP options, more work on `effect/ui`
 
 - **Effect UI fixes**: `VirtualList` keeps following the end across delayed events and clamps and no longer drifts as offscreen rows grow, `ToastProvider` timers keep running while focus is in an iframe, and hoverable popups close when the pointer enters an outside iframe. Also fixed `Calendar` unfocused tab stops on unavailable days, Tab order for non-modal dialogs and popovers, `Router.blocked` not being released when its subscription stops, `h.lazy` calls cached by full argument tuple, and `HtmlServerVite` dev pages failing when another plugin such as Cloudflare Workers runs SSR. `MessageLog.socket` bounds its backlog when the DevTools server falls behind.
 
-- **Core, performance & platform**: `Context.make`, `Context.merge`, `catchCause` and `matchCauseEffect` are faster, empty child scopes and synchronous `Exit` finalizers close without forking, and `Persistable.exitSchema` and exit codecs are cached by schema descriptor. Fixed `withSpan` ignoring `captureStackTrace` in its data-last form, `AtomRegistry` idle sweep timers keeping the process alive, `Schema.fromFormData` and `Schema.fromURLSearchParams` reporting cyclic values as defects instead of `SchemaError`s, `HttpApi` payload errors for a single payload schema, and Bash and Zsh completions for renamed executables. Node child-process workers now end cleanly when their parent disconnects and fail immediately when they cannot spawn.
+- **Core, performance & platform**: `Context.make`, `Context.merge` and `catchCause` and `matchCauseEffect` are faster, empty child scopes and synchronous `Exit` finalizers close without forking, and `Persistable.exitSchema` and exit codecs are cached by schema descriptor. The JIT and AOT Schema compilers also generate faster validators for primitive unions, small enum guards, built-in checks, optional struct fields and unconstrained records. Fixed `withSpan` ignoring `captureStackTrace` in its data-last form, `AtomRegistry` idle sweep timers keeping the process alive, `Schema.fromFormData` and `Schema.fromURLSearchParams` reporting cyclic values as defects instead of `SchemaError`s, `HttpApi` payload errors for a single payload schema, and Bash and Zsh completions for renamed executables. Node child-process workers now end cleanly when their parent disconnects and fail immediately when they cannot spawn.
 
 You can follow the full changelog in the [effect repository](https://github.com/Effect-TS/effect/commits/main).
 
@@ -83,7 +83,7 @@ The last day belonged to the community.
 
 We kicked things off with the Community Open Mic. So many of you signed up to show what you were building that we filled two full sessions with demos, questions, and discussion.
 
-Then Tim Smart took the stage for a Code Roast, reviewing (and roasting) PRs from the community. 
+Then Tim Smart took the stage for a Code Roast, reviewing (and roasting) PRs from the community.
 
 <Tweet id="2131315419864608837" />
 
@@ -96,8 +96,9 @@ Then Tim Smart took the stage for a Code Roast, reviewing (and roasting) PRs fro
 - The continued **value of Effect Days** as a place to learn, meet the people behind the libraries and leave with new friends.
 
 ### What stood out
-- Building for and with agents. 
-We saw what it takes to build products people can use through their agents, design frontends for both humans and agents, and build agents with Shem.
+
+- Building for and with agents.
+  We saw what it takes to build products people can use through their agents, design frontends for both humans and agents, and build agents with Shem.
 - Effect in production. Warp shared how it processes over $1B a year using Effect workflows. Cloudflare, Novelcrafter, Executor, and Alchemy showed how they use Effect in their own products.
 - Effect UI beyond the browser. The community is already exploring what it takes to build fully native apps with Effect UI.
 - Making Effect easier to adopt across a team. Kyle Mistele’s talk and Effect’s tsgo setup showed how stricter tooling and lint rules can help teams spend less time teaching conventions by hand.
@@ -129,6 +130,8 @@ Grazie! We can't wait to see you all again next year!
 
 - [rpc-effect](https://github.com/rpc-effect/rpc-effect): tRPC-style, end-to-end type-safe RPC for Effect v4, with TanStack Query, Next.js, TanStack Start and Electron support. 🔌
 - [effect-seam](https://github.com/rashedInt32/effect-seam): write your Next.js App Router pages, layouts, server actions and route handlers as Effect v4 programs. 🧵
+- [material](https://github.com/nmnmcc/material): Material Design 3 Expressive components for the web, built with Effect UI. 🎨
+- [UncutSQL](https://github.com/cahnory/uncutsql): write your schema in plain SQL and get reviewable migrations, plus Effect SQL models and other TypeScript types, for SQLite and PostgreSQL. 🗄️
 
 ## Community Events
 
