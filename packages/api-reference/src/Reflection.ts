@@ -272,8 +272,11 @@ const make = Effect.gen(function* () {
     if (dataset.channel !== version) {
       return yield* mismatch(file, "channel", version, dataset.channel)
     }
-    const packages = yield* Effect.forEach(dataset.packages, (entry) =>
-      loadPackage(baseDirectory, dataset, entry),
+    // Keep channel processing sequential and preserve manifest order across parallel reads.
+    const packages = yield* Effect.forEach(
+      dataset.packages,
+      (entry) => loadPackage(baseDirectory, dataset, entry),
+      { concurrency: 8 },
     )
     const entries = packages.flat()
     if (entries.length === 0) {

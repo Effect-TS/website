@@ -1,4 +1,8 @@
-import { assert, test } from "vite-plus/test"
+import { assert, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
 import * as Reflection from "../src/Reflection.ts"
 
 const entries = [
@@ -18,7 +22,7 @@ const entries = [
   },
 ] as const
 
-test("resolves TypeDoc symbol IDs to versioned module pages", () => {
+it("resolves TypeDoc symbol IDs to versioned module pages", () => {
   const resolve = Reflection.createSymbolResolver(entries)
 
   assert.equal(
@@ -55,7 +59,7 @@ test("resolves TypeDoc symbol IDs to versioned module pages", () => {
   )
 })
 
-test("does not choose between duplicate symbol targets", () => {
+it("does not choose between duplicate symbol targets", () => {
   const resolve = Reflection.createSymbolResolver([...entries, entries[0]])
   assert.equal(
     resolve({
@@ -66,3 +70,72 @@ test("does not choose between duplicate symbol targets", () => {
     undefined,
   )
 })
+
+it.effect("bounds package reads while preserving manifest order", () =>
+  Effect.gen(function* () {
+    const identity = { channel: "v4", revision: "a".repeat(40) }
+    const packages = Array.from({ length: 12 }, (_, i) => ({
+      name: "pkg-" + i,
+      version: "1.0.0",
+      manifest: "pkg-" + i + "/manifest.json",
+    }))
+    let active = 0
+    let peak = 0
+    const files = FileSystem.layerNoop({
+      readDirectoryEntries: () =>
+        Effect.succeed([{ name: "v4", type: "Directory" }]),
+      readFileString: Effect.fnUntraced(function* (file) {
+        if (file === "/data/v4/manifest.json") {
+          return JSON.stringify({
+            ...identity,
+            datasetSchemaVersion: 1,
+            typedocVersion: "0.28.20",
+            typedocSchemaVersion: "2.0",
+            packages,
+          })
+        }
+        const pkg = packages.find(
+          (entry) => file === "/data/v4/" + entry.manifest,
+        )
+        assert.isDefined(pkg)
+        peak = Math.max(peak, ++active)
+        yield* Effect.yieldNow
+        if (pkg === packages[0]) {
+          yield* Effect.yieldNow
+        }
+        active--
+        return JSON.stringify({
+          ...identity,
+          name: pkg.name,
+          version: pkg.version,
+          schemaVersion: 3,
+          description: pkg.name,
+          npmUrl: "https://npmjs.com",
+          sourceUrl: "https://example.org",
+          barrels: [],
+          modules: [
+            {
+              export: ".",
+              source: "src/index.ts",
+              json: "index.json",
+              sha256: "b".repeat(64),
+            },
+          ],
+        })
+      }),
+    })
+    const entries = yield* Reflection.Reflection.use((service) =>
+      service.loadEntries("/data"),
+    ).pipe(
+      Effect.provide(
+        Reflection.layer.pipe(Layer.provide(Layer.merge(files, Path.layer))),
+      ),
+    )
+    assert.isAbove(peak, 1)
+    assert.isAtMost(peak, 8)
+    assert.deepEqual(
+      entries.map((entry) => entry.data.packageName),
+      packages.map((pkg) => pkg.name),
+    )
+  }),
+)
