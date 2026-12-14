@@ -4,8 +4,8 @@ description: Restore or generate API reference data for one workflow mode, then 
 # Modes:
 #   preview     Restore the active snapshot when this checkout's generator built
 #               it, otherwise generate Effect v3 and main. Always compiles.
-#   production  Restore the active or an exact snapshot. Compiles on request.
-# Reading the active snapshot without an exact tag needs deployments: read.
+#               Reading the active snapshot needs deployments: read.
+#   production  Restore an exact snapshot. Compiles on request.
 #   publish     Generate from the supplied v3 and v4 commits. Never compiles.
 #   archive     Restore an exact snapshot and compile it.
 # Generated data is never cached. Only production and archive, outside
@@ -16,7 +16,7 @@ inputs:
     description: preview, production, publish or archive
     required: true
   snapshot:
-    description: Exact snapshot tag. Production restores the active snapshot when empty; archive requires it
+    description: Exact snapshot tag (required for production and archive)
     required: false
     default: ""
   v3-revision:
@@ -35,43 +35,18 @@ inputs:
 outputs:
   source:
     description: snapshot when restored from a release, generated otherwise
-    value: ${{ steps.identity.outputs.source }}
+    value: ${{ steps.restore.outputs.restored == 'true' && 'snapshot' || 'generated' }}
   tag:
     description: Restored snapshot tag, empty for generated data
-    value: ${{ steps.identity.outputs.tag }}
-  snapshot-id:
-    description: Snapshot ID of the data, computed from its generator and revisions
-    value: ${{ steps.identity.outputs.snapshot-id }}
+    value: ${{ steps.restore.outputs.restored == 'true' && steps.restore.outputs.tag || '' }}
   dataset:
     description: Compiled dataset digest, empty when the mode did not compile
     value: ${{ steps.compile.outputs.dataset }}
-  cache-identity:
-    description: Snapshot tag, or `generated`, for keying caches derived from the data
-    value: ${{ steps.identity.outputs.cache-identity }}
-  v3-revision:
-    description: Effect v3 commit in the data
-    value: ${{ steps.identity.outputs.v3-revision }}
-  v4-revision:
-    description: Effect v4 commit in the data
-    value: ${{ steps.identity.outputs.v4-revision }}
-  v3-release:
-    description: Core effect version in the v3 data
-    value: ${{ steps.identity.outputs.v3-release }}
-  v4-release:
-    description: Core effect version in the v4 data
-    value: ${{ steps.identity.outputs.v4-release }}
-  generator:
-    description: Digest of the generator that produced the data
-    value: ${{ steps.identity.outputs.generator }}
-  compiler:
-    description: Compiler digest, empty when the mode did not compile
-    value: ${{ steps.plan.outputs.compiler }}
 
 runs:
   using: composite
   steps:
-    - name: Plan API reference preparation
-      id: plan
+    - name: Validate inputs
       shell: bash
       env:
         MODE: ${{ inputs.mode }}
@@ -80,113 +55,142 @@ runs:
         V4_REVISION: ${{ inputs.v4-revision }}
         COMPILE: ${{ inputs.compile }}
       run: |
-        vp exec api-reference snapshot plan \
-          --mode "$MODE" \
-          --snapshot "$SNAPSHOT" \
-          --v3 "$V3_REVISION" \
-          --v4 "$V4_REVISION" \
-          --compile "$COMPILE" | tee -a "$GITHUB_OUTPUT"
+        fail() { echo "::error::$1" >&2; exit 1; }
+        case "$MODE" in
+          preview)
+            [[ -z "$SNAPSHOT" && -z "$V3_REVISION" && -z "$V4_REVISION" && -z "$COMPILE" ]] || fail "preview mode takes no snapshot, revision or compile inputs."
+            ;;
+          production)
+            [[ "$SNAPSHOT" =~ ^api-reference-[0-9a-f]{64}$ ]] || fail "production mode requires an exact snapshot tag."
+            [[ -z "$V3_REVISION" && -z "$V4_REVISION" ]] || fail "production mode takes no revision inputs."
+            [[ "$COMPILE" == "" || "$COMPILE" == true || "$COMPILE" == false ]] || fail "compile must be true or false."
+            ;;
+          archive)
+            [[ "$SNAPSHOT" =~ ^api-reference-[0-9a-f]{64}$ ]] || fail "archive mode requires an exact snapshot tag."
+            [[ -z "$V3_REVISION" && -z "$V4_REVISION" && -z "$COMPILE" ]] || fail "archive mode only takes snapshot."
+            ;;
+          publish)
+            [[ "$V3_REVISION" =~ ^[0-9a-f]{40}$ && "$V4_REVISION" =~ ^[0-9a-f]{40}$ ]] || fail "publish mode requires full lowercase v3-revision and v4-revision SHAs."
+            [[ -z "$SNAPSHOT" && -z "$COMPILE" ]] || fail "publish mode only takes v3-revision and v4-revision."
+            ;;
+          *)
+            fail "Invalid mode; expected preview, production, publish or archive."
+            ;;
+        esac
 
     # Previews read the manifest first and fetch the archive only when this
-    # checkout's generator built the snapshot.
+    # checkout's generator built the snapshot. Restored data is fully verified
+    # before swapping into place.
     - name: Restore API reference snapshot
       id: restore
-      if: steps.plan.outputs.restore == 'true'
+      if: inputs.mode != 'publish'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        SNAPSHOT: ${{ steps.plan.outputs.snapshot }}
-        GENERATOR: ${{ steps.plan.outputs.mode == 'preview' && steps.plan.outputs.generator || '' }}
+        MODE: ${{ inputs.mode }}
+        SNAPSHOT: ${{ inputs.snapshot }}
       run: |
-        vp exec api-reference snapshot restore \
-          --repository "$GITHUB_REPOSITORY" \
-          --data apps/web/.data/api-reference \
-          --tag "$SNAPSHOT" \
-          --require-generator "$GENERATOR" | tee -a "$GITHUB_OUTPUT"
+        args=(--repository "$GITHUB_REPOSITORY" --data apps/web/.data/api-reference)
+        if [[ "$MODE" == preview ]]; then
+          generator=$(vp exec api-reference digest generator)
+          [[ "$generator" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid generator digest." >&2; exit 1; }
+          args+=(--require-generator "$generator")
+        else
+          args+=(--tag "$SNAPSHOT")
+        fi
+        vp exec api-reference snapshot restore "${args[@]}" | tee -a "$GITHUB_OUTPUT"
 
-    - name: Select API reference source
-      id: source
+    - name: Summarize preview API reference
+      if: inputs.mode == 'preview'
       shell: bash
       env:
-        GENERATE: ${{ steps.plan.outputs.generate == 'true' && steps.restore.outputs.restored != 'true' }}
-        MISMATCH: ${{ steps.restore.outputs.restored == 'false' }}
+        RESTORED: ${{ steps.restore.outputs.restored }}
+        TAG: ${{ steps.restore.outputs.tag }}
       run: |
-        if [[ "$MISMATCH" == true ]]; then
-          echo "::notice::The API reference generator changed since the active snapshot; generating from source."
+        case "$RESTORED" in
+          true)
+            summary="- API reference: active snapshot \`$TAG\`"
+            ;;
+          false)
+            echo "::notice::The API reference generator changed since the active snapshot; generating from source."
+            summary="- API reference: generated from source (generator changed)"
+            ;;
+          *)
+            echo "::error::Unexpected snapshot restore output." >&2
+            exit 1
+            ;;
+        esac
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+          printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY" || true
         fi
-        echo "generate=$GENERATE" >> "$GITHUB_OUTPUT"
 
+    # Published data is verified against the requested revisions during packaging.
     - name: Check out Effect v3
-      id: checkout-v3
-      if: steps.source.outputs.generate == 'true'
+      if: inputs.mode == 'publish' || (inputs.mode == 'preview' && steps.restore.outputs.restored == 'false')
       uses: actions/checkout@v6
       with:
         repository: Effect-TS/effect
-        ref: ${{ steps.plan.outputs.v3-ref }}
+        ref: ${{ inputs.mode == 'publish' && inputs.v3-revision || 'v3' }}
         path: .effect-source-v3
         fetch-depth: 1
         persist-credentials: false
 
     - name: Check out Effect v4
-      id: checkout-v4
-      if: steps.source.outputs.generate == 'true'
+      if: inputs.mode == 'publish' || (inputs.mode == 'preview' && steps.restore.outputs.restored == 'false')
       uses: actions/checkout@v6
       with:
         repository: Effect-TS/effect
-        ref: ${{ steps.plan.outputs.v4-ref }}
+        ref: ${{ inputs.mode == 'publish' && inputs.v4-revision || 'main' }}
         path: .effect-source-v4
         fetch-depth: 1
         persist-credentials: false
 
     - name: Generate v3 API reference
-      id: generate-v3
-      if: steps.source.outputs.generate == 'true'
+      if: inputs.mode == 'publish' || (inputs.mode == 'preview' && steps.restore.outputs.restored == 'false')
       shell: bash
       run: vp run api-reference:generate --version v3 --repo .effect-source-v3
 
     - name: Generate v4 API reference
-      id: generate-v4
-      if: steps.source.outputs.generate == 'true'
+      if: inputs.mode == 'publish' || (inputs.mode == 'preview' && steps.restore.outputs.restored == 'false')
       shell: bash
       run: vp run api-reference:generate --version v4 --repo .effect-source-v4
 
-    # Restored data must reproduce its tag; generated data must match the
-    # checked-out commits.
-    - name: Identify API reference data
-      id: identity
+    # Compiled caches are keyed by compiler digest and snapshot, so generated
+    # data compiles cold.
+    - name: Compute compiler digest
+      id: compiler
+      if: >-
+        steps.restore.outputs.restored == 'true' &&
+        (inputs.mode == 'preview' || inputs.mode == 'archive' || (inputs.mode == 'production' && inputs.compile == 'true'))
       shell: bash
-      env:
-        TAG: ${{ steps.restore.outputs.restored == 'true' && steps.restore.outputs.tag || '' }}
-        GENERATOR: ${{ steps.restore.outputs.restored == 'true' && steps.restore.outputs.generator || steps.plan.outputs.generator }}
-        V3_REVISION: ${{ steps.checkout-v3.outputs.commit }}
-        V4_REVISION: ${{ steps.checkout-v4.outputs.commit }}
       run: |
-        vp exec api-reference snapshot describe \
-          --data apps/web/.data/api-reference \
-          --tag "$TAG" \
-          --generator "$GENERATOR" \
-          --v3 "$V3_REVISION" \
-          --v4 "$V4_REVISION" | tee -a "$GITHUB_OUTPUT"
+        digest=$(vp exec api-reference digest compiler)
+        [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid compiler digest." >&2; exit 1; }
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-    # Compiled caches are keyed by snapshot, so generated data compiles cold.
     - name: Restore compiled API reference
       id: compiled
-      if: steps.plan.outputs.compile == 'true' && steps.identity.outputs.source == 'snapshot'
+      if: steps.restore.outputs.restored == 'true' && steps.compiler.outputs.digest != ''
+      continue-on-error: true
       uses: actions/cache/restore@v5
       with:
         path: apps/web/.data/api-compiled
-        key: compiled-api-v3-${{ runner.os }}-${{ steps.plan.outputs.compiler }}-${{ steps.identity.outputs.tag }}
-        restore-keys: compiled-api-v3-${{ runner.os }}-${{ steps.plan.outputs.compiler }}-
+        key: compiled-api-v3-${{ runner.os }}-${{ steps.compiler.outputs.digest }}-${{ steps.restore.outputs.tag }}
+        restore-keys: compiled-api-v3-${{ runner.os }}-${{ steps.compiler.outputs.digest }}-
 
     # A prefix match belongs to another snapshot. Pruning promotes only the
     # verified entries this snapshot uses, so the saved cache does not grow.
     - name: Compile API reference
       id: compile
-      if: steps.plan.outputs.compile == 'true'
+      if: inputs.mode == 'preview' || inputs.mode == 'archive' || (inputs.mode == 'production' && inputs.compile == 'true')
       shell: bash
       env:
         PRUNE: ${{ steps.compiled.outputs.cache-hit == 'false' }}
+        RESTORE_OUTCOME: ${{ steps.compiled.outcome }}
       run: |
+        if [[ "$RESTORE_OUTCOME" == failure ]]; then
+          rm -rf apps/web/.data/api-compiled
+        fi
         args=(--data apps/web/.data/api-reference --output apps/web/.data/api-compiled)
         if [[ "$PRUNE" == true ]]; then
           args+=(--prune)
@@ -195,58 +199,19 @@ runs:
         echo "$stats"
         dataset=$(jq -er .dataset <<< "$stats")
         echo "dataset=$dataset" >> "$GITHUB_OUTPUT"
-        jq -r '"modules=\(.modules)", "hits=\(.hits)", "written=\(.written)", "elapsed-ms=\(.elapsedMs)"' <<< "$stats" >> "$GITHUB_OUTPUT"
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+          jq -r '"- API compile: \(.hits)/\(.modules) modules reused (\(.modules - .hits) compiled, \(.elapsedMs)ms; dataset `\(.dataset[0:12])`)"' <<< "$stats" >> "$GITHUB_STEP_SUMMARY" || true
+        fi
 
     - name: Save compiled API reference
-      id: save
       if: >-
         github.event_name != 'pull_request_target' &&
         (inputs.mode == 'production' || inputs.mode == 'archive') &&
-        steps.identity.outputs.source == 'snapshot' &&
+        steps.restore.outputs.restored == 'true' &&
         steps.compile.outcome == 'success' &&
         steps.compiled.outputs.cache-hit != 'true'
+      continue-on-error: true
       uses: actions/cache/save@v5
       with:
         path: apps/web/.data/api-compiled
-        key: compiled-api-v3-${{ runner.os }}-${{ steps.plan.outputs.compiler }}-${{ steps.identity.outputs.tag }}
-
-    # Runs after a failure too, so the summary shows how far preparation got.
-    # The script lives in the checkout this action came from.
-    - name: Summarize API reference preparation
-      if: always()
-      continue-on-error: true
-      shell: bash
-      env:
-        MODE: ${{ inputs.mode }}
-        SOURCE: ${{ steps.identity.outputs.source }}
-        RESTORE_MISMATCH: ${{ steps.restore.outputs.restored == 'false' }}
-        TAG: ${{ steps.identity.outputs.tag }}
-        SNAPSHOT_ID: ${{ steps.identity.outputs.snapshot-id }}
-        GENERATOR: ${{ steps.identity.outputs.generator }}
-        V3_RELEASE: ${{ steps.identity.outputs.v3-release }}
-        V3_REVISION: ${{ steps.identity.outputs.v3-revision }}
-        V4_RELEASE: ${{ steps.identity.outputs.v4-release }}
-        V4_REVISION: ${{ steps.identity.outputs.v4-revision }}
-        COMPILE: ${{ steps.plan.outputs.compile }}
-        COMPILER: ${{ steps.plan.outputs.compiler }}
-        DATASET: ${{ steps.compile.outputs.dataset }}
-        MODULES: ${{ steps.compile.outputs.modules }}
-        HITS: ${{ steps.compile.outputs.hits }}
-        WRITTEN: ${{ steps.compile.outputs.written }}
-        ELAPSED_MS: ${{ steps.compile.outputs.elapsed-ms }}
-        CACHE_OUTCOME: ${{ steps.compiled.outcome }}
-        CACHE_HIT: ${{ steps.compiled.outputs.cache-hit }}
-        CACHE_MATCHED_KEY: ${{ steps.compiled.outputs.cache-matched-key }}
-        SAVE_OUTCOME: ${{ steps.save.outcome }}
-        OUTCOMES: >-
-          plan=${{ steps.plan.outcome }}
-          restore=${{ steps.restore.outcome }}
-          checkout-v3=${{ steps.checkout-v3.outcome }}
-          checkout-v4=${{ steps.checkout-v4.outcome }}
-          generate-v3=${{ steps.generate-v3.outcome }}
-          generate-v4=${{ steps.generate-v4.outcome }}
-          identify=${{ steps.identity.outcome }}
-          restore-compiled=${{ steps.compiled.outcome }}
-          compile=${{ steps.compile.outcome }}
-          save-compiled=${{ steps.save.outcome }}
-      run: node "$GITHUB_ACTION_PATH/../../scripts/workflow-summary.mjs" prepare-api
+        key: compiled-api-v3-${{ runner.os }}-${{ steps.compiler.outputs.digest }}-${{ steps.restore.outputs.tag }}
