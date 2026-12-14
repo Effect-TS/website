@@ -1,0 +1,11 @@
+# Configuration for `vp run lint:workflows` (see .github/WORKFLOWS.md).
+self-hosted-runner:
+  # Namespace runner profile used by check.yml.
+  labels:
+    - namespace-profile-linux-default
+paths:
+  .github/workflows/preview.yml:
+    ignore:
+      # actions/checkout v6 has this input, but actionlint 1.7.12 does not
+      # know it yet. Remove once actionlint's action metadata includes it.
+      - 'input "allow-unsafe-pr-checkout" is not defined in action "actions/checkout@v6"'

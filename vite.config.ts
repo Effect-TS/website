@@ -222,6 +222,10 @@ export default defineConfig({
         command: "vp lint",
         dependsOn: ["astro:sync"],
       },
+      "lint:workflows": {
+        command: "bash .github/scripts/lint-workflows.sh",
+        cache: false,
+      },
       "lint:fix": {
         command: "vp lint --fix",
         cache: false,
