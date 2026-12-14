@@ -25,49 +25,49 @@ const entries = [
 it("resolves TypeDoc symbol IDs to versioned module pages", () => {
   const resolve = Reflection.createSymbolResolver(entries)
 
-  assert.equal(
+  assert.deepEqual(
     resolve({
       packageName: "effect",
       packagePath: "./src\\Effect.ts",
       qualifiedName: "Effect.runPromise",
     }),
-    "/docs/v4/api/effect/Effect",
+    { _tag: "Resolved", href: "/docs/v4/api/effect/Effect" },
   )
-  assert.equal(
+  assert.deepEqual(
     resolve({
       packageName: "@effect/platform-node",
       packagePath: "src//NodeSocket.ts",
       qualifiedName: "",
     }),
-    "/docs/v4/api/platform-node/NodeSocket",
+    { _tag: "Resolved", href: "/docs/v4/api/platform-node/NodeSocket" },
   )
-  assert.equal(
+  assert.deepEqual(
     resolve({
       packageName: "typescript",
       packagePath: "lib/lib.es5.d.ts",
       qualifiedName: "Promise",
     }),
-    undefined,
+    { _tag: "External" },
   )
-  assert.equal(
+  assert.deepEqual(
     resolve({
       packageName: "effect",
       packagePath: "../src/Effect.ts",
       qualifiedName: "Effect",
     }),
-    undefined,
+    { _tag: "InvalidPath" },
   )
 })
 
 it("does not choose between duplicate symbol targets", () => {
   const resolve = Reflection.createSymbolResolver([...entries, entries[0]])
-  assert.equal(
+  assert.deepEqual(
     resolve({
       packageName: "effect",
       packagePath: "src/Effect.ts",
       qualifiedName: "Effect",
     }),
-    undefined,
+    { _tag: "Ambiguous" },
   )
 })
 

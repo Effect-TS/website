@@ -61,3 +61,7 @@ For an automatic release dispatch, the incoming commit must equal or descend fro
 The publishing command is `vp exec api-reference publish-render --data apps/web/dist-api --version v4`. The render manifest determines whether this publishes an archive or changes the current pointer. The publisher reads back uploaded files and compares hashes before conditionally updating the channel catalog. A concurrent update fails the write. Inspect the catalog before retrying. Partial uploads are unreachable through the catalog and reusable on retry.
 
 Each channel commits independently. Mixedbread synchronization happens separately after deployment. If a later step fails, rerun that step or redeploy the previous verified snapshot with the appropriate search scope. To return current routes to website assets, unset `API_REFERENCE_REMOTE` and force a full production build. Historical routes keep using R2.
+
+## Symbol diagnostics
+
+The compiler reports `symbols.counts` in its JSON statistics. Each distinct TypeDoc symbol target counts once per referring module, including cache hits. `External` means the package is outside the loaded channel, which can happen in a partial build. The first five missing, ambiguous or invalid internal targets appear in `symbols.examples` in manifest order. These diagnostics cover module destinations for symbol references. Numeric reflection IDs, declaration anchors and Markdown links are outside their scope.

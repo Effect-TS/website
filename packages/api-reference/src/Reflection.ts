@@ -338,26 +338,49 @@ type ResolverEntry = Pick<
   "modulePath" | "packageName" | "packageSlug" | "sourcePath" | "version"
 >
 
+export type SymbolResolution =
+  | { readonly _tag: "Resolved"; readonly href: string }
+  | { readonly _tag: "External" }
+  | { readonly _tag: "InvalidPath" }
+  | { readonly _tag: "Missing" }
+  | { readonly _tag: "Ambiguous" }
+
 /** Resolves a symbol to a module page only when one source matches within the channel. */
 export function createSymbolResolver(
   entries: ReadonlyArray<ResolverEntry>,
-): (target: SymbolTarget) => string | undefined {
+): (target: SymbolTarget) => SymbolResolution {
+  const packages = new Set(entries.map((entry) => entry.packageName))
   const entriesByTarget = Map.groupBy(entries, (entry) =>
     symbolKey(entry.packageName, normalizeSourcePath(entry.sourcePath)),
   )
 
   return (target) => {
+    // A partial snapshot may deliberately omit a package.
+    if (!packages.has(target.packageName)) {
+      return { _tag: "External" }
+    }
     const sourcePath = normalizeSourcePath(target.packagePath)
     if (sourcePath === undefined) {
-      return undefined
+      return { _tag: "InvalidPath" }
     }
     const matches = entriesByTarget.get(
       symbolKey(target.packageName, sourcePath),
     )
-    const entry = matches?.length === 1 ? matches[0] : undefined
-    return entry === undefined
-      ? undefined
-      : Release.moduleHref(entry.version, entry.packageSlug, entry.modulePath)
+    if (!matches) {
+      return { _tag: "Missing" }
+    }
+    if (matches.length !== 1) {
+      return { _tag: "Ambiguous" }
+    }
+    const [entry] = matches
+    return {
+      _tag: "Resolved",
+      href: Release.moduleHref(
+        entry.version,
+        entry.packageSlug,
+        entry.modulePath,
+      ),
+    }
   }
 }
 

@@ -46,19 +46,31 @@ export interface CompileStats {
   readonly written: number
   readonly elapsedMs: number
   readonly peakRssKiB: number
+  /** Distinct TypeDoc symbol targets per module, including replayed lookups. */
+  readonly symbols: SymbolDiagnostics
+}
+
+interface SymbolLookup {
+  readonly target: Reflection.SymbolTarget
+  readonly status: Reflection.SymbolResolution["_tag"]
+}
+
+interface SymbolDiagnostics {
+  readonly counts: Readonly<Record<SymbolLookup["status"], number>>
+  readonly examples: ReadonlyArray<SymbolLookup & { readonly module: string }>
 }
 
 interface LinkIndex {
   readonly ids: ReadonlySet<string>
-  readonly resolveSymbolHref: (
-    target: Reflection.SymbolTarget,
-  ) => string | undefined
+  readonly resolveSymbol: ReturnType<typeof Reflection.createSymbolResolver>
 }
 
 interface ModuleResult {
   readonly written: number
   readonly entry: Dataset.CompiledModule
   readonly hit: boolean
+  readonly symbols: ReadonlyArray<SymbolLookup>
+  readonly id: string
 }
 
 type CompileError =
@@ -84,7 +96,7 @@ export class ModuleConversionError extends Schema.TaggedError<
 function linkIndex(entries: ReadonlyArray<Reflection.Entry>): LinkIndex {
   return {
     ids: new Set(entries.map((entry) => entry.id)),
-    resolveSymbolHref: Reflection.createSymbolResolver(
+    resolveSymbol: Reflection.createSymbolResolver(
       entries.map((entry) => entry.data),
     ),
   }
@@ -93,16 +105,45 @@ function linkIndex(entries: ReadonlyArray<Reflection.Entry>): LinkIndex {
 function resolver(
   { data }: Reflection.Entry,
   index: LinkIndex,
+  symbols: Map<string, SymbolLookup>,
 ): CompilationCache.Resolve {
   return (target) => {
     if (typeof target !== "string") {
-      return index.resolveSymbolHref(target)
+      const result = index.resolveSymbol(target)
+      symbols.set(JSON.stringify(target), { target, status: result._tag })
+      return result._tag === "Resolved" ? result.href : undefined
     }
     const { version, packageSlug } = data
     return index.ids.has(Domain.moduleId(version, packageSlug, target))
       ? Release.moduleHref(version, packageSlug, target)
       : undefined
   }
+}
+
+function summarizeSymbols(
+  results: ReadonlyArray<ModuleResult>,
+): SymbolDiagnostics {
+  const counts = {
+    Resolved: 0,
+    External: 0,
+    InvalidPath: 0,
+    Missing: 0,
+    Ambiguous: 0,
+  }
+  const examples: Array<SymbolLookup & { readonly module: string }> = []
+  for (const { id, symbols } of results) {
+    for (const lookup of symbols) {
+      counts[lookup.status]++
+      if (
+        lookup.status !== "Resolved" &&
+        lookup.status !== "External" &&
+        examples.length < 5
+      ) {
+        examples.push({ module: id, ...lookup })
+      }
+    }
+  }
+  return { counts, examples }
 }
 
 const make = Effect.gen(function* () {
@@ -184,12 +225,15 @@ const make = Effect.gen(function* () {
           entry.fingerprint ?? data.reflectionDigest,
         ]),
       )
-    const resolve = resolver(entry, index)
+    const symbols = new Map<string, SymbolLookup>()
+    const resolve = resolver(entry, index, symbols)
     const cached = yield* cache.lookup(key, resolve, previous)
     const stored = yield* Option.match(cached, {
       onSome: Effect.succeed,
       onNone: () =>
         Effect.gen(function* () {
+          // A rejected record may have replayed only a prefix of its lookups.
+          symbols.clear()
           const { bytes, lookups } = yield* convert(entry, resolve)
           return yield* cache.save(key, bytes, lookups)
         }),
@@ -198,6 +242,8 @@ const make = Effect.gen(function* () {
       entry: { data, packageSource, digest: stored.digest },
       written: stored.written,
       hit: Option.isSome(cached),
+      id,
+      symbols: [...symbols.values()],
     }
   })
 
@@ -225,6 +271,7 @@ const make = Effect.gen(function* () {
     )
     const stats = {
       dataset: id,
+      symbols: summarizeSymbols(results),
       modules: entries.length,
       hits: results.filter((result) => result.hit).length,
       written: results.reduce((total, result) => total + result.written, 0),

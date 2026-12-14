@@ -64,16 +64,16 @@ const snapshot = Effect.fnUntraced(function* (
                   kind: "text",
                   text: "See module:Array.map module:Number and ",
                 },
-                {
+                ...["effect", "effect", "typescript"].map((packageName) => ({
                   kind: "inline-tag",
                   tag: "@link",
                   text: "other",
                   target: {
-                    packageName: "effect",
+                    packageName,
                     packagePath: "src/Other.ts",
                     qualifiedName: "other",
                   },
-                },
+                })),
               ],
             },
           },
@@ -227,6 +227,66 @@ layer(NodeServices.layer)("Compiler", (it) => {
         assert.include(malformed.message, entry.id)
         assert.include(malformed.message, file)
       }).pipe(Effect.provide(Reflection.layer)),
+  )
+
+  it.effect(
+    "counts each symbol once across cold, warm, promoted and rejected records",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const dir = yield* fs.makeTempDirectoryScoped()
+        const out = yield* fs.makeTempDirectoryScoped()
+        const setup = (...modules: Array<readonly [string, string]>) =>
+          snapshot(dir, "a".repeat(40), 10, "map", modules)
+        yield* setup()
+        const build = compile(dir).pipe(Effect.provide(layerLocal(dir)))
+        const cold = yield* build
+        assert.deepEqual(cold.stats.symbols, {
+          counts: {
+            Resolved: 0,
+            Missing: 1,
+            Ambiguous: 0,
+            InvalidPath: 0,
+            External: 1,
+          },
+          examples: [
+            {
+              module: "v4/effect/Array",
+              status: "Missing",
+              target: {
+                packageName: "effect",
+                packagePath: "src/Other.ts",
+                qualifiedName: "other",
+              },
+            },
+          ],
+        })
+        assert.deepEqual((yield* build).stats.symbols, cold.stats.symbols)
+        const previous = yield* makeLocal(dir)
+        const promoted = yield* compile(dir, previous).pipe(
+          Effect.provide(layerLocal(out)),
+        )
+        assert.equal(promoted.stats.hits, 1)
+        assert.deepEqual(promoted.stats.symbols, cold.stats.symbols)
+
+        const target = ["Other", "src/Other.ts"] as const
+        yield* setup(target, ["Alias", "src/Other.ts"])
+        const ambiguous = yield* build
+        // The cached href is still null, but the reason has changed.
+        assert.equal(ambiguous.stats.hits, 1)
+        assert.equal(ambiguous.stats.symbols.counts.Ambiguous, 1)
+        assert.equal(ambiguous.stats.symbols.examples[0].status, "Ambiguous")
+        yield* setup(target)
+        const linked = yield* build
+        assert.deepEqual(linked.stats.symbols.counts, {
+          Resolved: 1,
+          External: 1,
+          Ambiguous: 0,
+          Missing: 0,
+          InvalidPath: 0,
+        })
+        assert.isEmpty(linked.stats.symbols.examples)
+      }),
   )
 
   it.effect(
