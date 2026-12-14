@@ -313,10 +313,10 @@ jobs:
 
       # Only after a successful deploy, whose build verified its links, and
       # before search indexes it, so search never runs ahead of the marker. A
-      # failure may come after the write (record-active reads the marker
-      # back), so the marker can name either snapshot. Rerunning the failed
-      # job redeploys and records the same tag, which is idempotent; a paired
-      # rerun that finds its own tag active passes the base check.
+      # failure while posting or validating the POST response may come after
+      # the write landed, so the marker can name either snapshot. Rerunning the
+      # failed job redeploys and records the same tag, which is idempotent; a
+      # paired rerun that finds its own tag active passes the base check.
       - name: Record active API reference snapshot
         if: steps.plan.outputs.record_active == 'true' && steps.deploy.outcome == 'success'
         shell: bash
