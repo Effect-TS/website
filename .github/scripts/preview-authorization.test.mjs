@@ -1,4 +1,7 @@
 // Run with: node --test ".github/scripts/*.test.mjs"
+//
+// node:test runs registered suites and tests itself, so `void` marks the
+// promises describe and test return as intentionally unawaited.
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
 import {
@@ -86,8 +89,8 @@ const approved = (environment = "fork") => ({
   environments: [{ name: environment }],
 })
 
-describe("authorize", () => {
-  test("trusts same-repository authors with write access", async () => {
+void describe("authorize", () => {
+  void test("trusts same-repository authors with write access", async () => {
     for (const permission of ["write", "maintain", "admin"]) {
       const github = fakeGitHub({ permissions: { sebastian: permission } })
       const decision = await authorize({
@@ -100,7 +103,7 @@ describe("authorize", () => {
     }
   })
 
-  test("trusts the Janitor app by immutable ID without a permission lookup", async () => {
+  void test("trusts the Janitor app by immutable ID without a permission lookup", async () => {
     const github = fakeGitHub()
     const pr = pullRequest({
       user: { id: JANITOR_USER_ID, login: "renamed-bot" },
@@ -110,13 +113,13 @@ describe("authorize", () => {
     assert.deepEqual(github.calls, [])
   })
 
-  test("does not trust a Janitor login with a different ID", async () => {
+  void test("does not trust a Janitor login with a different ID", async () => {
     const github = fakeGitHub()
     const pr = pullRequest({ user: { id: 7, login: "janitor" } })
     assert.equal((await authorize({ github, repository, pr })).mode, "fork")
   })
 
-  test("sends same-repository authors without write access to approval", async () => {
+  void test("sends same-repository authors without write access to approval", async () => {
     for (const permissions of [
       { sebastian: "read" },
       { sebastian: "triage" },
@@ -132,7 +135,7 @@ describe("authorize", () => {
     }
   })
 
-  test("sends forks to approval without trusting their authors", async () => {
+  void test("sends forks to approval without trusting their authors", async () => {
     const github = fakeGitHub({ permissions: { mike: "admin" } })
     const decision = await authorize({ github, repository, pr: fork() })
     assert.equal(decision.mode, "fork")
@@ -144,7 +147,7 @@ describe("authorize", () => {
     )
   })
 
-  test("does not trust the Janitor ID on a fork", async () => {
+  void test("does not trust the Janitor ID on a fork", async () => {
     const pr = fork({ user: { id: JANITOR_USER_ID, login: "janitor" } })
     assert.equal(
       (await authorize({ github: fakeGitHub(), repository, pr })).mode,
@@ -152,13 +155,13 @@ describe("authorize", () => {
     )
   })
 
-  test("treats a deleted head repository as a fork", async () => {
+  void test("treats a deleted head repository as a fork", async () => {
     const pr = pullRequest({ head: { sha: "abc123", repo: null } })
     const github = fakeGitHub({ permissions: { sebastian: "admin" } })
     assert.equal((await authorize({ github, repository, pr })).mode, "fork")
   })
 
-  test("skips when the fork environment is missing or has no reviewers", async () => {
+  void test("skips when the fork environment is missing or has no reviewers", async () => {
     const environments = [
       null,
       {},
@@ -174,14 +177,14 @@ describe("authorize", () => {
     }
   })
 
-  test("skips pull requests that do not target main", async () => {
+  void test("skips pull requests that do not target main", async () => {
     const github = fakeGitHub({ permissions: { sebastian: "admin" } })
     const pr = pullRequest({ base: { ref: "next" } })
     assert.equal((await authorize({ github, repository, pr })).mode, "skip")
     assert.deepEqual(github.calls, [])
   })
 
-  test("propagates API errors other than not found", async () => {
+  void test("propagates API errors other than not found", async () => {
     const github = fakeGitHub()
     github.rest.repos.getCollaboratorPermissionLevel = () =>
       Promise.reject(httpError(500))
@@ -199,22 +202,22 @@ describe("authorize", () => {
   })
 })
 
-describe("approvalOf", () => {
-  test("requires an approval for the fork environment", () => {
+void describe("approvalOf", () => {
+  void test("requires an approval for the fork environment", () => {
     assert.equal(approvalOf([]), "missing")
     assert.equal(approvalOf([approved("production")]), "missing")
     assert.equal(approvalOf([approved()]), "approved")
     assert.equal(approvalOf([approved(), approved()]), "approved")
   })
 
-  test("refuses any rejection for the fork environment", () => {
+  void test("refuses any rejection for the fork environment", () => {
     const rejected = { state: "rejected", environments: [{ name: "fork" }] }
     assert.equal(approvalOf([rejected]), "rejected")
     assert.equal(approvalOf([approved(), rejected]), "rejected")
   })
 })
 
-describe("verify", () => {
+void describe("verify", () => {
   const run = (mode, options = {}, event = pullRequest()) => {
     const github = fakeGitHub(options)
     return verify({ github, repository, event, mode, runId: 9 }).then(
@@ -225,14 +228,14 @@ describe("verify", () => {
     )
   }
 
-  test("accepts a trusted run whose pull request is unchanged", async () => {
+  void test("accepts a trusted run whose pull request is unchanged", async () => {
     const { result } = await run("trusted", {
       permissions: { sebastian: "write" },
     })
     assert.equal(result.ok, true)
   })
 
-  test("accepts an approved fork run at the approved commit", async () => {
+  void test("accepts an approved fork run at the approved commit", async () => {
     const { result, github } = await run(
       "fork",
       { live: fork(), reviews: [approved()] },
@@ -245,13 +248,13 @@ describe("verify", () => {
     assert.equal(reviews.params.run_id, 9)
   })
 
-  test("refuses a fork run without an approval", async () => {
+  void test("refuses a fork run without an approval", async () => {
     const { result } = await run("fork", { live: fork(), reviews: [] }, fork())
     assert.equal(result.ok, false)
     assert.match(result.reason, /no approval/)
   })
 
-  test("refuses a fork run with a rejection", async () => {
+  void test("refuses a fork run with a rejection", async () => {
     const reviews = [
       approved(),
       { state: "rejected", environments: [{ name: "fork" }] },
@@ -261,7 +264,7 @@ describe("verify", () => {
     assert.match(result.reason, /rejected/)
   })
 
-  test("refuses a stale commit after a push or rebase", async () => {
+  void test("refuses a stale commit after a push or rebase", async () => {
     const live = fork({
       head: { sha: "def456", repo: { full_name: "mike/website" } },
     })
@@ -275,7 +278,7 @@ describe("verify", () => {
     assert.ok(!github.calls.some((call) => call.name === "getReviewsForRun"))
   })
 
-  test("refuses a closed or merged pull request", async () => {
+  void test("refuses a closed or merged pull request", async () => {
     const { result } = await run("trusted", {
       live: pullRequest({ state: "closed" }),
       permissions: { sebastian: "admin" },
@@ -284,7 +287,7 @@ describe("verify", () => {
     assert.match(result.reason, /closed/)
   })
 
-  test("refuses a pull request retargeted away from main", async () => {
+  void test("refuses a pull request retargeted away from main", async () => {
     const { result } = await run("trusted", {
       live: pullRequest({ base: { ref: "release" } }),
       permissions: { sebastian: "admin" },
@@ -293,7 +296,7 @@ describe("verify", () => {
     assert.match(result.reason, /targets release/)
   })
 
-  test("refuses a trusted rerun after the author lost write access", async () => {
+  void test("refuses a trusted rerun after the author lost write access", async () => {
     const { result } = await run("trusted", {
       permissions: { sebastian: "read" },
     })
@@ -301,7 +304,7 @@ describe("verify", () => {
     assert.match(result.reason, /no longer trusted/)
   })
 
-  test("refuses unknown modes without calling GitHub", async () => {
+  void test("refuses unknown modes without calling GitHub", async () => {
     for (const mode of ["", "skip", "admin"]) {
       const { result, github } = await run(mode)
       assert.equal(result.ok, false, mode)
@@ -310,8 +313,8 @@ describe("verify", () => {
   })
 })
 
-describe("previewStage", () => {
-  test("names stages after positive pull request numbers", () => {
+void describe("previewStage", () => {
+  void test("names stages after positive pull request numbers", () => {
     assert.equal(previewStage(42), "pr-42")
     for (const invalid of [0, -1, 1.5, Number.NaN, "42", undefined]) {
       assert.throws(() => previewStage(invalid), /Invalid pull request number/)
@@ -344,21 +347,21 @@ const fakeCore = () => {
   return core
 }
 
-describe("github-script entry points", () => {
+void describe("github-script entry points", () => {
   const context = (pr) => ({
     repo: repository,
     payload: { pull_request: pr },
     runId: 9,
   })
 
-  test("runAuthorize sets the mode and stage and reports the decision", async () => {
+  void test("runAuthorize sets the mode and stage and reports the decision", async () => {
     const core = fakeCore()
     await runAuthorize({ github: fakeGitHub(), context: context(fork()), core })
     assert.deepEqual(core.outputs, { mode: "fork", stage: "pr-42" })
     assert.match(core.summaries[0], /\*\*fork\*\*/)
   })
 
-  test("runAuthorize warns when it skips", async () => {
+  void test("runAuthorize warns when it skips", async () => {
     const core = fakeCore()
     await runAuthorize({
       github: fakeGitHub({ environment: null }),
@@ -369,7 +372,7 @@ describe("github-script entry points", () => {
     assert.equal(core.logs[0][0], "warning")
   })
 
-  test("runVerify marks the step verified only on success", async () => {
+  void test("runVerify marks the step verified only on success", async () => {
     const passing = fakeCore()
     await runVerify({
       github: fakeGitHub({ live: fork(), reviews: [approved()] }),
