@@ -23,11 +23,12 @@ export class GitHub extends Context.Service<
       repository: string,
     ) => Effect.Effect<string | undefined, GitHubError>
 
-    /** Download only the snapshot manifest so callers can inspect its revisions. */
-    readonly downloadManifest: (
+    /** Download only the named release assets, so callers can inspect the manifest before the archive. */
+    readonly downloadAssets: (
       repository: string,
       tag: string,
       directory: string,
+      assets: ReadonlyArray<string>,
     ) => Effect.Effect<void, GitHubError>
 
     /** Return undefined only when GitHub confirms that the release is missing. */
@@ -125,10 +126,11 @@ export class GitHub extends Context.Service<
       },
     )
 
-    const downloadManifest = Effect.fn("GitHub.downloadManifest")(function* (
+    const downloadAssets = Effect.fn("GitHub.downloadAssets")(function* (
       repository: string,
       tag: string,
       directory: string,
+      assets: ReadonlyArray<string>,
     ) {
       yield* mapError(
         process.run("gh", [
@@ -139,10 +141,9 @@ export class GitHub extends Context.Service<
           repository,
           "--dir",
           directory,
-          "--pattern",
-          "manifest.json",
+          ...assets.flatMap((asset) => ["--pattern", asset]),
         ]),
-        `Unable to download API reference manifest from ${tag}`,
+        `Unable to download ${assets.join(", ")} from ${tag}`,
       )
     })
 
@@ -257,7 +258,7 @@ export class GitHub extends Context.Service<
 
     return {
       deleteRelease,
-      downloadManifest,
+      downloadAssets,
       latestPublishedSnapshot,
       publishRelease,
       releaseState,

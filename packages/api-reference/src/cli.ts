@@ -9,6 +9,7 @@ import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as CliConfig from "effect/cli/CliConfig"
+import * as CliError from "effect/cli/CliError"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
@@ -21,6 +22,10 @@ const write = Effect.fn("cli.write")(function* (value: string) {
   const stdio = yield* Stdio.Stdio
   yield* Stream.make(value).pipe(Stream.run(stdio.stdout()))
 })
+
+const writeOutputs = (
+  outputs: Readonly<Record<string, string | boolean | undefined>>,
+) => Effect.flatMap(Snapshot.formatOutputs(outputs), write)
 
 const optionalString = (name: string, description: string) =>
   Flag.String(name).pipe(Flag.withDescription(description), Flag.optional)
@@ -137,9 +142,14 @@ const prepareCommand = Command.make("prepare", {
         v4: Option.getOrElse(flags.v4, () => ""),
         generator: Option.getOrUndefined(flags.generator),
       })
-      return yield* write(
-        `v3=${prepared.v3}\nv4=${prepared.v4}\ngenerator=${prepared.generator}\nid=${prepared.id}\ntag=${prepared.tag}\npublished=${String(prepared.published)}\n`,
-      )
+      return yield* writeOutputs({
+        v3: prepared.v3,
+        v4: prepared.v4,
+        generator: prepared.generator,
+        id: prepared.id,
+        tag: prepared.tag,
+        published: prepared.published,
+      })
     }),
   ),
   Command.provide(Snapshot.layer),
@@ -215,6 +225,97 @@ const resolveCommand = Command.make("resolve", {
   Command.provide(Snapshot.layer),
 )
 
+const action = (name: string, description: string) =>
+  Flag.String(name).pipe(
+    Flag.withDescription(description),
+    Flag.withDefault(""),
+  )
+
+const planCommand = Command.make("plan", {
+  mode: Flag.String("mode").pipe(
+    Flag.withDescription("preview, production, publish or archive"),
+  ),
+  snapshot: action("snapshot", "Exact snapshot tag"),
+  v3: action("v3", "Full Effect v3 Git commit SHA to generate"),
+  v4: action("v4", "Full Effect v4 Git commit SHA to generate"),
+  compile: action("compile", "Compile a production snapshot: true or false"),
+}).pipe(
+  Command.withDescription("Validate API preparation inputs for a mode"),
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const plan = yield* snapshot.plan(flags)
+      return yield* writeOutputs({
+        mode: plan.mode,
+        snapshot: plan.snapshot,
+        restore: plan.restore,
+        generate: plan.generate,
+        "v3-ref": plan.v3Ref,
+        "v4-ref": plan.v4Ref,
+        compile: plan.compile,
+        generator: plan.generator,
+        compiler: plan.compiler,
+      })
+    }),
+  ),
+  Command.provide(Snapshot.layer),
+)
+
+const restoreCommand = Command.make("restore", {
+  repository,
+  data,
+  tag: action("tag", "Exact snapshot tag; latest published when empty"),
+  requireGenerator: action(
+    "require-generator",
+    "Restore only a snapshot built by this generator digest",
+  ),
+}).pipe(
+  Command.withDescription("Download, verify and extract a published snapshot"),
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const restored = yield* snapshot.restore(flags)
+      return yield* writeOutputs(
+        restored.restored
+          ? { ...restored }
+          : { restored: false, tag: restored.tag },
+      )
+    }),
+  ),
+  Command.provide(Snapshot.layer),
+)
+
+const describeCommand = Command.make("describe", {
+  data,
+  generator,
+  tag: action("tag", "Snapshot tag the data was restored from"),
+  v3: action("v3", "Expected Effect v3 Git commit SHA"),
+  v4: action("v4", "Expected Effect v4 Git commit SHA"),
+}).pipe(
+  Command.withDescription("Identify restored or generated snapshot data"),
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const description = yield* snapshot.describe({
+        ...flags,
+        generator: Option.getOrUndefined(flags.generator),
+      })
+      return yield* writeOutputs({
+        source: description.source,
+        tag: description.tag,
+        "snapshot-id": description.id,
+        generator: description.generator,
+        "v3-revision": description.channels.v3.revision,
+        "v4-revision": description.channels.v4.revision,
+        "v3-release": description.channels.v3.release,
+        "v4-release": description.channels.v4.release,
+        "cache-identity": description.cacheIdentity,
+      })
+    }),
+  ),
+  Command.provide(Snapshot.layer),
+)
+
 const snapshotCommand = Command.make("snapshot").pipe(
   Command.withDescription("Manage API reference snapshots"),
   Command.withSubcommands([
@@ -225,6 +326,9 @@ const snapshotCommand = Command.make("snapshot").pipe(
     packageCommand,
     publishCommand,
     resolveCommand,
+    planCommand,
+    restoreCommand,
+    describeCommand,
   ]),
 )
 
@@ -258,22 +362,35 @@ const compileCommand = Command.make("compile", {
     "previous",
     "Read verified cache hits from a previous compilation",
   ),
+  prune: Flag.Boolean("prune").pipe(
+    Flag.withDescription(
+      "Use the existing output as the previous compilation and keep only the entries this dataset uses",
+    ),
+  ),
 }).pipe(
   Command.withDescription("Compile a snapshot into reusable module documents"),
-  Command.withHandler(({ data, output, previous }) =>
+  Command.withHandler(({ data, output, previous, prune }) =>
     Effect.gen(function* () {
       const Compiler = yield* Effect.promise(() => import("./Compiler.ts"))
-      const { layerLocal, makeLocal } = yield* Effect.promise(
-        () => import("./Artifacts.ts"),
-      )
+      const Artifacts = yield* Effect.promise(() => import("./Artifacts.ts"))
+      if (prune && Option.isSome(previous)) {
+        return yield* new CliError.UserError({
+          cause: "--prune and --previous are mutually exclusive",
+        })
+      }
       const cache = Option.isSome(previous)
-        ? yield* makeLocal(previous.value)
+        ? yield* Artifacts.makeLocal(previous.value)
         : undefined
-      const { stats } = yield* Compiler.Compiler.use((compiler) =>
-        compiler.compile({ data, previous: cache }),
-      ).pipe(
-        Effect.provide(Compiler.layer.pipe(Layer.provide(layerLocal(output)))),
-      )
+      // Pruning replaces the output only after compilation succeeds.
+      const { stats } = prune
+        ? yield* Compiler.compilePruned(data, output)
+        : yield* Compiler.Compiler.use((compiler) =>
+            compiler.compile({ data, previous: cache }),
+          ).pipe(
+            Effect.provide(
+              Compiler.layer.pipe(Layer.provide(Artifacts.layerLocal(output))),
+            ),
+          )
       yield* write(JSON.stringify(stats) + "\n")
     }),
   ),

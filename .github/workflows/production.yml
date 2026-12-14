@@ -122,30 +122,28 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/setup
 
-      - name: Restore API reference snapshot
-        id: api-reference-snapshot
-        uses: ./.github/actions/restore-api-reference-snapshot
+      # Always restores the raw snapshot, which Alchemy's memo and remote
+      # metadata builds read. Compiles only when the plan needs a dataset.
+      - name: Prepare API reference
+        id: api
+        uses: ./.github/actions/prepare-api
         with:
+          mode: production
           snapshot: ${{ steps.plan.outputs.snapshot }}
+          compile: ${{ steps.plan.outputs.compile }}
 
-      - name: Compile API reference
-        if: steps.plan.outputs.compile == 'true'
-        uses: ./.github/actions/compile-api-reference
-        with:
-          snapshot: ${{ steps.api-reference-snapshot.outputs.tag }}
-
-      # The snapshot comes first in the key, so a build prefers a cache rendered
-      # from the same API reference data, and a deploy of a new snapshot saves
-      # its own cache instead of colliding with the earlier deploy of the commit.
+      # The snapshot comes first in the key, so a build only reuses a cache
+      # rendered from the same API reference data, and a deploy of a new
+      # snapshot saves its own cache instead of colliding with the earlier
+      # deploy of the commit. A new snapshot renders cold.
       - name: Restore Astro incremental build cache
         if: steps.plan.outputs.force != 'true'
         uses: actions/cache/restore@v5
         with:
           path: apps/web/.astro-cache
-          key: astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
+          key: astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
           restore-keys: |
-            astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-
-            astro-incremental-${{ runner.os }}-
+            astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-
 
       # Alchemy's --force re-runs the resource, while deleting this directory
       # forces Astro to re-render every prerendered page during that build.
@@ -159,7 +157,10 @@ jobs:
       - name: Render current API channels
         if: steps.plan.outputs.publish_channels == 'true'
         shell: bash
+        env:
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
         run: |
+          test -n "$API_REFERENCE_CURRENT_DATASET"
           vp -C apps/web exec astro build --root api-renderer
           node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist-api
 
@@ -175,9 +176,15 @@ jobs:
           vp exec api-reference publish-render --data apps/web/dist-api --version v3
           vp exec api-reference publish-render --data apps/web/dist-api --version v4
 
+      # Consumers read a set but empty dataset as an ID, so the steps below
+      # unset it when the plan skipped compilation.
       - name: Write public build inputs
         shell: bash
-        run: node apps/web/scripts/write-alchemy-build-input.mjs
+        env:
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
+        run: |
+          [[ -n "$API_REFERENCE_CURRENT_DATASET" ]] || unset API_REFERENCE_CURRENT_DATASET
+          node apps/web/scripts/write-alchemy-build-input.mjs
 
       - name: Deploy website to Cloudflare
         shell: bash
@@ -190,7 +197,9 @@ jobs:
           KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
           FORCE_FULL_BUILD: ${{ steps.plan.outputs.force }}
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
         run: |
+          [[ -n "$API_REFERENCE_CURRENT_DATASET" ]] || unset API_REFERENCE_CURRENT_DATASET
           args=(deploy --stage prod --yes)
           if [[ "$FORCE_FULL_BUILD" == "true" ]]; then
             args+=(--force)
@@ -215,7 +224,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: apps/web/.astro-cache
-          key: astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
+          key: astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
 
       - name: Synchronize Mixedbread production store
         shell: bash
@@ -223,4 +232,13 @@ jobs:
           MXBAI_ADMIN_API_KEY: ${{ secrets.MXBAI_ADMIN_API_KEY }}
           MXBAI_VECTOR_STORE_ID: ${{ secrets.MXBAI_VECTOR_STORE_ID }}
           SEARCH_SCOPE: ${{ steps.plan.outputs.search_scope }}
-        run: vp exec mixedbread sync --scope "$SEARCH_SCOPE" --sha "$WEBSITE_REVISION"
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
+        run: |
+          if [[ -z "$API_REFERENCE_CURRENT_DATASET" ]]; then
+            if [[ "$SEARCH_SCOPE" != markdown ]]; then
+              echo "::error::Indexing API pages needs a compiled API reference dataset."
+              exit 1
+            fi
+            unset API_REFERENCE_CURRENT_DATASET
+          fi
+          vp exec mixedbread sync --scope "$SEARCH_SCOPE" --sha "$WEBSITE_REVISION"

@@ -49,9 +49,12 @@ expect "push, remote pages" true "" "" "" "$(result "" false false false markdow
 
 # Manual dispatch.
 expect "manual, local pages" "" "" markdown false "$(result "" false true false markdown)"
+expect "manual, local pages, API search" "" "" api-reference false "$(result "" false true false api-reference)"
 expect "manual, local pages, snapshot" "" "$tag" all false "$(result "$tag" false true false all)"
 expect "manual, local pages, force" "" "" markdown true "$(result "" true true false markdown)"
-expect "manual, remote pages" true "" all false "$(result "" false false false all)"
+expect "manual, remote pages" true "" markdown false "$(result "" false false false markdown)"
+expect "manual, remote pages, API search" true "" api-reference false "$(result "" false true false api-reference)"
+expect "manual, remote pages, all search" true "" all false "$(result "" false true false all)"
 expect "manual, remote pages, snapshot" true "$tag" markdown false "$(result "$tag" false true true markdown)"
 expect "manual, remote pages, force" true "" markdown true "$(result "" true true true markdown)"
 expect "manual, remote pages, snapshot and force" true "$tag" all true "$(result "$tag" true true true all)"

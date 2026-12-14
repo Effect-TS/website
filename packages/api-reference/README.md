@@ -46,7 +46,7 @@ node apps/web/scripts/verify-api-reference-links.mjs apps/web/dist-api
 vp exec api-reference compile --data apps/web/.data/api-reference --output apps/web/.data/api-compiled
 ```
 
-Check `hits` for reused modules and `symbols.examples` for unresolved or ambiguous references. Add `--previous <compiled-directory>` to reuse verified modules from another build.
+Check `hits` for reused modules and `symbols.examples` for unresolved or ambiguous references. Add `--previous <compiled-directory>` to reuse verified modules from another build. Add `--prune` instead to treat the existing output as that build and keep only the modules this dataset uses. The output is replaced only after compilation succeeds, and only if it holds nothing but a compiled store.
 
 To skip compilation on subsequent renders, set `API_REFERENCE_DATASET` to the reported `dataset` digest. If you compiled elsewhere, set `API_REFERENCE_STORE` to the absolute path of that directory.
 

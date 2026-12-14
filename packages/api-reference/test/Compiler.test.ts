@@ -2,7 +2,14 @@ import * as TypeDoc from "../src/TypeDoc.ts"
 import { assert, layer } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Path, Schema } from "effect"
-import { objectKey, layerLocal, makeLocal } from "../src/Artifacts.ts"
+import {
+  objectKey,
+  layerLocal,
+  makeLocal,
+  ReplaceError,
+  storeEntries,
+  swapDirectory,
+} from "../src/Artifacts.ts"
 import { digest } from "../src/Digest.ts"
 import * as Compiler from "../src/Compiler.ts"
 import * as Dataset from "../src/Dataset.ts"
@@ -395,6 +402,111 @@ layer(NodeServices.layer)("Compiler", (it) => {
         assert.equal((yield* build).stats.hits, 0)
       }),
   )
+  it.effect(
+    "prunes a restored store to the verified entries the dataset uses",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { dirname, join } = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped()
+        const out = join(yield* fs.makeTempDirectoryScoped(), "api-compiled")
+        yield* snapshot(dir, "a".repeat(40), 10)
+        const build = compile(dir).pipe(Effect.provide(layerLocal(out)))
+        yield* build
+        const stale = join(out, "objects", digest("stale") + ".json")
+        yield* fs.writeFileString(stale, "stale")
+
+        const pruned = yield* Compiler.compilePruned(dir, out)
+        assert.equal(pruned.stats.hits, 1)
+        assert.isAbove(pruned.stats.written, 0)
+        assert.isFalse(yield* fs.exists(stale))
+        assert.deepEqual(yield* fs.readDirectory(dirname(out)), [
+          "api-compiled",
+        ])
+        assert.equal((yield* build).stats.hits, 1)
+      }),
+  )
+
+  it.effect("keeps the previous store when a pruned compilation fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const { dirname, join } = yield* Path.Path
+      const dir = yield* fs.makeTempDirectoryScoped()
+      const out = join(yield* fs.makeTempDirectoryScoped(), "api-compiled")
+      yield* snapshot(dir, "a".repeat(40), 10)
+      yield* compile(dir).pipe(Effect.provide(layerLocal(out)))
+      const before = yield* fs.readDirectory(out, { recursive: true })
+
+      const missing = join(dir, "missing")
+      yield* Effect.flip(Compiler.compilePruned(missing, out))
+      assert.deepEqual(
+        (yield* fs.readDirectory(out, { recursive: true })).sort(),
+        before.sort(),
+      )
+      assert.deepEqual(yield* fs.readDirectory(dirname(out)), ["api-compiled"])
+    }),
+  )
+
+  it.effect(
+    "refuses to replace unrelated directories or the working directory",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { join } = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped()
+        yield* snapshot(dir, "a".repeat(40), 10)
+        const unrelated = join(yield* fs.makeTempDirectoryScoped(), "project")
+        yield* fs.makeDirectory(join(unrelated, "objects"), { recursive: true })
+        yield* fs.writeFileString(join(unrelated, "README.md"), "keep")
+
+        const error = yield* Effect.flip(Compiler.compilePruned(dir, unrelated))
+        assert.instanceOf(error, ReplaceError)
+        assert.match(error.message, /unexpected entries README\.md/)
+        assert.equal(
+          yield* fs.readFileString(join(unrelated, "README.md")),
+          "keep",
+        )
+
+        const tree = yield* fs.makeTempDirectoryScoped()
+        for (const destination of ["", ".", ".."]) {
+          const refused = yield* Effect.flip(
+            swapDirectory(tree, destination, storeEntries),
+          )
+          assert.match(refused.message, /contains the working directory/)
+        }
+        const file = join(unrelated, "README.md")
+        const notDirectory = yield* Effect.flip(
+          swapDirectory(tree, file, storeEntries),
+        )
+        assert.match(notDirectory.message, /expected a directory/)
+        assert.isTrue(yield* fs.exists(tree))
+      }),
+  )
+
+  it.effect("restores the previous tree when promotion fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const { join } = yield* Path.Path
+      const parent = yield* fs.makeTempDirectoryScoped()
+      const destination = join(parent, "api-compiled")
+      yield* fs.makeDirectory(join(destination, "objects"), {
+        recursive: true,
+      })
+      yield* fs.writeFileString(join(destination, "objects", "a.json"), "{}")
+
+      const error = yield* Effect.flip(
+        swapDirectory(join(parent, "missing"), destination, storeEntries),
+      )
+      assert.instanceOf(error, ReplaceError)
+      assert.match(error.message, /Unable to move the new directory/)
+      assert.equal(
+        yield* fs.readFileString(join(destination, "objects", "a.json")),
+        "{}",
+      )
+      assert.deepEqual(yield* fs.readDirectory(parent), ["api-compiled"])
+    }),
+  )
+
   it.effect(
     "links before removing ids, reuses across revisions and repairs corrupt objects",
     () =>

@@ -68,11 +68,32 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/setup
 
+      # Generates from the exact commits, never from a cache.
       - name: Prepare API reference
-        uses: ./.github/actions/prepare-api-reference
+        id: api
+        uses: ./.github/actions/prepare-api
         with:
+          mode: publish
           v3-revision: ${{ needs.resolve-snapshot.outputs.v3_revision }}
           v4-revision: ${{ needs.resolve-snapshot.outputs.v4_revision }}
+
+      - name: Check prepared snapshot
+        env:
+          EXPECTED_ID: ${{ needs.resolve-snapshot.outputs.snapshot_id }}
+          PREPARED_ID: ${{ steps.api.outputs.snapshot-id }}
+          EXPECTED_V3: ${{ needs.resolve-snapshot.outputs.v3_revision }}
+          PREPARED_V3: ${{ steps.api.outputs.v3-revision }}
+          EXPECTED_V4: ${{ needs.resolve-snapshot.outputs.v4_revision }}
+          PREPARED_V4: ${{ steps.api.outputs.v4-revision }}
+        run: |
+          if [[ -z "$EXPECTED_ID" || "$PREPARED_ID" != "$EXPECTED_ID" ]]; then
+            echo "::error::Prepared API reference snapshot $PREPARED_ID does not match the intended snapshot $EXPECTED_ID."
+            exit 1
+          fi
+          if [[ "$PREPARED_V3" != "$EXPECTED_V3" || "$PREPARED_V4" != "$EXPECTED_V4" ]]; then
+            echo "::error::Prepared API reference revisions do not match the requested commits."
+            exit 1
+          fi
 
       - name: Package API reference snapshot
         env:

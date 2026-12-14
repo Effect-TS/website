@@ -10,7 +10,8 @@
 # Prints one key=value line per decision, for $GITHUB_OUTPUT:
 #   snapshot          Snapshot tag to restore, empty for the latest
 #   force             Discard the Astro cache and pass --force to Alchemy
-#   compile           Compile API reference data for the website build
+#   compile           Compile API reference data for the website build, the
+#                     current channels or the API search index
 #   publish_channels  Render current API channels and publish them to R2
 #   search_scope      Mixedbread content scope to synchronize
 set -euo pipefail
@@ -49,9 +50,9 @@ if [[ -n "$snapshot" || "$force" == "true" ]]; then
 fi
 
 # The website renders current API pages unless R2 serves them, and then it
-# only needs compiled data to refresh R2.
+# only needs compiled data to refresh R2 or to index API pages for search.
 compile=$refresh_api
-if [[ "$remote" == "false" ]]; then
+if [[ "$remote" == "false" || "$search_scope" != "markdown" ]]; then
   compile=true
 fi
 

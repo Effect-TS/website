@@ -22,10 +22,13 @@ run-name: "Preview PR #${{ github.event.pull_request.number }} at ${{ github.eve
 # before the pull request is checked out. Neither persists Git credentials.
 #
 # Caches: pull_request_target runs in main's cache scope, which production
-# restores from, so this workflow only restores production's Astro cache for
-# the restored API reference snapshot and never saves one. The setup action
-# turns off setup-node's pnpm cache for pull_request_target, since it saves
-# in a post step.
+# restores from, so this workflow never saves a cache. prepare-api restores
+# the latest snapshot only when this checkout's generator built it; then the
+# only caches restored are that snapshot's compiled modules and production's
+# Astro cache for it. Otherwise prepare-api generates fresh data, which no
+# cache matches, so no cache is restored. The setup action turns off
+# setup-node's pnpm cache for pull_request_target, since it saves in a post
+# step.
 #
 # No branch filter, so cleanup also runs when a pull request is closed after
 # being retargeted away from main. Only pull requests to main deploy.
@@ -128,38 +131,30 @@ jobs:
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       # Pull requests that leave the generator alone preview the same API
-      # reference production serves, without generating it.
-      - name: Restore API reference snapshot
-        id: api-reference-snapshot
-        uses: ./.github/actions/restore-api-reference-snapshot
-        with:
-          match-generator: true
-
+      # reference production serves, without generating it. Read-only: this
+      # job runs pull request code in main's cache scope, so it saves no cache.
       - name: Prepare API reference
-        if: steps.api-reference-snapshot.outputs.restored != 'true'
-        uses: ./.github/actions/prepare-api-reference
+        id: api
+        uses: ./.github/actions/prepare-api
         with:
-          cache: true
-
-      - uses: ./.github/actions/compile-api-reference
-        with:
-          snapshot: ${{ steps.api-reference-snapshot.outputs.restored == 'true' && steps.api-reference-snapshot.outputs.tag || '' }}
+          mode: preview
 
       # Restore only, and only production's cache for the restored snapshot.
-      # A generated API reference matches no production cache, and a broader
+      # Generated API reference data matches no production cache, and a broader
       # prefix could match caches from other snapshots or older previews.
       - name: Restore Astro incremental build cache
-        if: steps.api-reference-snapshot.outputs.restored == 'true'
+        if: steps.api.outputs.source == 'snapshot'
         uses: actions/cache/restore@v5
         with:
           path: apps/web/.astro-cache
-          key: astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-${{ github.event.pull_request.base.sha }}
+          key: astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ github.event.pull_request.base.sha }}
           restore-keys: |
-            astro-incremental-${{ runner.os }}-${{ steps.api-reference-snapshot.outputs.tag }}-main-
+            astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-
 
       - name: Write public build inputs
         run: node apps/web/scripts/write-alchemy-build-input.mjs
         env:
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
           PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
           PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
 
@@ -167,6 +162,7 @@ jobs:
         run: vp exec alchemy deploy --stage "$STAGE" --yes
         env:
           STAGE: ${{ needs.authorize.outputs.stage }}
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           MXBAI_ADMIN_API_KEY: ${{ secrets.MXBAI_PREVIEW_ADMIN_API_KEY }}

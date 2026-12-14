@@ -1,11 +1,13 @@
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import type * as PlatformError from "effect/PlatformError"
-import type * as Artifacts from "./Artifacts.ts"
+import * as Artifacts from "./Artifacts.ts"
 import * as ApiReference from "./ApiReference.ts"
 import * as CompilationCache from "./CompilationCache.ts"
 import * as Dataset from "./Dataset.ts"
@@ -239,3 +241,28 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(Compiler, make).pipe(
   Layer.provide(Layer.mergeAll(Dataset.layer, Reflection.layer)),
 )
+
+/**
+ * Compile into a fresh store staged beside `output`, reading the existing
+ * output as the previous compilation, so only the verified entries this
+ * dataset uses are kept. The output is replaced only after compilation
+ * succeeds; on failure it is left as it was.
+ */
+export const compilePruned = Effect.fn("Compiler.compilePruned")(function* (
+  data: string,
+  output: string,
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const staging = yield* Artifacts.stageBeside(output, Artifacts.storeEntries)
+  const previous = (yield* fs.exists(output))
+    ? yield* Artifacts.makeLocal(output)
+    : undefined
+  const next = path.join(staging, "store")
+  yield* fs.makeDirectory(next)
+  const result = yield* Compiler.use((compiler) =>
+    compiler.compile({ data, previous }),
+  ).pipe(Effect.provide(layer.pipe(Layer.provide(Artifacts.layerLocal(next)))))
+  yield* Artifacts.swapDirectory(next, output, Artifacts.storeEntries)
+  return result
+}, Effect.scoped)
