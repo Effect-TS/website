@@ -30,6 +30,10 @@ after(() => {
 const PREVIEW = ".github/workflows/preview.yml"
 const PREPARE_API = ".github/actions/prepare-api/action.yml"
 const SETUP = ".github/actions/setup/action.yml"
+const CHECK = ".github/workflows/check.yml"
+const PRODUCTION = ".github/workflows/production.yml"
+const PUBLISH = ".github/workflows/publish.yml"
+const ARCHIVE = ".github/workflows/api-archive.yml"
 
 let count = 0
 // Copies .github, replaces each `from` (which must occur exactly once) with
@@ -212,6 +216,221 @@ void describe("check-workflow-invariants", () => {
         /without persist-credentials: false/,
       )
     })
+  })
+
+  void describe("deployment gate", () => {
+    void test("rejects a deploy that does not need the checks", () => {
+      rejects(
+        [{ file: PRODUCTION, from: "    needs: check\n", to: "" }],
+        /without needing a job that calls \.\/\.github\/workflows\/check\.yml/,
+      )
+    })
+
+    void test("rejects a deploy that can run after failed checks", () => {
+      rejects(
+        [
+          {
+            file: PRODUCTION,
+            from: "    needs: check\n",
+            to: "    needs: check\n    if: always()\n",
+          },
+        ],
+        /can deploy after failed checks/,
+      )
+    })
+
+    void test("rejects checks on a different revision than the deploy", () => {
+      rejects(
+        [
+          {
+            file: PRODUCTION,
+            from: "      website_ref: ${{ inputs.website_ref || github.sha }}",
+            to: "      website_ref: ${{ github.sha }}",
+          },
+        ],
+        /pass the same expression as website_ref/,
+      )
+    })
+
+    void test("rejects a check job that ignores the given revision", () => {
+      rejects(
+        [
+          {
+            file: CHECK,
+            from: "      - run: vp test",
+            to: "      - run: vp test\n      - uses: actions/checkout@v6",
+          },
+        ],
+        /jobs\.test: checks out something other than inputs\.website_ref/,
+      )
+    })
+
+    void describe("Check and Test jobs", () => {
+      const TEST_JOB = "  test:\n    name: Test\n"
+      const TEST_CHECKOUT = `${TEST_JOB}    runs-on: namespace-profile-linux-default
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+`
+      for (const [name, edit, pattern] of [
+        [
+          "a removed Test job",
+          {
+            from: TEST_JOB,
+            to: "  other:\n    name: Other\n",
+          },
+          /jobs\.test: must be the Test job that runs `vp test`/,
+        ],
+        [
+          "a no-op Check job",
+          {
+            from: "      - run: vp run check",
+            to: "      - run: echo skipped",
+          },
+          /jobs\.check: must check out .* and then run exactly `vp run check`/,
+        ],
+        [
+          "a test command that cannot fail",
+          { from: "      - run: vp test", to: "      - run: vp test || true" },
+          /jobs\.test: must check out .* and then run exactly `vp test`/,
+        ],
+        [
+          "a conditional test command",
+          {
+            from: "      - run: vp test",
+            to: "      - if: false\n        run: vp test",
+          },
+          /jobs\.test: must check out .* and then run exactly `vp test`/,
+        ],
+        [
+          "a conditional checkout",
+          { from: TEST_CHECKOUT, to: `${TEST_CHECKOUT}        if: false\n` },
+          /jobs\.test: must check out .* and then run exactly `vp test`/,
+        ],
+        [
+          "a test command before the checkout",
+          {
+            from: TEST_CHECKOUT,
+            to: `${TEST_CHECKOUT.replace("      - uses: actions/checkout@v6\n", "")}      - run: vp test\n      - uses: actions/checkout@v6\n`,
+          },
+          /jobs\.test: must check out .* and then run exactly `vp test`/,
+        ],
+        [
+          "a skippable Test job",
+          { from: TEST_JOB, to: `${TEST_JOB}    if: false\n` },
+          /jobs\.test: has an if:/,
+        ],
+        [
+          "a Check job that may fail",
+          {
+            from: "    name: Check\n",
+            to: "    name: Check\n    continue-on-error: true\n",
+          },
+          /jobs\.check: sets continue-on-error/,
+        ],
+        [
+          "a test step that may fail",
+          {
+            from: "      - run: vp test",
+            to: "      - continue-on-error: true\n        run: vp test",
+          },
+          /jobs\.test: sets continue-on-error/,
+        ],
+      ]) {
+        void test(`rejects ${name}`, () => {
+          rejects([{ file: CHECK, ...edit }], pattern)
+        })
+      }
+    })
+
+    void test("rejects checks that also run on push to main", () => {
+      rejects(
+        [
+          {
+            file: CHECK,
+            from: "  pull_request:\n",
+            to: "  push:\n    branches: [main]\n  pull_request:\n",
+          },
+        ],
+        /main is checked twice/,
+      )
+    })
+
+    void test("rejects checks that cancel a deployment's call", () => {
+      rejects(
+        [
+          {
+            file: CHECK,
+            from: "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+            to: "  cancel-in-progress: true",
+          },
+        ],
+        /cancel only pull_request runs/,
+      )
+    })
+  })
+
+  void describe("publish", () => {
+    void test("rejects a deploy call that follows a skipped publish only through always()", () => {
+      rejects(
+        [
+          {
+            file: PUBLISH,
+            from: "      !cancelled() &&\n      needs.resolve-snapshot.result == 'success' &&\n      needs.resolve-website-revision.result == 'success'\n    uses:",
+            to: "      always() &&\n      needs.resolve-snapshot.result == 'success' &&\n      needs.resolve-website-revision.result == 'success'\n    uses:",
+          },
+        ],
+        /jobs\.deploy-production: calls production\.yml without `!cancelled\(\) &&`/,
+      )
+    })
+
+    void test("rejects a deploy call with no condition after a skippable job", () => {
+      rejects(
+        [
+          {
+            file: PUBLISH,
+            from: "    if: >-\n      !cancelled() &&\n      needs.resolve-snapshot.result == 'success' &&\n      needs.resolve-website-revision.result == 'success'\n",
+            to: "",
+          },
+        ],
+        /jobs\.deploy-production: calls production\.yml without/,
+      )
+    })
+
+    void test("rejects a snapshot publish from any branch", () => {
+      rejects(
+        [
+          {
+            file: PUBLISH,
+            from: "    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-latest\n    outputs:",
+            to: "    runs-on: ubuntu-latest\n    outputs:",
+          },
+          {
+            file: PUBLISH,
+            from: "if: github.ref == 'refs/heads/main' && needs.",
+            to: "if: needs.",
+          },
+        ],
+        /jobs\.publish-snapshot: writes the repository without/,
+      )
+    })
+  })
+
+  void describe("queued concurrency", () => {
+    for (const [file, from] of [
+      [PRODUCTION, "      queue: max\n"],
+      [PUBLISH, "  queue: max\n"],
+      [ARCHIVE, "  queue: max\n"],
+    ]) {
+      void test(`rejects ${path.basename(file)} replacing a waiting run`, () => {
+        rejects(
+          [{ file, from, to: "" }],
+          /needs cancel-in-progress: false and queue: max/,
+        )
+      })
+    }
   })
 
   void test("rejects a preview run a new push does not cancel", () => {

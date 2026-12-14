@@ -12,9 +12,13 @@ on:
         required: true
 permissions:
   contents: read
+# Shares publish.yml's group, so archives and snapshots publish one at a time.
+# queue: max lets up to 100 runs wait, in the order they joined the queue;
+# see .github/actionlint.yaml.
 concurrency:
   group: publish-api-reference
   cancel-in-progress: false
+  queue: max
 jobs:
   archive:
     if: github.ref == 'refs/heads/main'

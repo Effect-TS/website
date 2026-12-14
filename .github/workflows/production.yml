@@ -1,8 +1,9 @@
 name: Production Deployment
 
 # Deploys the current origin/main revision. A push to main, a manual run and
-# the Publish workflow all run the same job, which decides once in the "Plan
-# deployment" step what to compile, render, force and index.
+# the Publish workflow all run the same jobs: check.yml checks the exact
+# revision, then deploy decides once in the "Plan deployment" step what to
+# compile, render, force and index.
 on:
   push:
     branches:
@@ -72,15 +73,27 @@ permissions:
   contents: read
 
 jobs:
+  # Only the Publish workflow passes website_ref; otherwise check and deploy
+  # the commit that triggered this run. Both jobs use the same expression.
+  check:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/check.yml
+    with:
+      website_ref: ${{ inputs.website_ref || github.sha }}
+
   deploy:
+    needs: check
     runs-on: ubuntu-latest
     environment: Production
+    # queue: max lets up to 100 deployments (a rollback, an API snapshot) wait
+    # instead of the newest replacing the one waiting. They start in the order
+    # they joined the queue, not the order they were dispatched. actionlint
+    # 1.7.12 does not know the key yet; see .github/actionlint.yaml.
     concurrency:
       group: production
       cancel-in-progress: false
+      queue: max
     env:
-      # Only the Publish workflow passes website_ref; otherwise deploy the
-      # commit that triggered this run.
       WEBSITE_REVISION: ${{ inputs.website_ref || github.sha }}
       API_REFERENCE_REMOTE: ${{ vars.API_REFERENCE_REMOTE }}
       PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
@@ -91,8 +104,12 @@ jobs:
           ref: ${{ env.WEBSITE_REVISION }}
           fetch-depth: 0
 
+      # Runs once the job leaves the production queue, so a run that waited
+      # behind a newer main revision fails here instead of rolling it back.
       - name: Validate website revision
         shell: bash
+        env:
+          API_REFERENCE_SNAPSHOT: ${{ inputs.api_reference_snapshot }}
         run: |
           if [[ ! "$WEBSITE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Website revision must be a full lowercase commit SHA."
@@ -105,6 +122,16 @@ jobs:
           git fetch origin main --no-tags
           if [[ "$WEBSITE_REVISION" != "$(git rev-parse origin/main)" ]]; then
             echo "::error::Deployments must use the current origin/main revision."
+            # A deploy of the newer main revision does not republish a pinned
+            # snapshot's API channels or search index, so that takes a manual
+            # retry. Only print the tag once it has the published tag format.
+            if [[ "$API_REFERENCE_SNAPSHOT" =~ ^api-reference-[0-9a-f]{64}$ ]]; then
+              echo "::error::This run pinned API reference snapshot $API_REFERENCE_SNAPSHOT, which is not deployed."
+              echo "To deploy it, run Production Deployment on main with the same snapshot and API search:"
+              echo "  gh workflow run production.yml --ref main -f api_reference_snapshot=$API_REFERENCE_SNAPSHOT -f mixedbread_scope=api-reference"
+            elif [[ -n "$API_REFERENCE_SNAPSHOT" ]]; then
+              echo "::error::This run pinned an API reference snapshot with an invalid tag, which is not deployed."
+            fi
             exit 1
           fi
 

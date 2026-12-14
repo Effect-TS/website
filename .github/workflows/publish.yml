@@ -17,12 +17,19 @@ on:
 permissions:
   contents: read
 
+# Every event waits its turn: queue: max lets up to 100 runs wait instead of
+# the newest replacing the one waiting. They start in the order they joined
+# the queue, not the order they were dispatched. actionlint 1.7.12 does not
+# know the key yet; see .github/actionlint.yaml.
 concurrency:
   group: publish-api-reference
   cancel-in-progress: false
+  queue: max
 
 jobs:
+  # repository_dispatch always runs on main; a manual run must too.
   resolve-snapshot:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       snapshot_tag: ${{ steps.snapshot.outputs.tag }}
@@ -58,7 +65,7 @@ jobs:
 
   publish-snapshot:
     needs: resolve-snapshot
-    if: needs.resolve-snapshot.outputs.published != 'true'
+    if: github.ref == 'refs/heads/main' && needs.resolve-snapshot.outputs.published != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -127,9 +134,17 @@ jobs:
             --generator "$GENERATOR_HASH" \
             --expected-id "$SNAPSHOT_ID"
 
+  # publish-snapshot is skipped when the snapshot already exists. A skipped
+  # need skips every job after it, transitively, so this job and
+  # deploy-production state when to continue. !cancelled(), unlike always(),
+  # stops on cancellation.
   resolve-website-revision:
     needs: [resolve-snapshot, publish-snapshot]
-    if: always() && needs.resolve-snapshot.result == 'success' && (needs.publish-snapshot.result == 'success' || needs.publish-snapshot.result == 'skipped')
+    if: >-
+      !cancelled() &&
+      needs.resolve-snapshot.result == 'success' &&
+      (needs.publish-snapshot.result == 'success' ||
+      (needs.publish-snapshot.result == 'skipped' && needs.resolve-snapshot.outputs.published == 'true'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -144,6 +159,10 @@ jobs:
 
   deploy-production:
     needs: [resolve-snapshot, resolve-website-revision]
+    if: >-
+      !cancelled() &&
+      needs.resolve-snapshot.result == 'success' &&
+      needs.resolve-website-revision.result == 'success'
     uses: ./.github/workflows/production.yml
     with:
       website_ref: ${{ needs.resolve-website-revision.outputs.revision }}

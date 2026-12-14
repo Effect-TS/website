@@ -210,6 +210,71 @@ for (const [file, workflow] of workflows) {
   }
 }
 
+const CHECK_WORKFLOW = "./.github/workflows/check.yml"
+const PRODUCTION_WORKFLOW = "./.github/workflows/production.yml"
+const MAIN_ONLY = "github.ref == 'refs/heads/main'"
+// Groups whose waiting runs (API events, rollbacks) must never be replaced.
+const QUEUED_GROUPS = new Set(["production", "publish-api-reference"])
+
+const needsOf = (job) =>
+  job.needs === undefined ? [] : [job.needs].flat().map(String)
+const clauses = (value) =>
+  value === undefined ? [] : splitTopLevel(condition(value), "&&")
+const normalize = (value) => String(value ?? "").replace(/\s+/g, "")
+
+// True when the job, or a job it needs transitively, runs only on main.
+const restrictedToMain = (workflow, id, seen = new Set()) => {
+  if (seen.has(id)) {
+    return false
+  }
+  seen.add(id)
+  const job = workflow.jobs?.[id] ?? {}
+  return (
+    clauses(job.if).includes(MAIN_ONLY) ||
+    needsOf(job).some((need) => restrictedToMain(workflow, need, seen))
+  )
+}
+
+// 9. A prod deploy needs a job that calls check.yml with the revision the
+// deploy checks out, and runs only when that job passed.
+const checkGate = (job, workflow, where, steps) => {
+  const checkout = steps.find(
+    (entry) => entry.origin.length === 0 && uses(entry, "actions/checkout@"),
+  )
+  let revision = String(checkout?.step.with?.ref ?? "")
+  const fromEnv = /^\$\{\{\s*env\.(\w+)\s*\}\}$/.exec(revision.trim())
+  if (fromEnv) {
+    revision = job.env?.[fromEnv[1]] ?? ""
+  }
+  const gates = needsOf(job).filter(
+    (need) => workflow.jobs?.[need]?.uses === CHECK_WORKFLOW,
+  )
+  if (gates.length === 0) {
+    fail(
+      where,
+      `deploys --stage prod without needing a job that calls ${CHECK_WORKFLOW}`,
+    )
+  }
+  for (const gate of gates) {
+    const checked = workflow.jobs[gate].with?.website_ref
+    if (revision === "" || normalize(checked) !== normalize(revision)) {
+      fail(
+        where,
+        `deploys ${revision || "the default checkout"} but jobs.${gate} checks ${checked ?? "the default checkout"}; pass the same expression as website_ref`,
+      )
+    }
+    if (
+      job.if !== undefined &&
+      !clauses(job.if).includes(`needs.${gate}.result == 'success'`)
+    ) {
+      fail(
+        where,
+        `has an if: without top-level \`needs.${gate}.result == 'success'\`, so it can deploy after failed checks`,
+      )
+    }
+  }
+}
+
 const isProduction = (job) =>
   job.environment === "Production" || job.environment?.name === "Production"
 
@@ -256,11 +321,14 @@ for (const { file, id, job, workflow, where, steps, triggers } of jobs) {
     /deploy --stage prod\b|"?--stage"?\s+"?prod\b/.test(runText(entry)),
   )
   const deploysProduction = deployIndex !== -1
-  const publishesApiReference = steps.some((entry) =>
-    /api-reference\s+(publish-render|snapshot\s+publish)\b/.test(
-      runText(entry),
-    ),
+  const snapshotPublish = steps.some((entry) =>
+    /api-reference\s+snapshot\s+publish\b/.test(runText(entry)),
   )
+  const publishesApiReference =
+    snapshotPublish ||
+    steps.some((entry) =>
+      /api-reference\s+publish-render\b/.test(runText(entry)),
+    )
   const usesR2 =
     /R2_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)|API_REFERENCE_REMOTE/.test(
       text(job) + steps.map((entry) => text(entry.step)).join(""),
@@ -288,15 +356,8 @@ for (const { file, id, job, workflow, where, steps, triggers } of jobs) {
     if (!isProduction(job)) {
       fail(where, "deploys --stage prod outside the Production environment")
     }
-    const concurrency = job.concurrency ?? workflow.concurrency
-    if (
-      concurrency?.group !== "production" ||
-      concurrency["cancel-in-progress"] !== false
-    ) {
-      fail(
-        where,
-        "deploys --stage prod without concurrency { group: production, cancel-in-progress: false }",
-      )
+    if ((job.concurrency ?? workflow.concurrency)?.group !== "production") {
+      fail(where, "deploys --stage prod outside concurrency group production")
     }
     if (
       !steps
@@ -308,14 +369,12 @@ for (const { file, id, job, workflow, where, steps, triggers } of jobs) {
         "deploys --stage prod without first checking the revision is origin/main",
       )
     }
+    checkGate(job, workflow, where, steps)
   }
 
   // 7. Snapshots publish in the publish-api-reference group; rendered pages
   // publish from Production, on main.
   if (publishesApiReference) {
-    const snapshotPublish = steps.some((entry) =>
-      /api-reference\s+snapshot\s+publish\b/.test(runText(entry)),
-    )
     if (snapshotPublish) {
       if (
         (job.concurrency ?? workflow.concurrency)?.group !==
@@ -342,6 +401,38 @@ for (const { file, id, job, workflow, where, steps, triggers } of jobs) {
           "publishes rendered API pages without restricting the job to main",
         )
       }
+    }
+  }
+
+  // 10. Repository writes and snapshot publishes run only on main.
+  const writesContents =
+    job.permissions === "write-all" || job.permissions?.contents === "write"
+  if ((writesContents || snapshotPublish) && !restrictedToMain(workflow, id)) {
+    fail(
+      where,
+      `writes the repository without \`${MAIN_ONLY}\` as a top-level clause of its if: or a needed job's`,
+    )
+  }
+
+  // 11. A call to production.yml after jobs that may be skipped states when
+  // to continue: a skipped need otherwise skips it, and always() would also
+  // deploy after a cancellation.
+  if (job.uses === PRODUCTION_WORKFLOW && needsOf(job).length > 0) {
+    const own = clauses(job.if)
+    const missing = needsOf(job).filter(
+      (need) => !own.includes(`needs.${need}.result == 'success'`),
+    )
+    if (!own.includes("!cancelled()") || /always\(\)/.test(String(job.if))) {
+      fail(
+        where,
+        "calls production.yml without `!cancelled() &&` (and no always()) in its if:",
+      )
+    }
+    if (missing.length > 0) {
+      fail(
+        where,
+        `calls production.yml without top-level ${missing.map((need) => `needs.${need}.result == 'success'`).join(", ")}`,
+      )
     }
   }
 
@@ -412,6 +503,112 @@ for (const { file, id, job, workflow, where, steps, triggers } of jobs) {
           `${name} can save a package cache; turn off cache and package-manager-cache with \`${NOT_PULL_REQUEST_TARGET} &&\``,
         )
       }
+    }
+  }
+}
+
+// 12. Deployments and publications queue rather than replace each other.
+for (const [file, workflow] of workflows) {
+  const scopes = [
+    ["", workflow.concurrency],
+    ...Object.entries(workflow.jobs ?? {}).map(([id, job]) => [
+      ` jobs.${id}`,
+      job.concurrency,
+    ]),
+  ]
+  for (const [scope, concurrency] of scopes) {
+    if (
+      QUEUED_GROUPS.has(concurrency?.group) &&
+      (concurrency["cancel-in-progress"] !== false ||
+        concurrency.queue !== "max")
+    ) {
+      fail(
+        `${workflowDir}/${file}${scope}`,
+        `concurrency group ${concurrency.group} needs cancel-in-progress: false and queue: max`,
+      )
+    }
+  }
+}
+
+// 13. check.yml, the deployment gate, checks out the revision it is given,
+// and pushes reach it only through a deployment, so main runs once. Its Check
+// and Test jobs always check out that revision and then run their command,
+// and nothing in the gate may fail without failing it.
+const GATE_CHECKOUT = "${{ inputs.website_ref }}"
+const GATE_JOBS = {
+  check: ["Check", "vp run check"],
+  test: ["Test", "vp test"],
+}
+const gateFile = path.basename(CHECK_WORKFLOW)
+const gate = workflows.get(gateFile)
+if (gate !== undefined) {
+  const where = `${workflowDir}/${gateFile}`
+  const on = gate.on ?? gate[true] ?? {}
+  if (triggersOf(gate).includes("push")) {
+    fail(
+      where,
+      "runs on push as well as from production.yml, so main is checked twice",
+    )
+  }
+  if (on.workflow_call?.inputs?.website_ref?.required !== true) {
+    fail(where, "needs a required workflow_call input website_ref")
+  }
+  const cancel = gate.concurrency?.["cancel-in-progress"]
+  if (
+    cancel !== false &&
+    normalize(cancel) !==
+      normalize("${{ github.event_name == 'pull_request' }}")
+  ) {
+    fail(
+      where,
+      "may cancel a run a deployment is waiting on; cancel only pull_request runs",
+    )
+  }
+  const gateJobs = jobs.filter((entry) => entry.file === gateFile)
+  for (const { job, where: jobWhere, steps } of gateJobs) {
+    if (
+      steps.some(
+        (entry) =>
+          uses(entry, "actions/checkout@") &&
+          normalize(entry.step.with?.ref) !== normalize(GATE_CHECKOUT),
+      )
+    ) {
+      fail(jobWhere, "checks out something other than inputs.website_ref")
+    }
+    if (
+      job["continue-on-error"] !== undefined ||
+      steps.some((entry) => entry.step["continue-on-error"] !== undefined)
+    ) {
+      fail(jobWhere, "sets continue-on-error, so it can pass after a failure")
+    }
+  }
+  // Steps of the job itself (not inlined from an action) with no if:.
+  const required = (entry) =>
+    entry.origin.length === 0 && entry.conditions.length === 0
+  for (const [id, [name, command]] of Object.entries(GATE_JOBS)) {
+    const jobWhere = `${where} jobs.${id}`
+    const found = gateJobs.find((entry) => entry.id === id)
+    if (found?.job.name !== name) {
+      fail(jobWhere, `must be the ${name} job that runs \`${command}\``)
+      continue
+    }
+    if (found.job.if !== undefined) {
+      fail(jobWhere, "has an if:, so the gate can pass with it skipped")
+    }
+    const checkout = found.steps.findIndex(
+      (entry) =>
+        required(entry) &&
+        uses(entry, "actions/checkout@") &&
+        normalize(entry.step.with?.ref) === normalize(GATE_CHECKOUT),
+    )
+    const run = found.steps.findIndex(
+      (entry) => required(entry) && runText(entry).trim() === command,
+    )
+    if (checkout === -1 || run < checkout) {
+      fail(
+        jobWhere,
+        `must check out ${GATE_CHECKOUT} and then run exactly \`${command}\`, both without an if:`,
+      )
     }
   }
 }
