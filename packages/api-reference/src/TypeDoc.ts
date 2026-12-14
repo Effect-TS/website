@@ -117,6 +117,9 @@ function typeNode(type: Schema.Codec<unknown>, node: Schema.Codec<unknown>) {
       parameter: Schema.String,
       parameterType: type,
       templateType: type,
+      nameType: Schema.optionalKey(type),
+      optionalModifier: Schema.optionalKey(Schema.Literals(["+", "-"])),
+      readonlyModifier: Schema.optionalKey(Schema.Literals(["+", "-"])),
     }),
   ])
 }
