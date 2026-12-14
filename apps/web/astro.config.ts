@@ -1,5 +1,6 @@
 import { apiRoutes, apiDelivery } from "./src/features/api-reference/routes"
 import { apiReferencePlugin } from "./src/features/api-reference/plugin"
+import { apiReferenceLinkVerification } from "./src/features/api-reference/link-verification"
 import mdx from "@astrojs/mdx"
 import react from "@astrojs/react"
 import tailwindcss from "@tailwindcss/vite"
@@ -141,6 +142,7 @@ const config = defineConfig({
     react(),
     mdx(),
     incrementalBuildReport(),
+    apiReferenceLinkVerification(),
     {
       name: "posthog-ingest-proxy",
       hooks: {

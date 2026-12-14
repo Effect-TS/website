@@ -38,15 +38,15 @@ export default {
     ],
   },
   integrations: [
-    ...(web.integrations ?? [])
-      .flat()
-      .filter(
-        (plugin) =>
-          plugin &&
-          plugin.name !== "posthog-ingest-proxy" &&
-          plugin.name !== "api-delivery" &&
-          plugin.name !== "api-pages",
-      ),
+    ...(web.integrations ?? []).flat().filter(
+      (plugin) =>
+        plugin &&
+        plugin.name !== "posthog-ingest-proxy" &&
+        plugin.name !== "api-delivery" &&
+        plugin.name !== "api-pages" &&
+        // Its callers verify the rendered channels themselves.
+        plugin.name !== "api-reference-link-verification",
+    ),
     apiRoutes(release),
     {
       name: "api-renderer",
