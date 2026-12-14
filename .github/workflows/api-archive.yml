@@ -25,6 +25,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: Production
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup
@@ -47,25 +48,10 @@ jobs:
           test -n "$API_REFERENCE_DATASET"
           vp -C apps/web exec astro build --root api-renderer
       - name: Publish verified archive
-        id: publish
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           API_REFERENCE_BUCKET: ${{ vars.API_REFERENCE_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           API_REFERENCE_RELEASE: ${{ inputs.release }}
-        run: |
-          render=$(vp exec api-reference publish-render --data apps/web/dist-api --version "v${API_REFERENCE_RELEASE%%.*}")
-          echo "$render"
-          echo "render=$render" >> "$GITHUB_OUTPUT"
-      # Inputs are untrusted text; the script prints anything unexpected as
-      # "invalid" rather than as Markdown.
-      - name: Summarize archive
-        continue-on-error: true
-        if: ${{ !cancelled() }}
-        env:
-          SNAPSHOT: ${{ inputs.snapshot }}
-          RELEASE: ${{ inputs.release }}
-          RENDER: ${{ steps.publish.outputs.render }}
-          OUTCOME: ${{ steps.publish.outcome }}
-        run: node .github/scripts/workflow-summary.mjs archive
+        run: vp exec api-reference publish-render --data apps/web/dist-api --version "v${API_REFERENCE_RELEASE%%.*}"

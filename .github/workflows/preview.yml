@@ -141,18 +141,25 @@ jobs:
         with:
           mode: preview
 
-      # Restore only, and only production's cache for the restored snapshot.
-      # Generated API reference data matches no production cache, and a broader
-      # prefix could match caches from other snapshots or older previews.
+      # Restore only, and only production's cache for the restored snapshot
+      # (base revision first, then any earlier main revision for the same tag;
+      # no legacy fallback). Generated API reference data matches no production
+      # cache.
       - name: Restore Astro incremental build cache
         id: astro-cache
         if: steps.api.outputs.source == 'snapshot'
+        continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: apps/web/.astro-cache
-          key: astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ github.event.pull_request.base.sha }}
+          key: astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ github.event.pull_request.base.sha }}
           restore-keys: |
-            astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-
+            astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ github.event.pull_request.base.sha }}-
+            astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-
+
+      - name: Discard failed Astro cache restore
+        if: steps.astro-cache.outcome == 'failure'
+        run: rm -rf apps/web/.astro-cache
 
       - name: Write public build inputs
         run: node apps/web/scripts/write-alchemy-build-input.mjs
@@ -164,7 +171,6 @@ jobs:
       # The build fails here when generated API reference links are broken
       # (the api-reference-link-verification Astro integration).
       - name: Deploy Cloudflare preview
-        id: deploy
         run: vp exec alchemy deploy --stage "$STAGE" --yes
         env:
           STAGE: ${{ needs.authorize.outputs.stage }}
@@ -183,26 +189,6 @@ jobs:
           PULL_REQUEST: ${{ github.event.pull_request.number }}
           WEBSITE_REVISION: ${{ github.event.pull_request.head.sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Only numbers, SHAs, validated tags and step outcomes: no pull request
-      # text and no secrets. prepare-api reports its own API metrics.
-      - name: Summarize preview
-        if: always() && steps.verify.outputs.verified == 'true'
-        continue-on-error: true
-        env:
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          MODE: ${{ needs.authorize.outputs.mode }}
-          API_SOURCE: ${{ steps.api.outputs.source }}
-          API_TAG: ${{ steps.api.outputs.tag }}
-          CACHE_OUTCOME: ${{ steps.astro-cache.outcome }}
-          CACHE_HIT: ${{ steps.astro-cache.outputs.cache-hit }}
-          CACHE_MATCHED: ${{ steps.astro-cache.outputs.cache-matched-key != '' }}
-          SEARCH_CHANGED: ${{ steps.search-changes.outputs.changed }}
-          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
-          DIST_DIR: apps/web/dist/client
-        run: node .github/scripts/workflow-summary.mjs preview
 
       # alchemy.run.ts only comments on success. Skipped and denied runs never
       # start this job, cancelled runs are not failures, and refused runs fail

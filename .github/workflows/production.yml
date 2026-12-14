@@ -114,6 +114,7 @@ jobs:
     permissions:
       contents: read
       deployments: write
+    timeout-minutes: 45
     # queue: max lets up to 100 deployments (a rollback, an API snapshot) wait
     # instead of the newest replacing the one waiting. They start in the order
     # they joined the queue, not the order they were dispatched. actionlint
@@ -159,10 +160,12 @@ jobs:
             # Publish started would be undone without the base check, so it
             # reruns the whole Publish run (github.run_id is the caller's),
             # which pairs with the snapshot active then.
-            if [[ -n "$API_REFERENCE_BASE" ]]; then
+            if [[ "$API_REFERENCE_BASE" =~ ^api-reference-[0-9a-f]{64}$ ]]; then
               echo "::error::This run pinned API reference snapshot ${API_REFERENCE_SNAPSHOT:-?}, paired with $API_REFERENCE_BASE, which is not deployed."
               echo "Do not pin it directly. Re-run all jobs of this Publish run so it pairs with the current active snapshot:"
               echo "  gh run rerun $GITHUB_RUN_ID --repo $GITHUB_REPOSITORY"
+            elif [[ -n "$API_REFERENCE_BASE" ]]; then
+              echo "::error::This run pinned an API reference snapshot with an invalid base, which is not deployed."
             elif [[ "$API_REFERENCE_SNAPSHOT" =~ ^api-reference-[0-9a-f]{64}$ ]]; then
               echo "::error::This run pinned API reference snapshot $API_REFERENCE_SNAPSHOT, which is not deployed."
               echo "To deploy it, run Production Deployment on main with the same snapshot and API search:"
@@ -214,24 +217,26 @@ jobs:
           snapshot: ${{ steps.plan.outputs.tag }}
           compile: ${{ steps.plan.outputs.compile }}
 
-      # The snapshot comes first in the key, so a build only reuses a cache
-      # rendered from the same API reference data, and a deploy of a new
-      # snapshot saves its own cache instead of colliding with the earlier
-      # deploy of the commit. A new snapshot renders cold.
+      # Versioned namespace with unique save keys lets forced rebuilds refresh
+      # the cache for the same snapshot and revision; restore-keys match the
+      # newest cache for this revision first, then any earlier main revision
+      # for the same snapshot (no cross-tag or legacy fallback).
       - name: Restore Astro incremental build cache
         id: astro-cache
         if: steps.plan.outputs.deploy == 'true' && steps.plan.outputs.force != 'true'
+        continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: apps/web/.astro-cache
-          key: astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
+          key: astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-
+            astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}-
+            astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-
 
       # Alchemy's --force re-runs the resource, while deleting this directory
       # forces Astro to re-render every prerendered page during that build.
       - name: Discard Astro incremental build cache
-        if: steps.plan.outputs.deploy == 'true' && steps.plan.outputs.force == 'true'
+        if: steps.plan.outputs.deploy == 'true' && (steps.plan.outputs.force == 'true' || steps.astro-cache.outcome == 'failure')
         shell: bash
         run: rm -rf apps/web/.astro-cache
 
@@ -247,7 +252,6 @@ jobs:
           vp -C apps/web exec astro build --root api-renderer
 
       - name: Publish current API channels
-        id: publish-channels
         if: steps.plan.outputs.publish_channels == 'true'
         shell: bash
         env:
@@ -314,7 +318,6 @@ jobs:
       # job redeploys and records the same tag, which is idempotent; a paired
       # rerun that finds its own tag active passes the base check.
       - name: Record active API reference snapshot
-        id: record
         if: steps.plan.outputs.record_active == 'true' && steps.deploy.outcome == 'success'
         shell: bash
         env:
@@ -328,15 +331,22 @@ jobs:
           fi
           vp exec api-reference snapshot record-active --repository "$GITHUB_REPOSITORY" --tag "$TAG" --website-revision "$WEBSITE_REVISION"
 
-      # Without a build, the cache directory is still the one restored above,
-      # which may belong to another snapshot.
+      # Without a build, the cache directory is still the one restored above.
+      # Skip saving when a non-forced deploy already restored this revision's
+      # cache. Unique keys let forced rebuilds publish a newer entry.
       - name: Save Astro incremental build cache
-        id: save-cache
-        if: success() && steps.deploy.outcome == 'success' && steps.build-output.outputs.built == 'true' && hashFiles('apps/web/.astro-cache/incremental-build.json') != ''
+        if: >-
+          success() &&
+          steps.deploy.outcome == 'success' &&
+          steps.build-output.outputs.built == 'true' &&
+          (steps.plan.outputs.force == 'true' ||
+          !startsWith(steps.astro-cache.outputs.cache-matched-key, format('astro-incremental-v2-{0}-{1}-main-{2}-', runner.os, steps.api.outputs.tag, env.WEBSITE_REVISION))) &&
+          hashFiles('apps/web/.astro-cache/incremental-build.json') != ''
+        continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: apps/web/.astro-cache
-          key: astro-incremental-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}
+          key: astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # A failure leaves production serving the deployed site with stale
       # search. The retry it prints only re-synchronizes, for this website
@@ -364,27 +374,21 @@ jobs:
           fi
 
       # Only validated values and step outcomes, never secrets or free text.
-      # The script validates them again and prints the search retry only for a
-      # well-formed revision and scope.
       - name: Summarize deployment
-        if: always()
+        if: always() && steps.plan.outcome == 'success'
         continue-on-error: true
+        shell: bash
         env:
-          DEPLOY_PLANNED: ${{ steps.plan.outputs.deploy }}
-          PLAN_OUTCOME: ${{ steps.plan.outcome }}
-          PINNED: ${{ steps.plan.outputs.snapshot }}
-          FORCE: ${{ steps.plan.outputs.force }}
-          PRIOR_SOURCE: ${{ steps.active.outputs.source }}
-          PRIOR_TAG: ${{ steps.active.outputs.tag }}
-          TARGET_TAG: ${{ steps.plan.outputs.tag }}
-          CACHE_OUTCOME: ${{ steps.astro-cache.outcome }}
-          CACHE_HIT: ${{ steps.astro-cache.outputs.cache-hit }}
-          CACHE_MATCHED: ${{ steps.astro-cache.outputs.cache-matched-key != '' }}
-          CACHE_SAVE_OUTCOME: ${{ steps.save-cache.outcome }}
-          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
-          BUILT: ${{ steps.build-output.outputs.built }}
-          CHANNELS_OUTCOME: ${{ steps.publish-channels.outcome }}
-          RECORD_OUTCOME: ${{ steps.record.outcome }}
+          DEPLOY: ${{ steps.plan.outputs.deploy }}
+          TAG: ${{ steps.plan.outputs.tag }}
           SEARCH_SCOPE: ${{ steps.plan.outputs.search_scope }}
           SEARCH_OUTCOME: ${{ steps.search.outcome }}
-        run: node .github/scripts/workflow-summary.mjs production
+        run: |
+          mode="search-only retry"
+          if [[ "$DEPLOY" == true ]]; then mode=deploy; fi
+          tag=invalid
+          if [[ "$TAG" =~ ^api-reference-[0-9a-f]{64}$ ]]; then tag="\`$TAG\`"; fi
+          echo "- Production $mode: snapshot $tag" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SEARCH_OUTCOME" == failure && "$WEBSITE_REVISION" =~ ^[0-9a-f]{40}$ && "$SEARCH_SCOPE" =~ ^(markdown|api-reference|all)$ ]]; then
+            echo "- Search (\`$SEARCH_SCOPE\`) failed; retry without redeploying: \`gh workflow run production.yml --ref main -f search_only_revision=$WEBSITE_REVISION -f mixedbread_scope=$SEARCH_SCOPE\`" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -32,6 +32,8 @@ concurrency:
 
 jobs:
   # repository_dispatch always runs on main; a manual run must too.
+  # Captures live main once so generation, packaging and deployment all use
+  # the exact same website revision, including on reruns.
   # deployments: read reads the active snapshot marker.
   resolve-snapshot:
     if: github.ref == 'refs/heads/main'
@@ -39,7 +41,9 @@ jobs:
     permissions:
       contents: read
       deployments: read
+    timeout-minutes: 15
     outputs:
+      website_revision: ${{ steps.checkout.outputs.commit }}
       snapshot_tag: ${{ steps.snapshot.outputs.tag }}
       snapshot_id: ${{ steps.snapshot.outputs.id }}
       generator: ${{ steps.snapshot.outputs.generator }}
@@ -48,7 +52,11 @@ jobs:
       v3_revision: ${{ steps.snapshot.outputs.v3 }}
       v4_revision: ${{ steps.snapshot.outputs.v4 }}
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out live main
+        id: checkout
+        uses: actions/checkout@v6
+        with:
+          ref: main
 
       - name: Install dependencies
         uses: ./.github/actions/setup
@@ -72,86 +80,28 @@ jobs:
             --v3 "$V3_REVISION" \
             --v4 "$V4_REVISION" >> "$GITHUB_OUTPUT"
 
-      # Without a marker, production serves the newest release, so writing
-      # one here would switch it even if the deploy below fails. The first
-      # release (none yet) and a re-deploy of an existing one write nothing.
-      - name: Require an active snapshot marker
-        id: marker
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISHED: ${{ steps.snapshot.outputs.published }}
-        run: |
-          vp exec api-reference snapshot active --allow-empty --repository "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/active"
-          source=$(sed -n 's/^source=//p' "$RUNNER_TEMP/active")
-          case "$source" in
-            marker | none) ;;
-            latest)
-              if [[ "$PUBLISHED" != true ]]; then
-                echo "::error::API reference snapshots exist, but production has not recorded which one it serves. Run Production Deployment on main once, then run this workflow again."
-                echo "  gh workflow run production.yml --ref main"
-                exit 1
-              fi
-              ;;
-            *)
-              echo "::error::Unexpected active API reference snapshot source '$source'."
-              exit 1
-              ;;
-          esac
-
-      - name: Summarize snapshot decision
-        continue-on-error: true
-        if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
-        env:
-          EVENT_CHANNEL: ${{ github.event.client_payload.channel }}
-          TAG: ${{ steps.snapshot.outputs.tag }}
-          PUBLISHED: ${{ steps.snapshot.outputs.published }}
-          BASE: ${{ steps.snapshot.outputs.base }}
-          V3_REVISION: ${{ steps.snapshot.outputs.v3 }}
-          V4_REVISION: ${{ steps.snapshot.outputs.v4 }}
-          GENERATOR: ${{ steps.snapshot.outputs.generator }}
-          ACTIVE_FILE: ${{ runner.temp }}/active
-          MARKER: ${{ steps.marker.outcome }}
-        run: node .github/scripts/workflow-summary.mjs snapshot
-
   publish-snapshot:
     needs: resolve-snapshot
     if: github.ref == 'refs/heads/main' && needs.resolve-snapshot.outputs.published != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-snapshot.outputs.website_revision }}
 
       - name: Install dependencies
         uses: ./.github/actions/setup
 
       # Generates from the exact commits, never from a cache.
       - name: Prepare API reference
-        id: api
         uses: ./.github/actions/prepare-api
         with:
           mode: publish
           v3-revision: ${{ needs.resolve-snapshot.outputs.v3_revision }}
           v4-revision: ${{ needs.resolve-snapshot.outputs.v4_revision }}
-
-      - name: Check prepared snapshot
-        env:
-          EXPECTED_ID: ${{ needs.resolve-snapshot.outputs.snapshot_id }}
-          PREPARED_ID: ${{ steps.api.outputs.snapshot-id }}
-          EXPECTED_V3: ${{ needs.resolve-snapshot.outputs.v3_revision }}
-          PREPARED_V3: ${{ steps.api.outputs.v3-revision }}
-          EXPECTED_V4: ${{ needs.resolve-snapshot.outputs.v4_revision }}
-          PREPARED_V4: ${{ steps.api.outputs.v4-revision }}
-        run: |
-          if [[ -z "$EXPECTED_ID" || "$PREPARED_ID" != "$EXPECTED_ID" ]]; then
-            echo "::error::Prepared API reference snapshot $PREPARED_ID does not match the intended snapshot $EXPECTED_ID."
-            exit 1
-          fi
-          if [[ "$PREPARED_V3" != "$EXPECTED_V3" || "$PREPARED_V4" != "$EXPECTED_V4" ]]; then
-            echo "::error::Prepared API reference revisions do not match the requested commits."
-            exit 1
-          fi
 
       - name: Package API reference snapshot
         env:
@@ -159,6 +109,7 @@ jobs:
           SNAPSHOT_ID: ${{ needs.resolve-snapshot.outputs.snapshot_id }}
           V3_REVISION: ${{ needs.resolve-snapshot.outputs.v3_revision }}
           V4_REVISION: ${{ needs.resolve-snapshot.outputs.v4_revision }}
+          WEBSITE_REVISION: ${{ needs.resolve-snapshot.outputs.website_revision }}
         run: |
           vp exec api-reference snapshot package \
             --data apps/web/.data/api-reference \
@@ -166,11 +117,10 @@ jobs:
             --v3 "$V3_REVISION" \
             --v4 "$V4_REVISION" \
             --generator "$GENERATOR_HASH" \
-            --website-revision "$GITHUB_SHA" \
+            --website-revision "$WEBSITE_REVISION" \
             --expected-id "$SNAPSHOT_ID"
 
       - name: Publish API reference snapshot
-        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           V3_REVISION: ${{ needs.resolve-snapshot.outputs.v3_revision }}
@@ -186,58 +136,25 @@ jobs:
             --generator "$GENERATOR_HASH" \
             --expected-id "$SNAPSHOT_ID"
 
-      - name: Summarize publication
-        continue-on-error: true
-        if: ${{ !cancelled() }}
-        env:
-          TAG: ${{ needs.resolve-snapshot.outputs.snapshot_tag }}
-          OUTCOME: ${{ steps.publish.outcome }}
-        run: node .github/scripts/workflow-summary.mjs publication
-
   # publish-snapshot is skipped when the snapshot already exists. A skipped
-  # need skips every job after it, transitively, so this job and
-  # deploy-production state when to continue. !cancelled(), unlike always(),
-  # stops on cancellation.
-  resolve-website-revision:
+  # need skips dependent jobs unless if: handles it; !cancelled(), unlike
+  # always(), stops on cancellation. A called workflow gets at most these
+  # permissions; production's deploy job needs deployments: write to record the
+  # active snapshot. base makes production refuse the deploy if the snapshot it
+  # paired with is no longer active, for example after a rollback.
+  deploy-production:
     needs: [resolve-snapshot, publish-snapshot]
     if: >-
       !cancelled() &&
       needs.resolve-snapshot.result == 'success' &&
       (needs.publish-snapshot.result == 'success' ||
       (needs.publish-snapshot.result == 'skipped' && needs.resolve-snapshot.outputs.published == 'true'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      revision: ${{ steps.revision.outputs.value }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: main
-      - id: revision
-        run: echo "value=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Summarize deployment target
-        continue-on-error: true
-        env:
-          REVISION: ${{ steps.revision.outputs.value }}
-        run: node .github/scripts/workflow-summary.mjs deployment
-
-  # A called workflow gets at most these permissions; production's deploy
-  # job needs deployments: write to record the active snapshot. base makes
-  # production refuse the deploy if the snapshot it paired with is no longer
-  # active, for example after a rollback.
-  deploy-production:
-    needs: [resolve-snapshot, resolve-website-revision]
-    if: >-
-      !cancelled() &&
-      needs.resolve-snapshot.result == 'success' &&
-      needs.resolve-website-revision.result == 'success'
     permissions:
       contents: read
       deployments: write
     uses: ./.github/workflows/production.yml
     with:
-      website_ref: ${{ needs.resolve-website-revision.outputs.revision }}
+      website_ref: ${{ needs.resolve-snapshot.outputs.website_revision }}
       api_reference_snapshot: ${{ needs.resolve-snapshot.outputs.snapshot_tag }}
       api_reference_base: ${{ needs.resolve-snapshot.outputs.base }}
       mixedbread_scope: api-reference
