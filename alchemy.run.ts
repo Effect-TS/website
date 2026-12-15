@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
+import { apiReferenceBucketName } from "./stacks/config.ts"
 
 const productionStoreId = Config.Redacted("MXBAI_VECTOR_STORE_ID")
 
@@ -41,9 +42,9 @@ const Website = (
 
       const apiReference =
         stage === "prod"
-          ? yield* Cloudflare.R2.Bucket("ApiReference").pipe(
-              Alchemy.RemovalPolicy.retain(true),
-            )
+          ? yield* Cloudflare.R2.Bucket("ApiReference", {
+              name: apiReferenceBucketName,
+            }).pipe(Alchemy.RemovalPolicy.retain(true))
           : undefined
 
       // Signs the cookie that tells voters apart. It is made once per stage and
