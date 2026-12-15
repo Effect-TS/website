@@ -8,3 +8,9 @@ export class MixedbreadApiError extends Data.TaggedError("MixedbreadApiError")<{
     return `Mixedbread API operation failed: ${this.operation}`
   }
 }
+
+export class VectorStoreConflict extends Data.TaggedError(
+  "VectorStoreConflict",
+)<{
+  readonly message: string
+}> {}

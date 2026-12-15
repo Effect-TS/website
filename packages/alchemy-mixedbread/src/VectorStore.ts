@@ -16,6 +16,7 @@ import {
   MixedbreadClient,
   type TaggedStore as Store,
 } from "./Client.ts"
+import { VectorStoreConflict } from "./Error.ts"
 import type { Providers } from "./Providers.ts"
 
 export interface VectorStoreProps {
@@ -153,11 +154,9 @@ const exactStoreByName = Effect.fn("Mixedbread.exactStoreByName")(function* (
     (store) => store.name === name,
   )
   if (matches.length > 1) {
-    return yield* Effect.fail(
-      new Error(
-        `Multiple Mixedbread stores are named '${name}'; use a unique store name before managing it with Alchemy.`,
-      ),
-    )
+    return yield* new VectorStoreConflict({
+      message: `Multiple Mixedbread stores are named '${name}'; use a unique store name before managing it with Alchemy.`,
+    })
   }
   return matches[0]
 })
@@ -187,11 +186,9 @@ export const VectorStoreProvider = Provider.effect(
       }
       if (store?.status === "failed") {
         if (!hasOwnership(store.metadata, ownership)) {
-          return yield* Effect.fail(
-            new Error(
-              `Mixedbread store '${store.name}' failed and is not owned by this Alchemy resource.`,
-            ),
-          )
+          return yield* new VectorStoreConflict({
+            message: `Mixedbread store '${store.name}' failed and is not owned by this Alchemy resource.`,
+          })
         }
         // A failed store can only be deleted.
         yield* deleteOptional(store.id)
@@ -311,9 +308,9 @@ export const VectorStoreProvider = Provider.effect(
                         ),
                       )
                     : Effect.fail(
-                        new Error(
-                          `Mixedbread store '${news.name}' appeared during creation but is not owned by this Alchemy resource.`,
-                        ),
+                        new VectorStoreConflict({
+                          message: `Mixedbread store '${news.name}' appeared during creation but is not owned by this Alchemy resource.`,
+                        }),
                       ),
                 ),
               ),
