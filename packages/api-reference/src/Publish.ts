@@ -36,11 +36,12 @@ export class Publisher extends Context.Service<
      *
      * Publishing the same render again returns its ID without uploading files.
      * A new render can replace the current pages, but replacing an archived
-     * release fails with `ImmutableRelease`.
+     * release requires its exact previous render ID as a repair precondition.
      */
     readonly publishRender: (
       dir: string,
       channel: string,
+      replaceRender: string | undefined,
     ) => Effect.Effect<
       typeof ApiReference.RenderId.Type,
       PublishError,
@@ -216,6 +217,7 @@ const makePublisher = Effect.gen(function* () {
   const publishRender = Effect.fn("Publisher.publishRender")(function* (
     dir: string,
     channel: string,
+    replaceRender: string | undefined,
   ) {
     const store = yield* PublicationStore
     const filename = (yield* decodeVersion(channel)) + ".json"
@@ -255,10 +257,16 @@ const makePublisher = Effect.gen(function* () {
     const key = "catalog/" + channel + ".json"
     const { value, etag } = yield* store.catalog(key)
     const old = render.release ? value.releases[render.release] : value.current
+    if (
+      replaceRender !== undefined &&
+      (!render.release || old !== replaceRender)
+    ) {
+      return yield* new CatalogConflict({ key })
+    }
     if (old === id) {
       return id
     }
-    if (old && render.release) {
+    if (old && render.release && replaceRender === undefined) {
       return yield* new ImmutableRelease({ release: render.release })
     }
     yield* Effect.forEach(
