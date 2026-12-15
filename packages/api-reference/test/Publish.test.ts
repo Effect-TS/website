@@ -16,7 +16,7 @@ import { digest } from "../src/Digest.ts"
 
 layer(NodeServices.layer)("Publish", (it) => {
   it.effect(
-    "only verified releases become visible and published releases are immutable",
+    "only verified releases become visible and repairs require the previous render ID",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -77,12 +77,14 @@ layer(NodeServices.layer)("Publish", (it) => {
           }),
         )
         const publisher = yield* Publisher.pipe(Effect.provide(layerPublisher))
-        const publish = publisher
-          .publishRender(dir, "v4")
-          .pipe(
-            Effect.provideService(PublicationStore, store),
-            Effect.provideService(GitHub, github),
-          )
+        const publishWith = (expected: string | undefined) =>
+          publisher
+            .publishRender(dir, "v4", expected)
+            .pipe(
+              Effect.provideService(PublicationStore, store),
+              Effect.provideService(GitHub, github),
+            )
+        const publish = publishWith(undefined)
         yield* fs.makeDirectory(join(dir, "api-assets"))
         yield* fs.writeFileString(join(dir, "api-assets/app.js"), "app")
         for (const path of [base, base + "/effect", base + "/effect/Array"]) {
@@ -112,6 +114,17 @@ layer(NodeServices.layer)("Publish", (it) => {
         yield* publisher.prepareRender(dir, channels, release)
         assert.equal((yield* Effect.flip(publish))._tag, "ImmutableRelease")
         assert.equal(commits, 1)
+        const repair = publishWith(id)
+        fail = true
+        assert.equal((yield* Effect.flip(repair))._tag, "StorageError")
+        assert.equal(catalog.releases[release], id)
+        fail = false
+        const updated = yield* repair
+        assert.notEqual(updated, id)
+        assert.equal(catalog.releases[release], updated)
+        assert.equal(catalog.current, "b".repeat(64))
+        assert.equal((yield* Effect.flip(repair))._tag, "CatalogConflict")
+        assert.equal(commits, 2)
       }),
   )
 })

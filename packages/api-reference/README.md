@@ -60,6 +60,8 @@ The [compiler](./src/Compiler.ts) stores each module once by content hash. Two r
 
 **Archives are permanent.** Check the local render first. Run [Publish historical API reference](../../.github/workflows/api-archive.yml) on `main` with a published snapshot tag and the exact Effect version. The upstream `effect@<version>` tag must resolve to the snapshot commit. Publishing an archive leaves current pages and search unchanged.
 
+The archive workflow checks the layout and code assets in Chromium at mobile and desktop widths before uploading. To repair a broken render, use the same snapshot and version and set `replace_render` to the render ID printed by the previous publication. Leave it blank for normal publication. A repair stages new files and switches only that release if the catalog still matches. It retains the old files.
+
 To roll back to an existing published snapshot, run [Production Deployment](../../.github/workflows/production.yml) manually on `main` with `api_reference_snapshot` set to that snapshot tag. That deploys, records and indexes the snapshot without running [Publish](../../.github/workflows/publish.yml) manually with two commit SHAs. Reserve manual Publish for creating a snapshot from two specific commits that have no existing release. Publish pins one live `main` revision from snapshot resolution through generation, packaging and deployment.
 
 ### Active snapshot

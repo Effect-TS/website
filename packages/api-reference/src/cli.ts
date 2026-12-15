@@ -310,15 +310,23 @@ const compileCommand = Command.make("compile", {
 )
 
 const publishRenderCommand = Command.make("publish-render", {
+  replaceRender: optionalString(
+    "replace-render",
+    "Repair an archive only if it still has this render ID",
+  ),
   data,
   version,
 }).pipe(
   Command.withDescription("Verify and publish a standalone API render to R2"),
-  Command.withHandler(({ data, version }) =>
+  Command.withHandler(({ data, version, replaceRender }) =>
     Effect.gen(function* () {
       const Publish = yield* Effect.promise(() => import("./Publish.ts"))
       const id = yield* Publish.Publisher.use((publisher) =>
-        publisher.publishRender(data, version),
+        publisher.publishRender(
+          data,
+          version,
+          Option.getOrUndefined(replaceRender),
+        ),
       ).pipe(
         Effect.provide(
           Layer.mergeAll(
