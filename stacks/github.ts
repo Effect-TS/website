@@ -9,7 +9,15 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { apiReferenceBucketName } from "./config.ts"
 
+const productionSecrets = {
+  R2_ACCESS_KEY_ID:
+    "op://Effect Website/Cloudflare - API Reference/access_key_id",
+  R2_SECRET_ACCESS_KEY:
+    "op://Effect Website/Cloudflare - API Reference/secret_access_key",
+}
+
 const applicationSecrets = {
+  ...productionSecrets,
   MXBAI_ADMIN_API_KEY:
     "op://Effect Website/Mixedbread - Production/sync_api_key",
   MXBAI_PREVIEW_ADMIN_API_KEY:
@@ -106,6 +114,9 @@ export default Alchemy.Stack(
           Effect.flatMap((value) =>
             GitHub.Secret(name.toLowerCase().replaceAll("_", "-"), {
               ...repository,
+              ...(Object.hasOwn(productionSecrets, name)
+                ? { environment: "Production" }
+                : {}),
               name,
               value,
             }),
