@@ -1,21 +1,56 @@
 import * as Alchemy from "alchemy"
+import * as OnePassword from "@alchemy.run/1password"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as GitHub from "@alchemy.run/github"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+
+const applicationSecrets = {
+  MXBAI_ADMIN_API_KEY:
+    "op://Effect Website/Mixedbread - Production/sync_api_key",
+  MXBAI_PREVIEW_ADMIN_API_KEY:
+    "op://Effect Website/Mixedbread - Preview/sync_api_key",
+  MXBAI_SEARCH_API_KEY:
+    "op://Effect Website/Mixedbread - Production/search_api_key",
+  MXBAI_PREVIEW_SEARCH_API_KEY:
+    "op://Effect Website/Mixedbread - Preview/search_api_key",
+  MXBAI_VECTOR_STORE_ID:
+    "op://Effect Website/Mixedbread - Production/vector_store_id",
+  KV_REST_API_URL: "op://Effect Website/Upstash - Website/rest_api_url",
+  KV_REST_API_TOKEN: "op://Effect Website/Upstash - Website/rest_api_token",
+}
 
 export default Alchemy.Stack(
   "EffectWebsiteGitHub",
   {
     providers: Layer.mergeAll(Cloudflare.providers(), GitHub.providers()),
     state: Cloudflare.state(),
+    secrets: [
+      // Keep shell credentials available, but prefer vault values for mapped keys.
+      Alchemy.Secrets.ProcessEnv(),
+      OnePassword.SecretReferences({
+        references: {
+          ...applicationSecrets,
+          CLOUDFLARE_ACCOUNT_ID:
+            "op://Effect Website/Cloudflare - Website/account_id",
+          CLOUDFLARE_ZONE_ID:
+            "op://Effect Website/Cloudflare - Website/zone_id",
+          PUBLIC_POSTHOG_KEY:
+            "op://Effect Website/PostHog - Website/project_token",
+          PUBLIC_POSTHOG_API_HOST:
+            "op://Effect Website/PostHog - Website/api_host",
+        },
+      }),
+    ],
   },
   Effect.gen(function* () {
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment
-    const zoneId = yield* Config.String("CLOUDFLARE_ZONE_ID")
+    // Refuse to provision the CI token against a different Cloudflare account.
+    yield* Config.Literal(accountId, "CLOUDFLARE_ACCOUNT_ID")
+    const zoneId = yield* Config.NonEmptyString("CLOUDFLARE_ZONE_ID")
 
     const apiToken = yield* Cloudflare.ApiToken.AccountApiToken("ci-token", {
       name: "effect-website-ci",
@@ -44,20 +79,6 @@ export default Alchemy.Stack(
       ],
     })
 
-    const applicationSecrets = yield* Config.all({
-      MXBAI_ADMIN_API_KEY: Config.Redacted("MXBAI_ADMIN_API_KEY"),
-      MXBAI_PREVIEW_ADMIN_API_KEY: Config.Redacted(
-        "MXBAI_PREVIEW_ADMIN_API_KEY",
-      ),
-      MXBAI_SEARCH_API_KEY: Config.Redacted("MXBAI_SEARCH_API_KEY"),
-      MXBAI_PREVIEW_SEARCH_API_KEY: Config.Redacted(
-        "MXBAI_PREVIEW_SEARCH_API_KEY",
-      ),
-      MXBAI_VECTOR_STORE_ID: Config.Redacted("MXBAI_VECTOR_STORE_ID"),
-      KV_REST_API_URL: Config.Redacted("KV_REST_API_URL"),
-      KV_REST_API_TOKEN: Config.Redacted("KV_REST_API_TOKEN"),
-    })
-
     const repository = {
       owner: "Effect-TS",
       repository: "website",
@@ -73,35 +94,28 @@ export default Alchemy.Stack(
         name: "CLOUDFLARE_ACCOUNT_ID",
         value: Redacted.make(accountId),
       }),
-      ...Object.entries(applicationSecrets).map(([name, value]) =>
-        GitHub.Secret(name.toLowerCase().replaceAll("_", "-"), {
-          ...repository,
-          name,
-          value,
-        }),
+      ...Object.keys(applicationSecrets).map((name) =>
+        Config.schema(Schema.Redacted(Schema.NonEmptyString), name).pipe(
+          Effect.flatMap((value) =>
+            GitHub.Secret(name.toLowerCase().replaceAll("_", "-"), {
+              ...repository,
+              name,
+              value,
+            }),
+          ),
+        ),
       ),
     ])
-
-    const publicPosthogKey = yield* Config.option(
-      Config.String("PUBLIC_POSTHOG_KEY"),
-    )
-    const publicPosthogApiHost = yield* Config.String(
-      "PUBLIC_POSTHOG_API_HOST",
-    ).pipe(Config.withDefault("https://us.i.posthog.com"))
 
     yield* GitHub.Variable("public-posthog-api-host", {
       ...repository,
       name: "PUBLIC_POSTHOG_API_HOST",
-      value: publicPosthogApiHost,
+      value: yield* Config.NonEmptyString("PUBLIC_POSTHOG_API_HOST"),
     })
-    yield* Option.match(publicPosthogKey, {
-      onNone: () => Effect.void,
-      onSome: (value) =>
-        GitHub.Variable("public-posthog-key", {
-          ...repository,
-          name: "PUBLIC_POSTHOG_KEY",
-          value,
-        }),
+    yield* GitHub.Variable("public-posthog-key", {
+      ...repository,
+      name: "PUBLIC_POSTHOG_KEY",
+      value: yield* Config.NonEmptyString("PUBLIC_POSTHOG_KEY"),
     })
 
     return {
