@@ -27,11 +27,9 @@ const linkClass =
 ---
 
 <effect-mobile-menu class="flex items-center gap-2">
-  {
-    showThemeToggle && (
-      <ThemeToggle client:load className="h-10 w-10 @min-[64rem]/navigation:hidden" />
-    )
-  }
+  {showThemeToggle && (
+    <ThemeToggle client:load className="h-10 w-10 @min-[64rem]/navigation:hidden" />
+  )}
 
   <button
     type="button"
@@ -57,7 +55,8 @@ const linkClass =
       type="button"
       data-role="backdrop"
       class="fixed inset-0 bg-zinc-800/10 dark:bg-zinc-950/70"
-      aria-label="Close mobile menu"></button>
+      aria-label="Close mobile menu"
+    ></button>
     <div
       data-role="panel"
       role="dialog"
@@ -66,9 +65,7 @@ const linkClass =
       class="fixed top-0 right-0 flex h-full w-full max-w-[64%] flex-col bg-white shadow-xl dark:bg-zinc-900"
       style="transform: translateX(100%)"
     >
-      <div
-        class="flex flex-shrink-0 items-center justify-between border-b border-zinc-200 py-3.5 pr-4 pl-8 dark:border-zinc-800"
-      >
+      <div class="flex flex-shrink-0 items-center justify-between border-b border-zinc-200 py-3.5 pr-4 pl-8 dark:border-zinc-800">
         <span class="text-sm font-medium text-zinc-900 dark:text-white">Menu</span>
         <button
           type="button"
@@ -81,86 +78,80 @@ const linkClass =
       </div>
       <nav aria-label="Mobile" class="flex-1 overflow-y-auto px-6 py-6">
         <ul class="space-y-1">
-          {
-            links.map((link) => (
-              <li>
-                <a
-                  href={link.href}
-                  data-role="menu-link"
-                  aria-current={link.id === activeSlug ? "page" : undefined}
-                  class={linkClass}
-                >
-                  {link.label}
-                </a>
-              </li>
-            ))
-          }
+          {links.map((link) => (
+            <li>
+              <a
+                href={link.href}
+                data-role="menu-link"
+                aria-current={link.id === activeSlug ? "page" : undefined}
+                class={linkClass}
+              >
+                {link.label}
+              </a>
+            </li>
+          ))}
         </ul>
 
-        {
-          menus.map((menu) => (
-            <section class="mt-6">
-              {/* zinc-400 on the light drawer falls short of AA for text this small. */}
-              <h2
-                id={`mobile-menu-${menu.id}`}
-                class="px-3 pb-1.5 text-[13px] font-semibold text-zinc-500 dark:text-zinc-400"
-              >
-                {menu.label}
-              </h2>
-              <ul aria-labelledby={`mobile-menu-${menu.id}`} class="space-y-1">
-                {menu.items.map((item) => {
-                  const external = isExternalHref(item.href)
-                  return (
-                    <li>
-                      <a
-                        href={item.href}
-                        target={external ? "_blank" : undefined}
-                        rel={external ? "noopener noreferrer" : undefined}
-                        data-role="menu-link"
-                        aria-current={
-                          item.id !== undefined && item.id === activeSlug ? "page" : undefined
-                        }
-                        class={linkClass}
-                      >
-                        {item.label}
-                        {external && (
-                          <>
-                            <ArrowUpRight class="size-3.5 text-zinc-400" aria-hidden="true" />
-                            <span class="sr-only">(opens in a new tab)</span>
-                          </>
-                        )}
-                      </a>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          ))
-        }
+        {menus.map((menu) => (
+          <section class="mt-6">
+            {/* zinc-400 on the light drawer falls short of AA for text this small. */}
+            <h2
+              id={`mobile-menu-${menu.id}`}
+              class="px-3 pb-1.5 text-[13px] font-semibold text-zinc-500 dark:text-zinc-400"
+            >
+              {menu.label}
+            </h2>
+            <ul aria-labelledby={`mobile-menu-${menu.id}`} class="space-y-1">
+              {menu.items.map((item) => {
+                const external = isExternalHref(item.href)
+                return (
+                  <li>
+                    <a
+                      href={item.href}
+                      target={external ? "_blank" : undefined}
+                      rel={external ? "noopener noreferrer" : undefined}
+                      data-role="menu-link"
+                      aria-current={
+                        item.id !== undefined && item.id === activeSlug ? "page" : undefined
+                      }
+                      class={linkClass}
+                    >
+                      {item.label}
+                      {external && (
+                        <>
+                          <ArrowUpRight class="size-3.5 text-zinc-400" aria-hidden="true" />
+                          <span class="sr-only">(opens in a new tab)</span>
+                        </>
+                      )}
+                    </a>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ))}
 
         <div class="my-4 h-px bg-zinc-200 dark:bg-zinc-800"></div>
 
         <ul class="space-y-1">
-          {
-            SOCIAL_NAVIGATION_LINKS.map((link) => (
-              <li>
-                <a
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-role="menu-link"
-                  class:list={[linkClass, "gap-3"]}
-                >
-                  {link.id === "discord" ? (
-                    <DiscordIcon class="h-4.5 w-4.5" fill="currentColor" aria-hidden="true" />
-                  ) : (
-                    <GitHubIcon class="h-4.5 w-4.5" fill="currentColor" aria-hidden="true" />
-                  )}
-                  <span>{link.label}</span>
-                </a>
-              </li>
-            ))
-          }
+          {SOCIAL_NAVIGATION_LINKS.map((link) => (
+            <li>
+              <a
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-role="menu-link"
+                class:list={[linkClass, "gap-3"]}
+              >
+                {link.id === "discord" ? (
+                  <DiscordIcon class="h-4.5 w-4.5" fill="currentColor" aria-hidden="true" />
+                ) : (
+                  <GitHubIcon class="h-4.5 w-4.5" fill="currentColor" aria-hidden="true" />
+                )}
+                <span>{link.label}</span>
+              </a>
+            </li>
+          ))}
         </ul>
 
         <button
@@ -174,7 +165,8 @@ const linkClass =
           <kbd
             data-role="search-kbd"
             aria-hidden="true"
-            class="ml-auto inline-flex items-center gap-0.5 text-xs text-muted-foreground"></kbd>
+            class="ml-auto inline-flex items-center gap-0.5 text-xs text-muted-foreground"
+          ></kbd>
         </button>
       </nav>
     </div>

@@ -70,35 +70,37 @@ const KEYS = ["WriteJoke", "PostJoke", "WaitForLaughs", "CountLaughs"]
   aria-label="The TellJoke workflow next to its journal. WriteJoke and PostJoke run, and their results go in the journal. The sleep writes an hour's timer to the journal, and the workflow stops running. The timer runs down, and the wake-up comes due. The workflow runs again from the top: WriteJoke, PostJoke, and the sleep all come back from the journal, and CountLaughs runs for the first time."
 >
   <div class="sl7-stage" data-sl7-stage>
-    <p class="sl7-title sl7-fades" style="--r: 1">Workflow</p>
-    <p class="sl7-title is-journal" style="--r: 1; --mr: 6">Journal</p>
+    <p class="sl7-title sl7-fades" style="--r: 1">
+      Workflow
+    </p>
+    <p class="sl7-title is-journal" style="--r: 1; --mr: 6">
+      Journal
+    </p>
 
     <span class="sl7-pointer" data-sl7-pointer aria-hidden="true"></span>
     <span class="sl7-spinner" data-sl7-spinner aria-hidden="true" hidden></span>
     <svg class="sl7-arrows" data-sl7-arrows aria-hidden="true"></svg>
 
-    {
-      LINES.map((html, i) => (
-        <div class="sl7-row sl7-line sl7-fades" data-sl7-line style={`--r: ${i + 2}`}>
-          <code set:html={html} />
-        </div>
-      ))
-    }
+    {LINES.map((html, i) => (
+      <div class="sl7-row sl7-line sl7-fades" data-sl7-line style={`--r: ${i + 2}`}>
+        <code set:html={html} />
+      </div>
+    ))}
 
-    {
-      KEYS.map((key, i) => (
-        <div class="sl7-row sl7-entry" data-sl7-entry style={`--r: ${i + 2}; --mr: ${i + 7}`}>
-          <span class="sl7-key" data-sl7-key>
-            {key}
-          </span>
-          <span class="sl7-result" data-sl7-result>
-            –
-          </span>
-        </div>
-      ))
-    }
+    {KEYS.map((key, i) => (
+      <div class="sl7-row sl7-entry" data-sl7-entry style={`--r: ${i + 2}; --mr: ${i + 7}`}>
+        <span class="sl7-key" data-sl7-key>
+          {key}
+        </span>
+        <span class="sl7-result" data-sl7-result>
+          –
+        </span>
+      </div>
+    ))}
 
-    <p class="sl7-suspended" aria-hidden="true">Suspended</p>
+    <p class="sl7-suspended" aria-hidden="true">
+      Suspended
+    </p>
   </div>
 
   <StepControls reset />

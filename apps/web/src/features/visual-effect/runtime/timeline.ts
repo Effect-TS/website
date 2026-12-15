@@ -1,13 +1,15 @@
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
-import * as Atom from "effect/reactivity/Atom"
-import type { ExampleDefinition } from "@/features/visual-effect/model/example-definition"
+import type * as Atom from "effect/reactivity/Atom"
+import type {
+  ExampleDefinition,
+  ExampleStep,
+} from "@/features/visual-effect/model/example-definition"
 import {
   makeTimelineSegment,
   type VisualEffectScheduleTimeline,
   type VisualEffectState,
 } from "@/features/visual-effect/model/domain"
-import { ExampleStep } from "@/features/visual-effect/model/example-definition"
 import {
   exampleStateAtom,
   scheduleTimeAtom,

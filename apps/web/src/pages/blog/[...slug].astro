@@ -130,21 +130,18 @@ const shareShellClass =
         <div
           class="absolute inset-0 opacity-100 transition-opacity duration-[250ms] ease-out dark:opacity-0"
           style="background: linear-gradient(to bottom, #ffffff 0%, transparent 20%, transparent 60%, #ffffff 100%);"
-        >
-        </div>
+        ></div>
         <div
           class="absolute inset-0 opacity-0 transition-opacity duration-[250ms] ease-out dark:opacity-100"
           style="background: linear-gradient(to bottom, #09090b 0%, transparent 20%, transparent 60%, #09090b 100%);"
-        >
-        </div>
+        ></div>
       </div>
 
       <div
         aria-hidden="true"
         class="absolute inset-x-0 top-0 h-[400px] opacity-0 dark:opacity-100"
         style="background: radial-gradient(ellipse 50% 80% at 70% -20%, rgb(255 255 255 / 0.12) 0%, transparent 50%);"
-      >
-      </div>
+      ></div>
     </div>
 
     <div class="relative z-10 mx-auto w-full max-w-295 px-4 md:px-8 lg:px-10">
@@ -152,43 +149,41 @@ const shareShellClass =
         aria-label="Breadcrumb"
         class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-16 pb-1 font-mono text-sm tracking-wider uppercase md:pt-24"
       >
-        {
-          isSeriesPost ? (
-            <>
-              <a
-                href="/module-of-the-week"
-                class="text-muted-foreground transition-colors hover:text-foreground"
-              >
-                Module of the Week
-              </a>
-              <span class="text-subtle-foreground" aria-hidden="true">
-                //
-              </span>
-              <span class="text-foreground tabular-nums" aria-current="page">
-                Module #{seriesPosition} of {seriesModules.length}
-              </span>
-            </>
-          ) : (
-            <>
-              <a href="/blog" class="text-muted-foreground transition-colors hover:text-foreground">
-                Blog
-              </a>
-              <span class="text-subtle-foreground" aria-hidden="true">
-                //
-              </span>
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-                {sortedTags.map((tag) => (
-                  <a
-                    href={`/blog?category=${tag.id}`}
-                    class="text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    {tag.data.name}
-                  </a>
-                ))}
-              </div>
-            </>
-          )
-        }
+        {isSeriesPost ? (
+          <>
+            <a
+              href="/module-of-the-week"
+              class="text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Module of the Week
+            </a>
+            <span class="text-subtle-foreground" aria-hidden="true">
+              //
+            </span>
+            <span class="text-foreground tabular-nums" aria-current="page">
+              Module #{seriesPosition} of {seriesModules.length}
+            </span>
+          </>
+        ) : (
+          <>
+            <a href="/blog" class="text-muted-foreground transition-colors hover:text-foreground">
+              Blog
+            </a>
+            <span class="text-subtle-foreground" aria-hidden="true">
+              //
+            </span>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              {sortedTags.map((tag) => (
+                <a
+                  href={`/blog?category=${tag.id}`}
+                  class="text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {tag.data.name}
+                </a>
+              ))}
+            </div>
+          </>
+        )}
       </nav>
 
       <div class="grid grid-cols-1 md:grid-cols-12 md:gap-x-6">
@@ -201,29 +196,27 @@ const shareShellClass =
           </p>
 
           <div class="mt-8 flex flex-wrap items-center gap-4 md:hidden">
-            {
-              authors.map((author) => {
-                const avatar = authorAvatar(author.id)
-                return (
-                  <a
-                    href={author.data.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="group/byline flex items-center gap-3 no-underline"
-                  >
-                    {avatar && (
-                      <Image src={avatar} alt="" class="h-10 w-10 rounded-md object-cover" />
-                    )}
-                    <span class="flex min-w-0 flex-col">
-                      <span class="text-base font-medium text-foreground group-hover/byline:underline">
-                        {author.data.name}
-                      </span>
-                      <span class="mt-0.5 text-xs text-muted-foreground">{author.data.title}</span>
+            {authors.map((author) => {
+              const avatar = authorAvatar(author.id)
+              return (
+                <a
+                  href={author.data.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="group/byline flex items-center gap-3 no-underline"
+                >
+                  {avatar && (
+                    <Image src={avatar} alt="" class="h-10 w-10 rounded-md object-cover" />
+                  )}
+                  <span class="flex min-w-0 flex-col">
+                    <span class="text-base font-medium text-foreground group-hover/byline:underline">
+                      {author.data.name}
                     </span>
-                  </a>
-                )
-              })
-            }
+                    <span class="mt-0.5 text-xs text-muted-foreground">{author.data.title}</span>
+                  </span>
+                </a>
+              )
+            })}
           </div>
         </div>
       </div>
@@ -237,34 +230,30 @@ const shareShellClass =
       <div class="grid grid-cols-1 md:grid-cols-12 md:gap-x-6">
         <aside class="hidden md:col-start-10 md:col-span-3 md:row-start-1 md:block md:pt-8">
           <div class="mb-8 flex flex-col gap-4">
-            {
-              authors.map((author) => {
-                const avatar = authorAvatar(author.id)
-                return (
-                  <a
-                    href={author.data.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="group/byline flex items-center gap-3 no-underline"
-                  >
-                    {avatar && (
-                      <Image src={avatar} alt="" class="h-12 w-12 rounded-md object-cover" />
-                    )}
-                    <span class="flex min-w-0 flex-col">
-                      <span class="text-base font-medium text-foreground group-hover/byline:underline">
-                        {author.data.name}
-                      </span>
-                      <span class="mt-0.5 text-sm text-muted-foreground">{author.data.title}</span>
+            {authors.map((author) => {
+              const avatar = authorAvatar(author.id)
+              return (
+                <a
+                  href={author.data.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="group/byline flex items-center gap-3 no-underline"
+                >
+                  {avatar && (
+                    <Image src={avatar} alt="" class="h-12 w-12 rounded-md object-cover" />
+                  )}
+                  <span class="flex min-w-0 flex-col">
+                    <span class="text-base font-medium text-foreground group-hover/byline:underline">
+                      {author.data.name}
                     </span>
-                  </a>
-                )
-              })
-            }
+                    <span class="mt-0.5 text-sm text-muted-foreground">{author.data.title}</span>
+                  </span>
+                </a>
+              )
+            })}
           </div>
 
-          <div
-            class="sticky top-[var(--sticky-header-height)] max-h-[calc(100dvh_-_var(--sticky-header-height)_-_1rem)] overflow-y-auto pt-4 pb-4"
-          >
+          <div class="sticky top-[var(--sticky-header-height)] max-h-[calc(100dvh_-_var(--sticky-header-height)_-_1rem)] overflow-y-auto pt-4 pb-4">
             <TableOfContents
               items={tocItems}
               class="rounded-md border border-border bg-card/40 p-5"
@@ -272,7 +261,9 @@ const shareShellClass =
 
             <div class="mt-6">
               <div class="flex flex-wrap items-center gap-3">
-                <Eyebrow as="span" class="text-xs">Share</Eyebrow>
+                <Eyebrow as="span" class="text-xs">
+                  Share
+                </Eyebrow>
                 <div class="flex flex-wrap items-center gap-2">
                   <a
                     href={xUrl}
@@ -297,9 +288,7 @@ const shareShellClass =
               </div>
               <div class="mt-5 border-t border-border pt-5"></div>
               <p class="flex flex-col gap-0.5">
-                <span
-                  class="font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase"
-                >
+                <span class="font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
                   Last updated
                 </span>
                 <FormattedDate
@@ -325,7 +314,9 @@ const shareShellClass =
 
           <div class="mt-12 flex flex-col gap-6 border-t border-border pt-8 md:hidden">
             <div class="flex items-center gap-3">
-              <Eyebrow as="span" class="text-xs">Share</Eyebrow>
+              <Eyebrow as="span" class="text-xs">
+                Share
+              </Eyebrow>
               <div class="flex items-center gap-2">
                 <a
                   href={xUrl}
@@ -359,41 +350,39 @@ const shareShellClass =
             </p>
           </div>
 
-          {
-            isSeriesPost && (
-              <div class="mt-12">
-                <nav
-                  aria-label="Module of the Week series"
-                  class="rounded-md border border-border bg-card/40 p-5"
-                >
-                  <Eyebrow as="p" class="text-xs">
-                    <a href="/module-of-the-week" class="transition-colors hover:text-foreground">
-                      Module of the Week
-                    </a>
-                  </Eyebrow>
-                  <ol class="mt-3 flex flex-col gap-1">
-                    {seriesModules.map(({ post: module, number, title }) => (
-                      <li>
-                        <a
-                          href={`/blog/${module.id}`}
-                          aria-current={module.id === post.id ? "page" : undefined}
-                          class:list={[
-                            "flex gap-3 rounded-md px-2 py-1.5 text-sm leading-snug transition-colors",
-                            module.id === post.id
-                              ? "bg-muted font-medium text-foreground"
-                              : "text-muted-foreground hover:text-foreground",
-                          ]}
-                        >
-                          <span class="font-mono tabular-nums">{number}</span>
-                          <span>{title}</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ol>
-                </nav>
-              </div>
-            )
-          }
+          {isSeriesPost && (
+            <div class="mt-12">
+              <nav
+                aria-label="Module of the Week series"
+                class="rounded-md border border-border bg-card/40 p-5"
+              >
+                <Eyebrow as="p" class="text-xs">
+                  <a href="/module-of-the-week" class="transition-colors hover:text-foreground">
+                    Module of the Week
+                  </a>
+                </Eyebrow>
+                <ol class="mt-3 flex flex-col gap-1">
+                  {seriesModules.map(({ post: module, number, title }) => (
+                    <li>
+                      <a
+                        href={`/blog/${module.id}`}
+                        aria-current={module.id === post.id ? "page" : undefined}
+                        class:list={[
+                          "flex gap-3 rounded-md px-2 py-1.5 text-sm leading-snug transition-colors",
+                          module.id === post.id
+                            ? "bg-muted font-medium text-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        ]}
+                      >
+                        <span class="font-mono tabular-nums">{number}</span>
+                        <span>{title}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            </div>
+          )}
 
           <PrevNextNav
             prev={prevPost ? { href: `/blog/${prevPost.id}`, label: prevPost.data.title } : null}
@@ -417,20 +406,16 @@ const shareShellClass =
         <div
           class="absolute inset-0 opacity-100 transition-opacity duration-[250ms] ease-out dark:opacity-0"
           style="background: linear-gradient(to bottom, #ffffff 0%, transparent 20%, transparent 60%, #ffffff 100%);"
-        >
-        </div>
+        ></div>
         <div
           class="absolute inset-0 opacity-0 transition-opacity duration-[250ms] ease-out dark:opacity-100"
           style="background: linear-gradient(to bottom, #09090b 0%, transparent 20%, transparent 60%, #09090b 100%);"
-        >
-        </div>
+        ></div>
       </div>
     </div>
 
     <div class="relative z-10 mx-auto w-full max-w-295 px-4 md:px-8 lg:px-10">
-      <div
-        class="grid grid-cols-1 items-center gap-6 py-12 md:grid-cols-12 md:gap-x-6 md:gap-y-8 md:py-20"
-      >
+      <div class="grid grid-cols-1 items-center gap-6 py-12 md:grid-cols-12 md:gap-x-6 md:gap-y-8 md:py-20">
         <div class="md:col-span-8">
           <Eyebrow class="mb-3">// Effect Community</Eyebrow>
           <h2 class="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
@@ -441,17 +426,11 @@ const shareShellClass =
           </p>
         </div>
         <div class="md:col-start-9 md:col-span-4">
-          <div
-            class="relative mx-auto flex max-w-xs flex-col items-center gap-3 px-6 py-6 md:max-w-none"
-          >
-            <span class="absolute top-0 left-0 h-3 w-3 border-t border-l border-border-strong"
-            ></span>
-            <span class="absolute top-0 right-0 h-3 w-3 border-t border-r border-border-strong"
-            ></span>
-            <span class="absolute bottom-0 left-0 h-3 w-3 border-b border-l border-border-strong"
-            ></span>
-            <span class="absolute right-0 bottom-0 h-3 w-3 border-r border-b border-border-strong"
-            ></span>
+          <div class="relative mx-auto flex max-w-xs flex-col items-center gap-3 px-6 py-6 md:max-w-none">
+            <span class="absolute top-0 left-0 h-3 w-3 border-t border-l border-border-strong"></span>
+            <span class="absolute top-0 right-0 h-3 w-3 border-t border-r border-border-strong"></span>
+            <span class="absolute bottom-0 left-0 h-3 w-3 border-b border-l border-border-strong"></span>
+            <span class="absolute right-0 bottom-0 h-3 w-3 border-r border-b border-border-strong"></span>
             <a
               href="https://discord.gg/effect-ts"
               target="_blank"

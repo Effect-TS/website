@@ -62,9 +62,11 @@ const steps = persisted
   data-message-trip
   data-shard={shard}
   data-persisted={String(persisted)}
-  aria-label={persisted
-    ? `Animated diagram: a persisted Slack message to Dad in ${entityId} goes through the database on its way through a three-runner cluster and back`
-    : `Animated diagram: a Slack message to Dad in ${entityId} travels through a three-runner cluster and back`}
+  aria-label={
+    persisted
+      ? `Animated diagram: a persisted Slack message to Dad in ${entityId} goes through the database on its way through a three-runner cluster and back`
+      : `Animated diagram: a Slack message to Dad in ${entityId} travels through a three-runner cluster and back`
+  }
   style={[
     ...runnerColors.flatMap((c, i) => [
       `--mt-r${i + 1}-light: ${c.light}`,
@@ -91,7 +93,9 @@ const steps = persisted
       </p>
       <ol class="mt-messages">
         <li class="mt-msg" data-anchor-chat>
-          <span class="mt-avatar" aria-hidden="true">S</span>
+          <span class="mt-avatar" aria-hidden="true">
+            S
+          </span>
           <div>
             <p class="mt-from">Sebastian</p>
             <p class="mt-text">Why is this test flaky?</p>
@@ -100,7 +104,9 @@ const steps = persisted
         <li class="mt-msg" data-reply hidden>
           <span class="mt-avatar is-dad" aria-hidden="true"></span>
           <div>
-            <p class="mt-from">DadBot <span class="mt-badge">APP</span></p>
+            <p class="mt-from">
+              DadBot <span class="mt-badge">APP</span>
+            </p>
             <p class="mt-text">I'd tell you a UDP joke, but you might not get it.</p>
           </div>
         </li>
@@ -118,15 +124,16 @@ const steps = persisted
         </p>
         <p class="mt-owns mt-owns-extra">Owns {shardCount(1)} shards</p>
         <div class="mt-readout" data-readout>
-          <code
-            ><span>hash("{entityId}") % {SHARDS} + 1 =</span>
-            <b data-hash-result>?</b></code
-          >
-          <code
-            ><span>shard</span>
-            <b data-lookup-shard>?</b> →
-            <b data-lookup-owner>?</b></code
-          >
+          <code>
+            <span>
+              hash("{entityId}") % {SHARDS} + 1 =
+            </span>
+            <b data-hash-result>?</b>
+          </code>
+          <code>
+            <span>shard</span>
+            <b data-lookup-shard>?</b> →<b data-lookup-owner>?</b>
+          </code>
         </div>
       </section>
 
@@ -141,7 +148,9 @@ const steps = persisted
         <p class="mt-runner-title">
           <span>Runner 3</span>
         </p>
-        <p class="mt-owns">Owns {shardCount(3)} shards, including {shard}</p>
+        <p class="mt-owns">
+          Owns {shardCount(3)} shards, including {shard}
+        </p>
         <div class="mt-shard">
           <p class="mt-shard-head">
             <span class="mt-shard-name">Shard {shard}</span>
@@ -169,25 +178,23 @@ const steps = persisted
       </section>
     </div>
 
-    {
-      persisted && (
-        <div class="mt-db" data-db>
-          <p class="mt-db-title">Database</p>
-          <div class="mt-db-tables">
-            <div class="mt-db-table">
-              <p class="mt-db-name">cluster_messages</p>
-              <p class="mt-db-row" data-db-request hidden>
-                <span class="mt-db-text">NewMessage: "Why is this test flaky?"</span>
-                <span class="mt-db-status" data-db-request-status />
-              </p>
-              <p class="mt-db-empty" data-db-request-empty>
-                No rows
-              </p>
-            </div>
+    {persisted && (
+      <div class="mt-db" data-db>
+        <p class="mt-db-title">Database</p>
+        <div class="mt-db-tables">
+          <div class="mt-db-table">
+            <p class="mt-db-name">cluster_messages</p>
+            <p class="mt-db-row" data-db-request hidden>
+              <span class="mt-db-text">NewMessage: "Why is this test flaky?"</span>
+              <span class="mt-db-status" data-db-request-status />
+            </p>
+            <p class="mt-db-empty" data-db-request-empty>
+              No rows
+            </p>
           </div>
         </div>
-      )
-    }
+      </div>
+    )}
 
     <StepCallout />
   </div>

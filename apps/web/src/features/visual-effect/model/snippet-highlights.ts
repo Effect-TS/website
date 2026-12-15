@@ -66,36 +66,36 @@ export const snippetResultTargetKey = "result"
 export const toStepSnippetTargetKey = (stepId: string): string =>
   `step:${stepId}`
 
-export class CodeSnippetHighlightResolutionError extends Schema.TaggedError<CodeSnippetHighlightResolutionError>()(
-  "CodeSnippetHighlightResolutionError",
-  {
-    exampleLabel: Schema.String,
-    targetKey: Schema.String,
-    selector: Schema.String,
-    reason: Schema.Union([
-      Schema.Literal("NoMatch"),
-      Schema.Literal("AmbiguousMatch"),
-      Schema.Literal("InvalidRange"),
-    ]),
-    matches: Schema.optional(Schema.Number),
-  },
-) {}
+export class CodeSnippetHighlightResolutionError extends Schema.TaggedError<
+  CodeSnippetHighlightResolutionError,
+  { readonly brand: unique symbol }
+>()("CodeSnippetHighlightResolutionError", {
+  exampleLabel: Schema.String,
+  targetKey: Schema.String,
+  selector: Schema.String,
+  reason: Schema.Union([
+    Schema.Literal("NoMatch"),
+    Schema.Literal("AmbiguousMatch"),
+    Schema.Literal("InvalidRange"),
+  ]),
+  matches: Schema.optional(Schema.Finite),
+}) {}
 
-export class EmptyHighlightSelectorsError extends Schema.TaggedError<EmptyHighlightSelectorsError>()(
-  "EmptyHighlightSelectorsError",
-  {
-    exampleLabel: Schema.String,
-    targetKey: Schema.String,
-  },
-) {}
+export class EmptyHighlightSelectorsError extends Schema.TaggedError<
+  EmptyHighlightSelectorsError,
+  { readonly brand: unique symbol }
+>()("EmptyHighlightSelectorsError", {
+  exampleLabel: Schema.String,
+  targetKey: Schema.String,
+}) {}
 
-export class InvalidCodeSnippetLanguageError extends Schema.TaggedError<InvalidCodeSnippetLanguageError>()(
-  "InvalidCodeSnippetLanguageError",
-  {
-    exampleLabel: Schema.String,
-    language: Schema.String,
-  },
-) {}
+export class InvalidCodeSnippetLanguageError extends Schema.TaggedError<
+  InvalidCodeSnippetLanguageError,
+  { readonly brand: unique symbol }
+>()("InvalidCodeSnippetLanguageError", {
+  exampleLabel: Schema.String,
+  language: Schema.String,
+}) {}
 
 export const normalizeSnippetSource = (source: string): string => {
   let normalized = source

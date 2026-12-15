@@ -221,17 +221,9 @@ const anchorButtonClass =
         class="h-full w-full object-cover"
       />
       {/* Blend into the dark page */}
-      <div
-        class="pointer-events-none absolute inset-0 hidden bg-linear-to-r from-background via-transparent to-transparent dark:block"
-      >
-      </div>
-      <div
-        class="pointer-events-none absolute inset-0 bg-linear-to-t from-zinc-950/70 via-transparent to-transparent"
-      >
-      </div>
-      <p
-        class="absolute bottom-3 left-4 font-mono text-xs font-medium tracking-wider text-zinc-300 uppercase"
-      >
+      <div class="pointer-events-none absolute inset-0 hidden bg-linear-to-r from-background via-transparent to-transparent dark:block"></div>
+      <div class="pointer-events-none absolute inset-0 bg-linear-to-t from-zinc-950/70 via-transparent to-transparent"></div>
+      <p class="absolute bottom-3 left-4 font-mono text-xs font-medium tracking-wider text-zinc-300 uppercase">
         {"// "}Venezia Nuova · Livorno
       </p>
     </div>
@@ -240,20 +232,16 @@ const anchorButtonClass =
       <div class="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <div>
           <BackToEffectDays iconSize={12} class="gap-1.5" />
-          <h1
-            class="mt-6 leading-[1.1] text-3xl font-bold tracking-tight text-foreground md:text-4xl"
-          >
+          <h1 class="mt-6 leading-[1.1] text-3xl font-bold tracking-tight text-foreground md:text-4xl">
             Welcome to Livorno!
           </h1>
 
           <div class="mt-12 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {
-              NAV_ANCHORS.map((anchor) => (
-                <a href={anchor.href} class={anchorButtonClass}>
-                  {anchor.label}
-                </a>
-              ))
-            }
+            {NAV_ANCHORS.map((anchor) => (
+              <a href={anchor.href} class={anchorButtonClass}>
+                {anchor.label}
+              </a>
+            ))}
           </div>
         </div>
       </div>
@@ -272,55 +260,51 @@ const anchorButtonClass =
         <SectionHeader eyebrow="Getting Here" title="The nearest airports" />
 
         <div class="mt-12 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-8">
-          {
-            [AIRPORTS.slice(0, 2), AIRPORTS.slice(2)].map((pair) => (
-              <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {pair.map((airport) => (
-                  <Card>
-                    <p class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                      {airport.distance}
-                    </p>
-                    {/* Distance track — marker position on a scale shared by all
+          {[AIRPORTS.slice(0, 2), AIRPORTS.slice(2)].map((pair) => (
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {pair.map((airport) => (
+                <Card>
+                  <p class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                    {airport.distance}
+                  </p>
+                  {/* Distance track — marker position on a scale shared by all
                         cards */}
-                    <div class="relative mt-3 h-2" aria-hidden="true">
-                      <div
-                        class="absolute top-1/2 right-0 left-0 -translate-y-1/2 text-subtle-foreground"
-                        style="height: 1px; background-image: repeating-linear-gradient(to right, currentColor 0px, currentColor 2px, transparent 2px, transparent 4px)"
-                      />
-                      <div class="absolute top-1/2 left-0 h-2 w-px -translate-y-1/2 bg-border-strong" />
-                      <div
-                        class="absolute top-1/2 h-2 w-2 -translate-y-1/2 bg-primary"
-                        style={`left: calc(${(airport.km / DISTANCE_SCALE_KM) * 100}% - 4px)`}
-                      />
-                    </div>
-                    <h3 class="mt-4 text-lg font-semibold text-foreground">{airport.name}</h3>
-                    <p class="mt-1 text-sm leading-normal text-muted-foreground">{airport.intro}</p>
-                    <div class="mt-6 border-t border-dashed border-border pt-4">
-                      <h4 class="text-base font-semibold text-foreground">By train</h4>
+                  <div class="relative mt-3 h-2" aria-hidden="true">
+                    <div
+                      class="absolute top-1/2 right-0 left-0 -translate-y-1/2 text-subtle-foreground"
+                      style="height: 1px; background-image: repeating-linear-gradient(to right, currentColor 0px, currentColor 2px, transparent 2px, transparent 4px)"
+                    />
+                    <div class="absolute top-1/2 left-0 h-2 w-px -translate-y-1/2 bg-border-strong" />
+                    <div
+                      class="absolute top-1/2 h-2 w-2 -translate-y-1/2 bg-primary"
+                      style={`left: calc(${(airport.km / DISTANCE_SCALE_KM) * 100}% - 4px)`}
+                    />
+                  </div>
+                  <h3 class="mt-4 text-lg font-semibold text-foreground">{airport.name}</h3>
+                  <p class="mt-1 text-sm leading-normal text-muted-foreground">{airport.intro}</p>
+                  <div class="mt-6 border-t border-dashed border-border pt-4">
+                    <h4 class="text-base font-semibold text-foreground">By train</h4>
+                    <p class="mt-1 text-sm leading-normal text-muted-foreground">{airport.train}</p>
+                  </div>
+                  <div class="mt-4">
+                    <h4 class="text-base font-semibold text-foreground">By car</h4>
+                    <p class="mt-1 text-sm leading-normal text-muted-foreground">{airport.car}</p>
+                  </div>
+                  {airport.bus && (
+                    <div class="mt-4">
+                      <h4 class="text-base font-semibold text-foreground">By bus</h4>
                       <p class="mt-1 text-sm leading-normal text-muted-foreground">
-                        {airport.train}
+                        <InlineLink href="https://www.flixbus.com/bus-routes/bus-rome-fiumicino-airport-livorno">
+                          FlixBus
+                        </InlineLink>{" "}
+                        runs direct buses to Livorno in about 4 hours.
                       </p>
                     </div>
-                    <div class="mt-4">
-                      <h4 class="text-base font-semibold text-foreground">By car</h4>
-                      <p class="mt-1 text-sm leading-normal text-muted-foreground">{airport.car}</p>
-                    </div>
-                    {airport.bus && (
-                      <div class="mt-4">
-                        <h4 class="text-base font-semibold text-foreground">By bus</h4>
-                        <p class="mt-1 text-sm leading-normal text-muted-foreground">
-                          <InlineLink href="https://www.flixbus.com/bus-routes/bus-rome-fiumicino-airport-livorno">
-                            FlixBus
-                          </InlineLink>{" "}
-                          runs direct buses to Livorno in about 4 hours.
-                        </p>
-                      </div>
-                    )}
-                  </Card>
-                ))}
-              </div>
-            ))
-          }
+                  )}
+                </Card>
+              ))}
+            </div>
+          ))}
         </div>
       </Section>
 
@@ -335,11 +319,9 @@ const anchorButtonClass =
               <div class="py-6 first:pt-0">
                 <h3 class="text-lg font-semibold text-foreground">By taxi</h3>
                 <p class="mt-1 text-sm leading-normal text-muted-foreground">
-                  Call CoTaLi at{" "}
-                  <InlineLink href="tel:+390586883377">+39 586 88 33 77</InlineLink>{" "}
-                  or AsTaLa at{" "}
-                  <InlineLink href="tel:+390586882020">+39 586 88 20 20</InlineLink>. Uber is not
-                  available in Italy.
+                  Call CoTaLi at <InlineLink href="tel:+390586883377">+39 586 88 33 77</InlineLink>{" "}
+                  or AsTaLa at <InlineLink href="tel:+390586882020">+39 586 88 20 20</InlineLink>.
+                  Uber is not available in Italy.
                 </p>
               </div>
               <div class="py-6">
@@ -383,9 +365,7 @@ const anchorButtonClass =
               <div class="flex h-10 w-10 items-center justify-center border border-border-strong">
                 <Sun size={16} class="text-foreground" aria-hidden="true" />
               </div>
-              <span
-                class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              >
+              <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
                 10-13°C
               </span>
             </div>
@@ -401,20 +381,16 @@ const anchorButtonClass =
               <div class="flex h-10 w-10 items-center justify-center border border-border-strong">
                 <Clock size={16} class="text-foreground" aria-hidden="true" />
               </div>
-              <span
-                class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              >
+              <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
                 Trenitalia
               </span>
             </div>
             <h3 class="mt-6 text-lg font-semibold text-foreground">Check train schedules</h3>
             <p class="mt-1 text-sm leading-normal text-muted-foreground">
               Use the{" "}
-              <InlineLink href="https://www.trenitalia.com/en.html">
-                Trenitalia website
-              </InlineLink>{" "}
-              or app to check train schedules and book tickets. Make sure to check in before boarding
-              the train.
+              <InlineLink href="https://www.trenitalia.com/en.html">Trenitalia website</InlineLink>{" "}
+              or app to check train schedules and book tickets. Make sure to check in before
+              boarding the train.
             </p>
           </Card>
           <Card>
@@ -422,9 +398,7 @@ const anchorButtonClass =
               <div class="flex h-10 w-10 items-center justify-center border border-border-strong">
                 <Download size={16} class="text-foreground" aria-hidden="true" />
               </div>
-              <span
-                class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              >
+              <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
                 at bus · Tabnet
               </span>
             </div>
@@ -432,8 +406,8 @@ const anchorButtonClass =
             <p class="mt-1 text-sm leading-normal text-muted-foreground">
               Consider downloading apps like{" "}
               <InlineLink href="https://www.at-bus.it/en">at bus</InlineLink> or{" "}
-              <InlineLink href="https://www.tabnet.it/">Tabnet</InlineLink> for real-time updates on local
-              public transport and easy ticket purchasing.
+              <InlineLink href="https://www.tabnet.it/">Tabnet</InlineLink> for real-time updates on
+              local public transport and easy ticket purchasing.
             </p>
           </Card>
         </div>
@@ -445,28 +419,24 @@ const anchorButtonClass =
         <SectionHeader eyebrow="What to See" title="Sights worth your time" />
 
         <div class="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {
-            SIGHTS.map((sight) => (
-              <div class="flex flex-col overflow-hidden border border-border bg-background">
-                <Image src={sight.image} alt={sight.title} class="aspect-3/2 w-full object-cover" />
-                <div class="flex flex-1 flex-col p-6">
-                  <h3 class="text-lg font-semibold text-foreground">{sight.title}</h3>
-                  <p class="mt-1 text-sm leading-normal text-muted-foreground">
-                    {sight.description}
-                  </p>
-                  <a
-                    href={mapLink(sight.mapQuery)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="mt-4 inline-flex items-center gap-1.5 pt-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    View on map
-                    <ArrowUpRight size={12} aria-hidden="true" />
-                  </a>
-                </div>
+          {SIGHTS.map((sight) => (
+            <div class="flex flex-col overflow-hidden border border-border bg-background">
+              <Image src={sight.image} alt={sight.title} class="aspect-3/2 w-full object-cover" />
+              <div class="flex flex-1 flex-col p-6">
+                <h3 class="text-lg font-semibold text-foreground">{sight.title}</h3>
+                <p class="mt-1 text-sm leading-normal text-muted-foreground">{sight.description}</p>
+                <a
+                  href={mapLink(sight.mapQuery)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="mt-4 inline-flex items-center gap-1.5 pt-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  View on map
+                  <ArrowUpRight size={12} aria-hidden="true" />
+                </a>
               </div>
-            ))
-          }
+            </div>
+          ))}
         </div>
       </Section>
 
@@ -476,31 +446,29 @@ const anchorButtonClass =
         <SectionHeader eyebrow="Things to Do" title="Make a trip of it" />
 
         <div class="mt-12 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-8">
-          {
-            [ACTIVITIES.slice(0, 2), ACTIVITIES.slice(2)].map((pair) => (
-              <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {pair.map((activity) => {
-                  const ActivityIcon = activity.icon
-                  return (
-                    <Card>
-                      <div class="flex items-center justify-between">
-                        <div class="flex h-10 w-10 items-center justify-center border border-border-strong">
-                          <ActivityIcon size={16} class="text-foreground" aria-hidden="true" />
-                        </div>
-                        <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                          {activity.tag}
-                        </span>
+          {[ACTIVITIES.slice(0, 2), ACTIVITIES.slice(2)].map((pair) => (
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {pair.map((activity) => {
+                const ActivityIcon = activity.icon
+                return (
+                  <Card>
+                    <div class="flex items-center justify-between">
+                      <div class="flex h-10 w-10 items-center justify-center border border-border-strong">
+                        <ActivityIcon size={16} class="text-foreground" aria-hidden="true" />
                       </div>
-                      <h3 class="mt-6 text-lg font-semibold text-foreground">{activity.title}</h3>
-                      <p class="mt-1 text-sm leading-normal text-muted-foreground">
-                        {activity.description}
-                      </p>
-                    </Card>
-                  )
-                })}
-              </div>
-            ))
-          }
+                      <span class="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        {activity.tag}
+                      </span>
+                    </div>
+                    <h3 class="mt-6 text-lg font-semibold text-foreground">{activity.title}</h3>
+                    <p class="mt-1 text-sm leading-normal text-muted-foreground">
+                      {activity.description}
+                    </p>
+                  </Card>
+                )
+              })}
+            </div>
+          ))}
         </div>
       </Section>
 
@@ -510,19 +478,15 @@ const anchorButtonClass =
         <SectionHeader eyebrow="What to Eat" title="Taste of Livorno" />
 
         <div class="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {
-            FOOD.map((dish) => (
-              <div class="flex flex-col overflow-hidden border border-border bg-background">
-                <Image src={dish.image} alt={dish.title} class="aspect-3/2 w-full object-cover" />
-                <div class="flex flex-1 flex-col p-6">
-                  <h3 class="text-lg font-semibold text-foreground">{dish.title}</h3>
-                  <p class="mt-1 text-sm leading-normal text-muted-foreground">
-                    {dish.description}
-                  </p>
-                </div>
+          {FOOD.map((dish) => (
+            <div class="flex flex-col overflow-hidden border border-border bg-background">
+              <Image src={dish.image} alt={dish.title} class="aspect-3/2 w-full object-cover" />
+              <div class="flex flex-1 flex-col p-6">
+                <h3 class="text-lg font-semibold text-foreground">{dish.title}</h3>
+                <p class="mt-1 text-sm leading-normal text-muted-foreground">{dish.description}</p>
               </div>
-            ))
-          }
+            </div>
+          ))}
         </div>
       </Section>
 

@@ -41,7 +41,7 @@ export function MOTWScrollRail({
   posts,
   viewAllHref,
 }: {
-  posts: SerializedPost[]
+  posts: Array<SerializedPost>
   viewAllHref: string
 }) {
   return (

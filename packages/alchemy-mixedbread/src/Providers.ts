@@ -8,10 +8,12 @@ export class Providers extends Provider.ProviderCollection<Providers>()(
   "Mixedbread",
 ) {}
 
-export const providers = () =>
-  Layer.effect(Providers, Provider.collection([VectorStoreRegistration])).pipe(
-    Layer.provide(VectorStoreProvider),
-    Layer.provideMerge(MixedbreadClientLayer),
-    Layer.provideMerge(Credentials.fromEnv),
-    Layer.orDie,
-  )
+export const providers = Layer.effect(
+  Providers,
+  Provider.collection([VectorStoreRegistration]),
+).pipe(
+  Layer.provide(VectorStoreProvider),
+  Layer.provideMerge(MixedbreadClientLayer),
+  Layer.provideMerge(Credentials.fromEnv),
+  Layer.orDie,
+)

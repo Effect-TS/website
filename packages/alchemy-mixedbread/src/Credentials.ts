@@ -6,7 +6,7 @@ import * as Option from "effect/Option"
 import type * as Redacted from "effect/Redacted"
 
 export interface ResolvedCredentials {
-  readonly apiKey: Redacted.Redacted<string>
+  readonly apiKey: Redacted.Redacted
   readonly baseUrl: string | undefined
 }
 

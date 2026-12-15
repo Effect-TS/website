@@ -109,7 +109,7 @@ export const ScoredTextInputChunk = Schema.Struct({
   type: Schema.Literal("text"),
   model: Schema.String,
   text: Schema.String,
-  score: Schema.Number,
+  score: Schema.Finite,
   offset: Schema.optional(Schema.Int),
   metadata: Metadata,
   filename: Schema.String,
@@ -135,7 +135,7 @@ export const SearchResultChunk = Schema.Struct({
   href: Schema.String,
   title: Schema.String,
   snippet: Schema.String,
-  score: Schema.Number,
+  score: Schema.Finite,
 })
 
 export type SearchResultChunk = typeof SearchResultChunk.Type
@@ -184,8 +184,7 @@ export const SearchResult = Schema.Union([
 ])
 export type SearchResult = typeof SearchResult.Type
 
-export class SearchError extends Schema.TaggedError<SearchError>()(
-  "SearchError",
-  { cause: Schema.Defect() },
-  { httpApiStatus: 500 },
-) {}
+export class SearchError extends Schema.TaggedError<
+  SearchError,
+  { readonly brand: unique symbol }
+>()("SearchError", { cause: Schema.Defect() }, { httpApiStatus: 500 }) {}

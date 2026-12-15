@@ -4,10 +4,12 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Semaphore from "effect/Semaphore"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
-import * as Atom from "effect/reactivity/Atom"
+import type * as Atom from "effect/reactivity/Atom"
 import * as AtomHttpApi from "effect/reactivity/AtomHttpApi"
 import { MotwVoteApi } from "./api"
 
+// The generated client has no requirements. Both branches of its generic response-mode condition resolve to never.
+// oxlint-disable-next-line effecttsgo/leaking-requirements
 export class MotwVoteClient extends AtomHttpApi.Service<MotwVoteClient>()(
   "app/MotwVoteClient",
   { api: MotwVoteApi, httpClient: FetchHttpClient.layer },
@@ -105,32 +107,32 @@ export class BotCheck extends Context.Service<
       siteKey: string,
     ) => Effect.Effect<string, ChallengeUnavailable>
   }
->()("app/BotCheck") {
-  static readonly layer = Layer.succeed(this, {
-    solve: Effect.fn("BotCheck.solve")(
-      function* (siteKey: string) {
-        const turnstile = yield* loadScript
-        return yield* renderWidget(turnstile, siteKey)
-      },
-      Effect.scoped,
-      Effect.timeout("20 seconds"),
-      Effect.catchTag("TimeoutError", () =>
-        Effect.fail(new ChallengeUnavailable()),
-      ),
-    ),
-  })
-}
+>()("app/BotCheck") {}
+
+export const layerBotCheck = Layer.succeed(BotCheck, {
+  solve: Effect.fn("BotCheck.solve")(
+    function* (siteKey: string) {
+      const turnstile = yield* loadScript
+      return yield* renderWidget(turnstile, siteKey)
+    },
+    Effect.scoped,
+    Effect.timeoutOrElse({
+      duration: "20 seconds",
+      orElse: () => Effect.fail(new ChallengeUnavailable()),
+    }),
+  ),
+})
 
 export class VoteLock extends Context.Service<VoteLock, Semaphore.Semaphore>()(
   "app/VoteLock",
-) {
-  static readonly layer = Layer.effect(this, Semaphore.make(1))
-}
+) {}
+
+export const layerVoteLock = Layer.effect(VoteLock, Semaphore.make(1))
 
 /** What the island's atoms run with. */
 export const layer = (get: Atom.AtomContext) =>
   Layer.mergeAll(
     get(MotwVoteClient.runtime.layer),
-    BotCheck.layer,
-    VoteLock.layer,
+    layerBotCheck,
+    layerVoteLock,
   )

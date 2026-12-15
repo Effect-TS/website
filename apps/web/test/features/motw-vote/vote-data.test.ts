@@ -1,15 +1,15 @@
 import { assert, describe, test } from "vite-plus/test"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Option from "effect/Option"
 import { ModuleContent } from "../../../src/features/module-of-the-week/content.ts"
 import type { ModulePost } from "../../../src/features/module-of-the-week/domain.ts"
-import { Modules } from "../../../src/features/module-of-the-week/service.ts"
+import { layer as layerModules } from "../../../src/features/module-of-the-week/service.ts"
 import {
   ApiReferenceContent,
   UnknownCoveredModules,
   VoteData,
   type ApiModuleEntry,
+  layer as layerVoteData,
 } from "../../../src/features/motw-vote/vote-data.ts"
 
 const entry = (
@@ -32,17 +32,17 @@ const layer = (
   entries: ReadonlyArray<ApiModuleEntry>,
   posts: ReadonlyArray<ModulePost>,
 ) =>
-  VoteData.layer.pipe(
+  layerVoteData.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(ApiReferenceContent, {
           entries: Effect.succeed(entries),
         }),
-        Modules.layer.pipe(
+        layerModules.pipe(
           Layer.provide(
             Layer.succeed(ModuleContent, {
               posts: Effect.succeed(posts),
-              intro: Effect.succeed(Option.none()),
+              intro: Effect.succeedNone,
             }),
           ),
         ),
@@ -122,9 +122,7 @@ describe("VoteData", () => {
         Effect.provide(layer(entries, [post(1, ["effect/Shedule"])])),
         Effect.map((error) => {
           assert.instanceOf(error, UnknownCoveredModules)
-          assert.deepEqual((error as UnknownCoveredModules).ids, [
-            "effect/Shedule",
-          ])
+          assert.deepEqual(error.ids, ["effect/Shedule"])
         }),
       ),
     ))

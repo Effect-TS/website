@@ -1,3 +1,6 @@
+import { apiRoutes, apiDelivery } from "./src/features/api-reference/routes"
+import { apiReferencePlugin } from "./src/features/api-reference/plugin"
+import { apiReferenceLinkVerification } from "./src/features/api-reference/link-verification"
 import mdx from "@astrojs/mdx"
 import react from "@astrojs/react"
 import tailwindcss from "@tailwindcss/vite"
@@ -22,6 +25,8 @@ import { rehypeTableScroll } from "./src/features/docs/rehype-table-scroll"
 import { remarkMermaid } from "./src/features/docs/remark-mermaid"
 import { incrementalBuildReport } from "./src/lib/incremental-build-report"
 
+const remote = process.env.API_REFERENCE_REMOTE === "true"
+const api = apiReferencePlugin(undefined, remote)
 const FontsourceProvider = fontProviders.fontsource()
 
 // Astro's content layer writes `data-store.json` here during a build, and
@@ -64,7 +69,8 @@ const config = defineConfig({
     plugins: [
       tailwindcss(),
       svgr(),
-      openGraphMetadataPlugin({ cacheDir }),
+      api.plugin,
+      openGraphMetadataPlugin({ cacheDir, apiEntries: api.metadata }),
       cloudflareWorkersFallback(),
       monacoEditorPlugin({
         languages: ["typescript", "javascript", "json", "css", "html"],
@@ -130,10 +136,13 @@ const config = defineConfig({
   },
 
   integrations: [
+    ...(remote ? [] : [apiRoutes()]),
+    apiDelivery(remote),
     expressiveCode(),
     react(),
     mdx(),
     incrementalBuildReport(),
+    ...(remote ? [] : [apiReferenceLinkVerification()]),
     {
       name: "posthog-ingest-proxy",
       hooks: {

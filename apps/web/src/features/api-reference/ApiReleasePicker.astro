@@ -1,0 +1,77 @@
+---
+interface Props {
+  version: string
+  release: string | undefined
+}
+const { version, release } = Astro.props
+const channel = `/docs/${version}/api`
+---
+
+<div
+  class="not-prose mb-5 flex flex-wrap items-center gap-3 text-sm"
+  data-api-releases
+  data-channel={channel}
+  data-version={version}
+  data-release={release}
+>
+  {release && (
+    <span>
+      Viewing Effect {release}.{" "}
+      <a class="underline" href={channel}>
+        View current {version}
+      </a>
+    </span>
+  )}
+  <label hidden class="text-muted-foreground">
+    Release
+    <select
+      class="ml-2 rounded-md border border-border bg-card px-2 py-1 text-foreground"
+      aria-label="API release"
+    >
+      <option value="">Current {version}</option>
+    </select>
+  </label>
+</div>
+<script>
+  import * as Navigation from "./release-navigation"
+
+  const picker = document.querySelector<HTMLElement>("[data-api-releases]")
+  const select = picker?.querySelector("select")
+  const channel = picker?.dataset.channel
+  const version = picker?.dataset.version
+  if (picker && channel && version && select) {
+    const current = picker.dataset.release ?? ""
+    const base = Navigation.releaseRoot(channel, current)
+    const suffix = location.pathname.slice(base.length)
+    fetch(channel + "/releases.json")
+      .then(async (response) => {
+        if (!response.ok) {
+          return
+        }
+        const releases: unknown = await response.json()
+        if (!Navigation.isReleaseList(version, releases) || !releases.length) {
+          return
+        }
+        for (const release of releases) {
+          select.add(new Option(release, release))
+        }
+        select.value = current
+        if (select.parentElement) {
+          select.parentElement.hidden = false
+        }
+      })
+      .catch(() => {
+        // The current page remains usable when the optional catalog is unavailable.
+      })
+    select.addEventListener("change", async () => {
+      const target = Navigation.releaseRoot(channel, select.value)
+      const url = await Navigation.destination(
+        target,
+        suffix,
+        location.hash,
+        async (path) => (await fetch(path, { method: "HEAD" })).ok,
+      )
+      location.assign(url)
+    })
+  }
+</script>

@@ -1,313 +1,241 @@
-import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { fileURLToPath } from "node:url"
+/**
+ * End-to-end smoke tests: snapshot CLI commands run through the real CLI,
+ * with a fake `gh` and `git` on PATH and the real `tar`. Snapshot.test.ts
+ * covers detailed service behavior in process.
+ */
+import * as ChildProcess from "node:child_process"
+import * as Fs from "node:fs"
+import * as Os from "node:os"
+import * as Path from "node:path"
+import * as Url from "node:url"
+import * as Util from "node:util"
 import { assert, test } from "vite-plus/test"
+import {
+  generator,
+  nextV4,
+  outputs,
+  published,
+  publishedManifest,
+  releaseItem,
+  releaseTags,
+  repository,
+  snapshotIdFor,
+  v3,
+  v4,
+  websiteRevision,
+  writeDataset,
+} from "./fixtures/snapshot.ts"
 
-const script = fileURLToPath(new URL("../src/cli.ts", import.meta.url))
-const v3 = "a".repeat(40)
-const v4 = "b".repeat(40)
-const generator = "c".repeat(40)
-const websiteRevision = "d".repeat(40)
+const script = Url.fileURLToPath(new URL("../src/cli.ts", import.meta.url))
+const fakeGh = new URL("./fixtures/fake-gh.ts", import.meta.url).href
+const execFileAsync = Util.promisify(ChildProcess.execFile)
 
-test("creates and validates a deterministic API reference snapshot", () => {
-  const directory = mkdtempSync(join(tmpdir(), "api-reference-snapshot-"))
-  try {
-    const data = join(directory, "api-reference")
-    writeDataset(data, "v3", v3)
-    writeDataset(data, "v4", v4)
-    const manifest = join(directory, "manifest.json")
-    const id = run("id", "--v3", v3, "--v4", v4, "--generator", generator)
+const runCli = (env, args) =>
+  execFileAsync(process.execPath, [script, "snapshot", ...args], {
+    encoding: "utf8",
+    env,
+  })
+const cli = (env, args) => runCli(env, args).then((r) => r.stdout)
 
-    run(
-      "create",
-      "--data",
-      data,
-      "--output",
-      manifest,
-      "--v3",
+async function failure(promise) {
+  const error = await promise.then(
+    () => assert.fail("Expected the command to fail"),
+    (error) => error,
+  )
+  assert.notEqual(error.code, 0)
+  return error.stdout + error.stderr
+}
+
+function smokeTest(name, check) {
+  test.concurrent(
+    name,
+    async () => {
+      const dir = Fs.mkdtempSync(Path.join(Os.tmpdir(), "api-reference-cli-"))
+      try {
+        const bin = Path.join(dir, "bin")
+        const log = Path.join(dir, "gh.log")
+        Fs.mkdirSync(bin)
+        Fs.writeFileSync(
+          Path.join(bin, "gh"),
+          `#!/usr/bin/env node
+import { readFileSync } from "node:fs"
+import { fakeGh } from ${JSON.stringify(fakeGh)}
+
+const result = fakeGh(process.argv.slice(2), () => readFileSync(0, "utf8"), process.env)
+process.stdout.write(result.stdout)
+process.stderr.write(result.stderr)
+process.exitCode = result.exitCode
+`,
+          { mode: 0o755 },
+        )
+        Fs.writeFileSync(
+          Path.join(bin, "git"),
+          `#!/bin/sh
+test "$1" = "ls-remote" || exit 1
+case "$4" in
+${Object.entries(releaseTags)
+  .map(([t, rev]) => `  ${t}) printf '%s\\t%s\\n' '${rev}' "$4";;`)
+  .join("\n")}
+  *) exit 1;;
+esac
+`,
+          { mode: 0o755 },
+        )
+        const id = snapshotIdFor(v3, v4)
+        const tag = `api-reference-${id}`
+        const baseEnv = {
+          ...process.env,
+          GH_LOG: log,
+          PATH: `${bin}:${process.env.PATH}`,
+        }
+        await check({ dir, log, id, tag, baseEnv })
+      } finally {
+        Fs.rmSync(dir, { recursive: true, force: true })
+      }
+    },
+    60_000,
+  )
+}
+
+smokeTest(
+  "runs prepare, package, publish and restore end to end through the CLI",
+  async ({ dir, id, tag, baseEnv }) => {
+    const rev = ["--v3", v3, "--v4", v4, "--generator", generator]
+    const repo = ["--repository", repository]
+
+    const prepared = await cli({ ...baseEnv, GH_RELEASES: "[]" }, [
+      "prepare",
+      "--event-name",
+      "workflow_dispatch",
+      ...repo,
+      ...rev,
+    ])
+    assert.deepEqual(outputs(prepared), {
       v3,
-      "--v4",
       v4,
-      "--generator",
       generator,
-      "--website-revision",
-      websiteRevision,
+      id,
+      tag,
+      published: "false",
+      base: "",
+      "active-source": "none",
+    })
+
+    // Bootstrap refusal surfaces with a non-zero exit code.
+    const latestEnv = {
+      ...baseEnv,
+      GH_RELEASE_STATES: JSON.stringify({ [tag]: published }),
+      GH_RELEASES: JSON.stringify([releaseItem(tag, "2026-08-21T00:00:00Z")]),
+    }
+    assert.match(
+      await failure(
+        cli(latestEnv, [
+          "prepare",
+          "--event-name",
+          "workflow_dispatch",
+          ...repo,
+          "--v3",
+          v3,
+          "--v4",
+          nextV4,
+          "--generator",
+          generator,
+        ]),
+      ),
+      /Run Production Deployment on main once/,
     )
 
-    assert.equal(run("validate", "--data", data, "--manifest", manifest), id)
-    assert.equal(JSON.parse(readFileSync(manifest, "utf8")).snapshotId, id)
-
-    writeDataset(data, "v4", "e".repeat(40))
-    assert.throws(() => run("validate", "--data", data, "--manifest", manifest))
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
-})
-
-test("packages verified API reference snapshot assets", () => {
-  const directory = mkdtempSync(join(tmpdir(), "api-reference-package-"))
-  try {
-    const data = join(directory, "api-reference")
-    const assets = join(directory, "assets")
+    const data = Path.join(dir, "api-reference")
+    const assets = Path.join(dir, "assets")
     writeDataset(data, "v3", v3)
     writeDataset(data, "v4", v4)
-    const id = run("id", "--v3", v3, "--v4", v4, "--generator", generator)
 
     assert.equal(
-      run(
+      await cli(baseEnv, [
         "package",
         "--data",
         data,
         "--output",
         assets,
-        "--v3",
-        v3,
-        "--v4",
-        v4,
-        "--generator",
-        generator,
         "--website-revision",
         websiteRevision,
         "--expected-id",
         id,
-      ),
+        ...rev,
+      ]),
       id,
     )
-
-    const archive = readFileSync(join(assets, "api-reference.tar.gz"))
-    const checksum = createHash("sha256").update(archive).digest("hex")
     assert.equal(
-      readFileSync(join(assets, "api-reference.sha256"), "utf8"),
-      `${checksum}  api-reference.tar.gz\n`,
-    )
-    assert.equal(
-      JSON.parse(readFileSync(join(assets, "manifest.json"), "utf8"))
-        .snapshotId,
-      id,
-    )
-    assert.match(
-      execFileSync("tar", ["-tzf", join(assets, "api-reference.tar.gz")], {
-        encoding: "utf8",
-      }),
-      /api-reference\/v3\/manifest\.json/,
-    )
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
-})
-
-test("prepares, resolves, and publishes snapshot releases", () => {
-  const directory = mkdtempSync(join(tmpdir(), "api-reference-release-"))
-  try {
-    const bin = join(directory, "bin")
-    const log = join(directory, "gh.log")
-    mkdirSync(bin)
-    writeFileSync(
-      join(bin, "gh"),
-      `#!/usr/bin/env node
-import { appendFileSync, writeFileSync } from "node:fs"
-
-const arguments_ = process.argv.slice(2)
-appendFileSync(process.env.GH_LOG, arguments_.join(" ") + "\\n")
-if (arguments_[0] === "repo" && arguments_[1] === "view") {
-  process.stdout.write('{"nameWithOwner":"effect-ts/website"}')
-} else if (arguments_[0] === "api") {
-  process.stdout.write(process.env.GH_RELEASES ?? "[]")
-} else if (arguments_[0] === "release" && arguments_[1] === "view") {
-  if (process.env.GH_RELEASE_STATE === undefined) {
-    console.error("release not found")
-    process.exit(1)
-  }
-  process.stdout.write(process.env.GH_RELEASE_STATE)
-} else if (arguments_[0] === "release" && arguments_[1] === "download") {
-  const directory = arguments_[arguments_.indexOf("--dir") + 1]
-  writeFileSync(directory + "/manifest.json", process.env.GH_MANIFEST)
-}
-`,
-    )
-    chmodSync(join(bin, "gh"), 0o755)
-
-    const id = run("id", "--v3", v3, "--v4", v4, "--generator", generator)
-    const tag = `api-reference-${id}`
-    const baseEnvironment = {
-      ...process.env,
-      GH_LOG: log,
-      PATH: `${bin}:${process.env.PATH}`,
-    }
-    const publishedEnvironment = {
-      ...baseEnvironment,
-      GH_RELEASE_STATE: JSON.stringify({
-        isDraft: false,
-        isPrerelease: false,
-      }),
-    }
-
-    assert.equal(
-      runWithEnvironment(
-        publishedEnvironment,
-        "resolve",
-        "--repository",
-        "effect-ts/website",
-        "--tag",
-        tag,
-      ),
-      tag,
-    )
-
-    assert.match(
-      runWithEnvironment(
-        publishedEnvironment,
-        "prepare",
-        "--event-name",
-        "workflow_dispatch",
-        "--repository",
-        "effect-ts/website",
-        "--v3",
-        v3,
-        "--v4",
-        v4,
-        "--generator",
-        generator,
-      ),
-      new RegExp(`tag=${tag}\\npublished=true`),
-    )
-
-    const nextV3 = "e".repeat(40)
-    const previousId = run(
-      "id",
-      "--v3",
-      v3,
-      "--v4",
-      v4,
-      "--generator",
-      generator,
-    )
-    const previousTag = `api-reference-${previousId}`
-    const dispatch = runWithEnvironment(
-      {
-        ...baseEnvironment,
-        GH_MANIFEST: JSON.stringify({
-          schemaVersion: 1,
-          snapshotId: previousId,
-          generatedAt: "2026-08-21T00:00:00.000Z",
-          websiteRevision,
-          generator,
-          channels: { v3: { revision: v3 }, v4: { revision: v4 } },
-        }),
-        GH_RELEASES: JSON.stringify([
-          {
-            draft: false,
-            prerelease: false,
-            published_at: "2026-08-21T00:00:00Z",
-            tag_name: previousTag,
-          },
-        ]),
-      },
-      "prepare",
-      "--event-name",
-      "repository_dispatch",
-      "--event-repository",
-      "Effect-TS/effect",
-      "--event-channel",
-      "v3",
-      "--event-revision",
-      nextV3,
-      "--repository",
-      "effect-ts/website",
-      "--v3",
-      "",
-      "--v4",
-      "",
-      "--generator",
-      generator,
-    )
-    assert.match(dispatch, new RegExp(`v3=${nextV3}\\nv4=${v4}`))
-    assert.match(dispatch, /published=false/)
-
-    const data = join(directory, "api-reference")
-    const assets = join(directory, "assets")
-    writeDataset(data, "v3", v3)
-    writeDataset(data, "v4", v4)
-    run(
-      "package",
-      "--data",
-      data,
-      "--output",
-      assets,
-      "--v3",
-      v3,
-      "--v4",
-      v4,
-      "--generator",
-      generator,
-      "--website-revision",
-      websiteRevision,
-      "--expected-id",
-      id,
-    )
-
-    assert.equal(
-      runWithEnvironment(
-        {
-          ...baseEnvironment,
-          GH_RELEASE_STATE: JSON.stringify({
-            isDraft: true,
-            isPrerelease: false,
-          }),
-        },
+      await cli(baseEnv, [
         "publish",
-        "--repository",
-        "effect-ts/website",
+        ...repo,
         "--assets",
         assets,
-        "--v3",
-        v3,
-        "--v4",
-        v4,
-        "--generator",
-        generator,
         "--expected-id",
         id,
-      ),
+        ...rev,
+      ]),
       tag,
     )
-    const calls = readFileSync(log, "utf8")
-    assert.match(calls, new RegExp(`release delete ${tag}`))
-    assert.match(calls, new RegExp(`release create ${tag}`))
-    assert.match(calls, new RegExp(`release upload ${tag}`))
-    assert.match(calls, new RegExp(`release edit ${tag}`))
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
-})
 
-function writeDataset(directory, channel, revision) {
-  const channelDirectory = join(directory, channel)
-  mkdirSync(channelDirectory, { recursive: true })
-  writeFileSync(
-    join(channelDirectory, "manifest.json"),
-    JSON.stringify({ datasetSchemaVersion: 1, channel, revision }),
-  )
-}
+    const restoreEnv = {
+      ...baseEnv,
+      GH_ASSETS: assets,
+      GH_RELEASE_STATE: published,
+      GH_DEPLOYMENTS_FAIL: "1",
+    }
+    const target = Path.join(dir, "restored", "api-reference")
+    const restore = ["restore", ...repo, "--data", target, "--tag", tag]
+    assert.deepEqual(
+      outputs(
+        await cli(restoreEnv, [
+          ...restore,
+          "--require-generator",
+          "f".repeat(64),
+        ]),
+      ),
+      { restored: "false", tag },
+    )
+    assert.deepEqual(
+      outputs(
+        await cli(restoreEnv, [...restore, "--require-generator", generator]),
+      ),
+      { restored: "true", tag },
+    )
+    assert.isTrue(Fs.existsSync(Path.join(target, "v4", "manifest.json")))
+  },
+)
 
-function run(...arguments_) {
-  return runWithEnvironment(process.env, ...arguments_)
-}
+smokeTest(
+  "records and reads the active snapshot while keeping stdout clean on status failure",
+  async ({ dir, log, id, tag, baseEnv }) => {
+    const deployments = Path.join(dir, "deployments.json")
+    const env = {
+      ...baseEnv,
+      GH_DEPLOYMENTS: deployments,
+      GH_RELEASE_STATE: published,
+      GH_MANIFESTS: JSON.stringify({ [tag]: publishedManifest(id, v3) }),
+    }
+    const recorded = await runCli({ ...env, GH_STATUSES_FAIL: "1" }, [
+      "record-active",
+      "--repository",
+      repository,
+      "--tag",
+      tag,
+      "--website-revision",
+      websiteRevision,
+    ])
+    assert.equal(recorded.stdout, tag)
+    assert.match(
+      recorded.stderr,
+      /Warning: .*marker 100 .*could not mark it successful/,
+    )
+    assert.match(recorded.stderr, /HTTP 502/)
+    assert.notMatch(Fs.readFileSync(log, "utf8"), /deployments\?/)
 
-function runWithEnvironment(env, ...arguments_) {
-  return execFileSync(process.execPath, [script, "snapshot", ...arguments_], {
-    encoding: "utf8",
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  })
-}
+    assert.equal(
+      await cli(env, ["active", "--repository", repository, "--allow-empty"]),
+      `tag=${tag}\nsource=marker\nwebsite-revision=${websiteRevision}\n`,
+    )
+  },
+)

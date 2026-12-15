@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto"
-import { fileURLToPath } from "node:url"
-import { Manifest } from "@website/domain/ApiReferenceSnapshot"
+import * as Crypto from "node:crypto"
+import * as Domain from "@website/domain/ApiReference"
+import * as ApiReferenceSnapshot from "@website/domain/ApiReferenceSnapshot"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
@@ -10,39 +10,20 @@ import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { GitHub } from "./GitHub.ts"
-import { CommandRunner } from "./Process.ts"
+import * as Artifacts from "./Artifacts.ts"
+import * as Digest from "./Digest.ts"
+import * as GitHub from "./GitHub.ts"
+import * as Process from "./Process.ts"
 
-const Revision = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))
-const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40,64}$/))
-const SnapshotId = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))
 const SnapshotTag = Schema.String.check(
   Schema.isPattern(/^api-reference-[a-f0-9]{64}$/),
 )
-const ManifestJson = Schema.fromJsonString(Manifest)
-
-const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url))
-const generatorFiles = [
-  "packages/api-reference/src/Generate.ts",
-  "packages/api-reference/src/Snapshot.ts",
-  "packages/api-reference/src/GitHub.ts",
-  "packages/api-reference/src/Process.ts",
-  "packages/api-reference/package.json",
-  "packages/domain/src/ApiReference.ts",
-  "packages/domain/src/ApiReferenceSnapshot.ts",
-  "pnpm-lock.yaml",
-] as const
+const ManifestJson = Schema.fromJsonString(ApiReferenceSnapshot.Manifest)
 
 export interface IdentityInput {
   readonly v3: string
   readonly v4: string
   readonly generator?: string | undefined
-}
-
-export interface CreateInput extends IdentityInput {
-  readonly data: string
-  readonly output: string
-  readonly websiteRevision: string
 }
 
 export interface PrepareInput extends IdentityInput {
@@ -53,7 +34,10 @@ export interface PrepareInput extends IdentityInput {
   readonly repository: string
 }
 
-export interface PackageInput extends CreateInput {
+export interface PackageInput extends IdentityInput {
+  readonly data: string
+  readonly output: string
+  readonly websiteRevision: string
   readonly expectedId: string
 }
 
@@ -64,12 +48,45 @@ export interface PublishInput extends IdentityInput {
 }
 
 export interface PreparedSnapshot {
-  readonly v3: string
-  readonly v4: string
+  readonly v3: ApiReferenceSnapshot.GitRevision
+  readonly v4: ApiReferenceSnapshot.GitRevision
   readonly generator: string
-  readonly id: string
+  readonly id: ApiReferenceSnapshot.SnapshotId
   readonly tag: string
   readonly published: boolean
+  /** Active snapshot a dispatch paired its other channel with. */
+  readonly base: string | undefined
+  /** How the active snapshot was resolved: marker, latest, or none. */
+  readonly activeSource: Active["source"]
+}
+
+export interface Active {
+  readonly tag: string
+  /**
+   * `marker` when production recorded it, `latest` before any marker exists,
+   * and `none`, with an empty tag, only when allowed and neither exists.
+   */
+  readonly source: "marker" | "latest" | "none"
+  readonly websiteRevision: ApiReferenceSnapshot.GitRevision | undefined
+}
+
+export interface RecordActiveInput {
+  readonly repository: string
+  readonly tag: string
+  readonly websiteRevision: string
+}
+
+export interface RestoreInput {
+  readonly repository: string
+  readonly data: string
+  readonly tag?: string | undefined
+  /** Restore only a snapshot built by this generator; otherwise report a mismatch. */
+  readonly requireGenerator?: string | undefined
+}
+
+export interface Restored {
+  readonly restored: boolean
+  readonly tag: string
 }
 
 export class SnapshotError extends Data.TaggedError("SnapshotError")<{
@@ -77,15 +94,50 @@ export class SnapshotError extends Data.TaggedError("SnapshotError")<{
   readonly cause?: unknown
 }> {}
 
+export const snapshotId = (
+  generator: string,
+  v3: ApiReferenceSnapshot.GitRevision,
+  v4: ApiReferenceSnapshot.GitRevision,
+) =>
+  ApiReferenceSnapshot.SnapshotId.make(
+    Crypto.createHash("sha256")
+      .update(
+        JSON.stringify({
+          schemaVersion: 1,
+          generator,
+          channels: { v3, v4 },
+        }),
+      )
+      .digest("hex"),
+  )
+
+/**
+ * Format step outputs in the `key=value` form GitHub Actions reads from
+ * $GITHUB_OUTPUT. A CR or LF would let a value, such as a release read from a
+ * manifest, inject further outputs, so such values are refused.
+ */
+export const formatOutputs = Effect.fnUntraced(function* (
+  outputs: Readonly<Record<string, string | boolean | undefined>>,
+) {
+  const lines: Array<string> = []
+  for (const [key, value] of Object.entries(outputs)) {
+    const text = String(value ?? "")
+    if (/[\r\n]/.test(key + text)) {
+      return yield* new SnapshotError({
+        message: `Output ${key} must be a single line`,
+      })
+    }
+    lines.push(`${key}=${text}\n`)
+  }
+  return lines.join("")
+})
+
+/** Top-level entries of snapshot data, so stale data may be replaced but an unrelated directory may not. */
+const snapshotEntries: ReadonlyArray<string> = ["v3", "v4"]
+
 export class Snapshot extends Context.Service<
   Snapshot,
   {
-    readonly id: (input: IdentityInput) => Effect.Effect<string, SnapshotError>
-    readonly create: (input: CreateInput) => Effect.Effect<void, SnapshotError>
-    readonly validate: (
-      data: string,
-      manifest: string,
-    ) => Effect.Effect<string, SnapshotError>
     readonly prepare: (
       input: PrepareInput,
     ) => Effect.Effect<PreparedSnapshot, SnapshotError>
@@ -95,42 +147,73 @@ export class Snapshot extends Context.Service<
     readonly publish: (
       input: PublishInput,
     ) => Effect.Effect<string, SnapshotError>
-    readonly resolve: (
+    /**
+     * Identify the snapshot production serves, without checking its release.
+     * With allowEmpty, a repository with neither a marker nor a published
+     * snapshot yields source `none` instead of failing. Read failures still fail.
+     */
+    readonly active: (
       repository: string,
-      tag?: string,
+      options?: { readonly allowEmpty?: boolean },
+    ) => Effect.Effect<Active, SnapshotError>
+    /** Mark a published snapshot as the one a verified deployment serves. */
+    readonly recordActive: (
+      input: RecordActiveInput,
     ) => Effect.Effect<string, SnapshotError>
+    /** Verify a published snapshot and replace the data directory only after it passes. */
+    readonly restore: (
+      input: RestoreInput,
+    ) => Effect.Effect<Restored, SnapshotError>
   }
 >()("@website/api-reference/Snapshot", {
   make: Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const process = yield* CommandRunner
-    const github = yield* GitHub
+    const process = yield* Process.CommandRunner
+    const github = yield* GitHub.GitHub
+
+    const mapSnapshotError =
+      (operation: string) =>
+      <A, R>(
+        effect: Effect.Effect<A, unknown, R>,
+      ): Effect.Effect<A, SnapshotError, R> =>
+        effect.pipe(
+          Effect.mapError((cause) =>
+            cause instanceof SnapshotError
+              ? cause
+              : new SnapshotError({ message: operation, cause }),
+          ),
+        )
 
     const decode = <A>(
       schema: Schema.Codec<A, string>,
       value: string,
       name: string,
     ) =>
-      Schema.decodeUnknownEffect(schema)(value).pipe(
+      Schema.decodeEffect(schema)(value).pipe(
         Effect.mapError(
           (cause) => new SnapshotError({ message: `Invalid ${name}`, cause }),
         ),
       )
 
     const decodeRevision = (value: string, name: string) =>
-      decode(Revision, value, `--${name}; expected a full Git commit SHA`)
+      decode(
+        ApiReferenceSnapshot.GitRevision,
+        value,
+        `--${name}; expected a full Git commit SHA`,
+      )
     const decodeDigest = (value: string, name: string) =>
-      decode(Digest, value, `--${name}; expected a hexadecimal digest`)
+      decode(
+        ApiReferenceSnapshot.Digest,
+        value,
+        `--${name}; expected a hexadecimal digest`,
+      )
     const decodeSnapshotId = (value: string, name: string) =>
-      decode(SnapshotId, value, `--${name}; expected a snapshot ID`)
-
-    const snapshotId = (generator: string, v3: string, v4: string) =>
-      createHash("sha256")
-        .update(
-          JSON.stringify({ schemaVersion: 1, generator, channels: { v3, v4 } }),
-        )
-        .digest("hex")
+      decode(
+        ApiReferenceSnapshot.SnapshotId,
+        value,
+        `--${name}; expected a snapshot ID`,
+      )
 
     const generatorDigest = Effect.fn("Snapshot.generatorDigest")(function* (
       provided?: string,
@@ -138,15 +221,17 @@ export class Snapshot extends Context.Service<
       if (provided !== undefined && provided.length > 0) {
         return yield* decodeDigest(provided, "generator")
       }
-      const hashes = yield* process.run(
-        "git",
-        ["hash-object", ...generatorFiles],
-        { cwd: repositoryRoot },
+      return yield* Digest.generator.pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(
+          (cause) =>
+            new SnapshotError({
+              message: "Unable to hash generator sources",
+              cause,
+            }),
+        ),
       )
-      return (yield* process.run("git", ["hash-object", "--stdin"], {
-        cwd: repositoryRoot,
-        input: hashes,
-      })).trim()
     })
 
     const identity = Effect.fn("Snapshot.identity")(function* (
@@ -162,7 +247,7 @@ export class Snapshot extends Context.Service<
       manifestPath: string,
     ) {
       const source = yield* fs.readFileString(manifestPath)
-      return yield* Schema.decodeUnknownEffect(ManifestJson)(source).pipe(
+      return yield* Schema.decodeEffect(ManifestJson)(source).pipe(
         Effect.mapError(
           (cause) =>
             new SnapshotError({
@@ -173,20 +258,44 @@ export class Snapshot extends Context.Service<
       )
     })
 
+    // Check the tree once during preparation and archive validation. Metadata
+    // readers can then skip opening the individual TypeDoc files.
+    const validateSnapshotTree = Effect.fnUntraced(function* (root: string) {
+      if ((yield* fs.lstat(root)).type !== "Directory") {
+        return yield* new SnapshotError({
+          message: `Expected a snapshot directory at ${root}`,
+        })
+      }
+      const directories = [root]
+      for (const directory of directories) {
+        for (const entry of yield* fs.readDirectoryEntries(directory)) {
+          const file = path.join(directory, entry.name)
+          const type =
+            entry.type === "Unknown" ? (yield* fs.lstat(file)).type : entry.type
+          if (type === "Directory") {
+            directories.push(file)
+          } else if (type !== "File") {
+            return yield* new SnapshotError({
+              message: `Unexpected ${type} in API snapshot at ${file}`,
+            })
+          }
+        }
+      }
+    })
+
     const validateDatasets = Effect.fn("Snapshot.validateDatasets")(function* (
       dataDirectory: string,
-      revisions: { readonly v3: string; readonly v4: string },
+      revisions: {
+        readonly v3: ApiReferenceSnapshot.GitRevision
+        readonly v4: ApiReferenceSnapshot.GitRevision
+      },
     ) {
-      const DatasetManifest = Schema.Struct({
-        datasetSchemaVersion: Schema.Literal(1),
-        channel: Schema.Literals(["v3", "v4"]),
-        revision: Revision,
-      })
-      for (const channel of ["v3", "v4"] as const) {
+      yield* validateSnapshotTree(dataDirectory)
+      const readChannel = Effect.fnUntraced(function* (channel: "v3" | "v4") {
         const manifestPath = path.join(dataDirectory, channel, "manifest.json")
         const source = yield* fs.readFileString(manifestPath)
-        const manifest = yield* Schema.decodeUnknownEffect(
-          Schema.fromJsonString(DatasetManifest),
+        const manifest = yield* Schema.decodeEffect(
+          Schema.fromJsonString(Domain.ApiReferenceDatasetManifest),
         )(source).pipe(
           Effect.mapError(
             (cause) =>
@@ -206,7 +315,14 @@ export class Snapshot extends Context.Service<
             message: `API reference dataset revision mismatch for ${channel}: expected ${revisions[channel]}, received ${manifest.revision}`,
           })
         }
-      }
+        return {
+          revision: manifest.revision,
+          release:
+            manifest.release ??
+            manifest.packages.find((pkg) => pkg.name === "effect")?.version,
+        }
+      })
+      return yield* Effect.all({ v3: readChannel("v3"), v4: readChannel("v4") })
     })
 
     const validateManifest = Effect.fn("Snapshot.validateManifest")(function* (
@@ -224,47 +340,93 @@ export class Snapshot extends Context.Service<
           message: `API reference snapshot ID mismatch: expected ${expectedId}, received ${manifest.snapshotId}`,
         })
       }
-      yield* validateDatasets(dataDirectory, {
+      const channels = yield* validateDatasets(dataDirectory, {
         v3: manifest.channels.v3.revision,
         v4: manifest.channels.v4.revision,
       })
-      return manifest.snapshotId
+      for (const channel of ["v3", "v4"] as const) {
+        const expected = manifest.channels[channel].release
+        if (expected !== undefined && expected !== channels[channel].release) {
+          return yield* new SnapshotError({
+            message: "Release mismatch for " + channel,
+          })
+        }
+      }
+      return { id: manifest.snapshotId, channels }
     })
 
-    const createManifest = Effect.fn("Snapshot.createManifest")(function* (
-      input: CreateInput,
-    ) {
-      const dataDirectory = path.resolve(input.data)
-      const output = path.resolve(input.output)
-      const { generator, id, v3, v4 } = yield* identity(input)
-      const websiteRevision = yield* decodeRevision(
-        input.websiteRevision,
-        "website-revision",
-      )
-      yield* validateDatasets(dataDirectory, { v3, v4 })
-      const now = yield* DateTime.now
-      yield* fs.writeFileString(
-        output,
-        `${JSON.stringify(
+    /** A published manifest must reproduce both its own ID and its release tag. */
+    const readPublishedManifest = Effect.fn("Snapshot.readPublishedManifest")(
+      function* (manifestPath: string, tag: string) {
+        const manifest = yield* readManifest(manifestPath)
+        const manifestId = snapshotId(
+          manifest.generator,
+          manifest.channels.v3.revision,
+          manifest.channels.v4.revision,
+        )
+        if (
+          manifest.snapshotId !== manifestId ||
+          tag !== `api-reference-${manifestId}`
+        ) {
+          return yield* new SnapshotError({
+            message: `Published API reference manifest does not match its release tag: ${tag}`,
+          })
+        }
+        return manifest
+      },
+    )
+
+    const createManifest = Effect.fn("Snapshot.createManifest")(
+      function* (input: {
+        readonly data: string
+        readonly output: string
+        readonly id: ApiReferenceSnapshot.SnapshotId
+        readonly generator: string
+        readonly v3: ApiReferenceSnapshot.GitRevision
+        readonly v4: ApiReferenceSnapshot.GitRevision
+        readonly websiteRevision: string
+      }) {
+        const dataDirectory = path.resolve(input.data)
+        const output = path.resolve(input.output)
+        const websiteRevision = yield* decodeRevision(
+          input.websiteRevision,
+          "website-revision",
+        )
+        const channels = yield* validateDatasets(dataDirectory, {
+          v3: input.v3,
+          v4: input.v4,
+        })
+        const now = yield* DateTime.now
+        const json = `${JSON.stringify(
           {
             schemaVersion: 1,
-            snapshotId: id,
+            snapshotId: input.id,
             generatedAt: DateTime.formatIso(now),
             websiteRevision,
-            generator,
-            channels: { v3: { revision: v3 }, v4: { revision: v4 } },
+            generator: input.generator,
+            channels,
           },
           null,
           2,
-        )}\n`,
-      )
-      return id
-    })
+        )}\n`
+        yield* Schema.decodeEffect(ManifestJson)(json).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SnapshotError({
+                message: `Invalid API reference manifest: ${output}`,
+                cause,
+              }),
+          ),
+        )
+        yield* fs.writeFileString(output, json)
+        return input.id
+      },
+    )
 
     const fileDigest = Effect.fn("Snapshot.fileDigest")(function* (
       file: string,
     ) {
-      const hash = createHash("sha256")
+      const hash = Crypto.createHash("sha256")
       yield* fs
         .stream(file)
         .pipe(
@@ -273,9 +435,11 @@ export class Snapshot extends Context.Service<
       return hash.digest("hex")
     })
 
-    const validateAssets = Effect.fn("Snapshot.validateAssets")(function* (
+    /** Check the archive checksum, then extract and validate it under destination. */
+    const extractAssets = Effect.fn("Snapshot.extractAssets")(function* (
       directory: string,
       expectedId: string,
+      destination: string,
     ) {
       const archive = path.join(directory, "api-reference.tar.gz")
       const checksum = (yield* fs.readFileString(
@@ -293,269 +457,410 @@ export class Snapshot extends Context.Service<
           message: `API reference snapshot checksum mismatch: expected ${match[1]}, received ${actual}`,
         })
       }
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const directory_ = yield* fs.makeTempDirectoryScoped({
-            prefix: "api-reference-assets-",
-          })
-          yield* process.run("tar", ["-xzf", archive, "-C", directory_])
-          const id = yield* validateManifest(
-            path.join(directory_, "api-reference"),
-            path.join(directory, "manifest.json"),
-          )
-          if (id !== expectedId) {
-            return yield* new SnapshotError({
-              message: `API reference snapshot assets do not match the expected ID: expected ${expectedId}, received ${id}`,
-            })
-          }
-        }),
+      yield* process.run("tar", ["-xzf", archive, "-C", destination])
+      const { id, channels } = yield* validateManifest(
+        path.join(destination, "api-reference"),
+        path.join(directory, "manifest.json"),
       )
+      if (id !== expectedId) {
+        return yield* new SnapshotError({
+          message: `API reference snapshot assets do not match the expected ID: expected ${expectedId}, received ${id}`,
+        })
+      }
+      return channels
     })
 
-    const mapSnapshotError = <A, R>(
-      operation: string,
-      effect: Effect.Effect<A, unknown, R>,
-    ): Effect.Effect<A, SnapshotError, R> =>
-      effect.pipe(
-        Effect.mapError((cause) =>
-          cause instanceof SnapshotError
-            ? cause
-            : new SnapshotError({ message: operation, cause }),
-        ),
-      )
+    const validateAssets = Effect.fn("Snapshot.validateAssets")(function* (
+      directory: string,
+      expectedId: string,
+    ) {
+      const destination = yield* fs.makeTempDirectoryScoped({
+        prefix: "api-reference-assets-",
+      })
+      return yield* extractAssets(directory, expectedId, destination)
+    }, Effect.scoped)
 
-    const id = (input: IdentityInput) =>
-      mapSnapshotError(
-        "Unable to compute API reference snapshot ID",
-        identity(input).pipe(Effect.map((identity) => identity.id)),
-      )
+    const unpublished =
+      "No valid published API reference snapshot is available. Publish one with the API reference workflow before deploying."
 
-    const create = (input: CreateInput) =>
-      mapSnapshotError(
-        "Unable to create API reference snapshot manifest",
-        createManifest(input).pipe(Effect.asVoid),
-      )
+    // Undefined only when neither a marker nor a published snapshot exists.
+    const findActive = Effect.fn("Snapshot.findActive")(function* (
+      repository: string,
+    ) {
+      const marker = yield* github.activeSnapshot(repository)
+      if (marker !== undefined) {
+        return { ...marker, source: "marker" } satisfies Active
+      }
+      // Before production records its first marker, keep the old behavior.
+      const latest = yield* github.latestPublishedSnapshot(repository)
+      if (latest === undefined) {
+        return undefined
+      }
+      return {
+        tag: latest,
+        source: "latest",
+        websiteRevision: undefined,
+      } satisfies Active
+    })
 
-    const validate = (data: string, manifest: string) =>
-      mapSnapshotError(
-        "Unable to validate API reference snapshot",
-        validateManifest(path.resolve(data), path.resolve(manifest)),
-      )
+    const activeSnapshot = Effect.fn("Snapshot.activeSnapshot")(function* (
+      repository: string,
+    ) {
+      const found = yield* findActive(repository)
+      if (found === undefined) {
+        return yield* new SnapshotError({ message: unpublished })
+      }
+      return found
+    })
 
-    const prepare = (input: PrepareInput) =>
-      mapSnapshotError(
-        "Unable to prepare API reference snapshot",
-        Effect.gen(function* () {
-          let v3 = input.v3
-          let v4 = input.v4
-          if (input.eventName === "repository_dispatch") {
-            if (input.eventRepository !== "Effect-TS/effect") {
-              return yield* new SnapshotError({
-                message:
-                  "API reference dispatch must identify Effect-TS/effect as its source repository",
-              })
-            }
-            const revision = yield* decodeRevision(
-              input.eventRevision ?? "",
-              "event-revision",
-            )
-            if (input.eventChannel !== "v3" && input.eventChannel !== "v4") {
-              return yield* new SnapshotError({
-                message: "API reference dispatch channel must be v3 or v4",
-              })
-            }
-            const previousTag = yield* github.latestPublishedSnapshot(
+    const verifyPublishedRelease = Effect.fnUntraced(function* (
+      repository: string,
+      tag: string,
+    ) {
+      const release = yield* github.releaseState(repository, tag)
+      if (release === undefined || release.isDraft || release.isPrerelease) {
+        return yield* new SnapshotError({
+          message: `API reference snapshot must be a published, non-prerelease release: ${tag}`,
+        })
+      }
+      return release
+    })
+
+    // An explicit tag never reads the marker, so archives and rollbacks work
+    // even when the marker is missing or unreadable.
+    const resolveTag = Effect.fn("Snapshot.resolveTag")(function* (
+      repository: string,
+      requested?: string,
+    ) {
+      const tag =
+        requested === undefined || requested.length === 0
+          ? (yield* activeSnapshot(repository)).tag
+          : yield* decode(SnapshotTag, requested, "--tag")
+      yield* verifyPublishedRelease(repository, tag)
+      return tag
+    })
+
+    const prepare = Effect.fn("Snapshot.prepare")(function* (
+      input: PrepareInput,
+    ) {
+      let v3 = input.v3
+      let v4 = input.v4
+      let base: string | undefined
+      let active: Active | undefined
+      let verifiedBase:
+        | { readonly tag: string; readonly release: GitHub.ReleaseState }
+        | undefined
+
+      if (input.eventName === "repository_dispatch") {
+        if (input.eventRepository !== Domain.EffectRepository) {
+          return yield* new SnapshotError({
+            message:
+              "API reference dispatch must identify Effect-TS/effect as its source repository",
+          })
+        }
+        const revision = yield* decodeRevision(
+          input.eventRevision ?? "",
+          "event-revision",
+        )
+        if (input.eventChannel !== "v3" && input.eventChannel !== "v4") {
+          return yield* new SnapshotError({
+            message: "API reference dispatch channel must be v3 or v4",
+          })
+        }
+        // Pair with what production serves, not the newest release, so a
+        // release whose deployment failed cannot carry the other channel.
+        active = yield* findActive(input.repository)
+        if (active === undefined) {
+          return yield* new SnapshotError({
+            message:
+              "No published API reference snapshot is available. Run this workflow manually with both released revisions to create the initial snapshot.",
+          })
+        }
+        const previousTag = active.tag
+        const previousRelease = yield* verifyPublishedRelease(
+          input.repository,
+          previousTag,
+        )
+        verifiedBase = { tag: previousTag, release: previousRelease }
+        base = previousTag
+        const previous = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const directory = yield* fs.makeTempDirectoryScoped({
+              prefix: "api-reference-manifest-",
+            })
+            yield* github.downloadAssets(
               input.repository,
+              previousTag,
+              directory,
+              ["manifest.json"],
             )
-            if (previousTag === undefined) {
-              return yield* new SnapshotError({
-                message:
-                  "No published API reference snapshot is available. Run this workflow manually with both released revisions to create the initial snapshot.",
-              })
-            }
-            const previous = yield* Effect.scoped(
-              Effect.gen(function* () {
-                const directory = yield* fs.makeTempDirectoryScoped({
-                  prefix: "api-reference-manifest-",
-                })
-                yield* github.downloadManifest(
-                  input.repository,
-                  previousTag,
-                  directory,
-                )
-                const manifest = yield* readManifest(
-                  path.join(directory, "manifest.json"),
-                )
-                const manifestId = snapshotId(
-                  manifest.generator,
-                  manifest.channels.v3.revision,
-                  manifest.channels.v4.revision,
-                )
-                if (
-                  manifest.snapshotId !== manifestId ||
-                  previousTag !== `api-reference-${manifestId}`
-                ) {
-                  return yield* new SnapshotError({
-                    message: `Published API reference manifest does not match its release tag: ${previousTag}`,
-                  })
-                }
-                return manifest
-              }),
+            return yield* readPublishedManifest(
+              path.join(directory, "manifest.json"),
+              previousTag,
             )
-            v3 =
-              input.eventChannel === "v3"
-                ? revision
-                : previous.channels.v3.revision
-            v4 =
-              input.eventChannel === "v4"
-                ? revision
-                : previous.channels.v4.revision
-          }
-          const identity_ = yield* identity({
-            v3,
-            v4,
-            generator: input.generator,
-          })
-          const tag = `api-reference-${identity_.id}`
-          const release = yield* github.releaseState(input.repository, tag)
-          return {
-            ...identity_,
-            tag,
-            published:
-              release !== undefined &&
-              !release.isDraft &&
-              !release.isPrerelease,
-          }
-        }),
-      )
-
-    const package_ = (input: PackageInput) =>
-      mapSnapshotError(
-        "Unable to package API reference snapshot",
-        Effect.gen(function* () {
-          const data = path.resolve(input.data)
-          if (path.basename(data) !== "api-reference") {
-            return yield* new SnapshotError({
-              message: "--data must identify an api-reference directory",
-            })
-          }
-          const output = path.resolve(input.output)
-          const identity_ = yield* identity(input)
-          const expectedId = yield* decodeSnapshotId(
-            input.expectedId,
-            "expected-id",
-          )
-          if (identity_.id !== expectedId) {
-            return yield* new SnapshotError({
-              message: `API reference snapshot ID changed before packaging: expected ${expectedId}, received ${identity_.id}`,
-            })
-          }
-          yield* fs.makeDirectory(output, { recursive: true })
-          yield* createManifest({
-            ...input,
-            data,
-            generator: identity_.generator,
-            output: path.join(output, "manifest.json"),
-          })
-          const archive = path.join(output, "api-reference.tar.gz")
-          yield* process.run("tar", [
-            "-czf",
-            archive,
-            "-C",
-            path.dirname(data),
-            path.basename(data),
+          }),
+        )
+        // A replay is safe. A delayed or divergent dispatch must not move a
+        // channel backwards. Explicit workflow_dispatch remains the rollback path.
+        const prior = previous.channels[input.eventChannel].revision
+        if (prior !== revision) {
+          const status = yield* process.run("gh", [
+            "api",
+            `repos/${Domain.EffectRepository}/compare/${prior}...${revision}?per_page=1`,
+            "--jq",
+            ".status",
           ])
-          const checksum = yield* fileDigest(archive)
-          yield* fs.writeFileString(
-            path.join(output, "api-reference.sha256"),
-            `${checksum}  api-reference.tar.gz\n`,
-          )
-          yield* validateAssets(output, expectedId)
-          return identity_.id
-        }),
-      )
-
-    const publish = (input: PublishInput) =>
-      mapSnapshotError(
-        "Unable to publish API reference snapshot",
-        Effect.gen(function* () {
-          const identity_ = yield* identity(input)
-          const expectedId = yield* decodeSnapshotId(
-            input.expectedId,
-            "expected-id",
-          )
-          if (identity_.id !== expectedId) {
+          if (status.trim() !== "ahead") {
             return yield* new SnapshotError({
-              message: `API reference snapshot ID changed before publishing: expected ${expectedId}, received ${identity_.id}`,
+              message: `Refusing to move ${input.eventChannel} from ${prior} to ${revision} (${status.trim()}). Use a manual dispatch for a rollback.`,
             })
           }
-          const assets = path.resolve(input.assets)
-          yield* validateAssets(assets, expectedId)
-          const tag = `api-reference-${identity_.id}`
-          const release = yield* github.releaseState(input.repository, tag)
-          if (release !== undefined && !release.isDraft) {
-            if (release.isPrerelease) {
-              return yield* new SnapshotError({
-                message: `API reference snapshot is a prerelease: ${tag}`,
-              })
-            }
-            return tag
-          }
-          if (release?.isDraft === true) {
-            yield* github.deleteRelease(input.repository, tag)
-          }
-          yield* github.publishRelease({
-            repository: input.repository,
-            tag,
-            id: identity_.id,
-            v3: identity_.v3,
-            v4: identity_.v4,
-            assets,
+        }
+        v3 =
+          input.eventChannel === "v3" ? revision : previous.channels.v3.revision
+        v4 =
+          input.eventChannel === "v4" ? revision : previous.channels.v4.revision
+      }
+
+      const identity_ = yield* identity({
+        v3,
+        v4,
+        generator: input.generator,
+      })
+      const tag = `api-reference-${identity_.id}`
+
+      if (input.eventName !== "repository_dispatch") {
+        active = yield* findActive(input.repository)
+      }
+
+      const activeSource: Active["source"] = active?.source ?? "none"
+      const release =
+        verifiedBase?.tag === tag
+          ? verifiedBase.release
+          : yield* github.releaseState(input.repository, tag)
+      const published =
+        release !== undefined && !release.isDraft && !release.isPrerelease
+
+      // Without a marker, production serves the newest release, so publishing
+      // a new release here would switch production even if deployment fails.
+      // Already-published pins and the first publication (source=none) stay allowed.
+      if (!published && activeSource === "latest") {
+        return yield* new SnapshotError({
+          message:
+            "API reference snapshots exist, but production has not recorded which one it serves. Run Production Deployment on main once, then run this workflow again: gh workflow run production.yml --ref main",
+        })
+      }
+
+      return {
+        ...identity_,
+        tag,
+        published,
+        base,
+        activeSource,
+      } satisfies PreparedSnapshot
+    }, mapSnapshotError("Unable to prepare API reference snapshot"))
+
+    const package_ = Effect.fn("Snapshot.package")(function* (
+      input: PackageInput,
+    ) {
+      const data = path.resolve(input.data)
+      if (path.basename(data) !== "api-reference") {
+        return yield* new SnapshotError({
+          message: "--data must identify an api-reference directory",
+        })
+      }
+      const output = path.resolve(input.output)
+      const identity_ = yield* identity(input)
+      const expectedId = yield* decodeSnapshotId(
+        input.expectedId,
+        "expected-id",
+      )
+      if (identity_.id !== expectedId) {
+        return yield* new SnapshotError({
+          message: `API reference snapshot ID changed before packaging: expected ${expectedId}, received ${identity_.id}`,
+        })
+      }
+      yield* fs.makeDirectory(output, { recursive: true })
+      yield* createManifest({
+        data,
+        output: path.join(output, "manifest.json"),
+        id: identity_.id,
+        generator: identity_.generator,
+        v3: identity_.v3,
+        v4: identity_.v4,
+        websiteRevision: input.websiteRevision,
+      })
+      const archive = path.join(output, "api-reference.tar.gz")
+      yield* process.run("tar", [
+        "-czf",
+        archive,
+        "-C",
+        path.dirname(data),
+        path.basename(data),
+      ])
+      const checksum = yield* fileDigest(archive)
+      yield* fs.writeFileString(
+        path.join(output, "api-reference.sha256"),
+        `${checksum}  api-reference.tar.gz\n`,
+      )
+      return identity_.id
+    }, mapSnapshotError("Unable to package API reference snapshot"))
+
+    const publish = Effect.fn("Snapshot.publish")(function* (
+      input: PublishInput,
+    ) {
+      const identity_ = yield* identity(input)
+      const expectedId = yield* decodeSnapshotId(
+        input.expectedId,
+        "expected-id",
+      )
+      if (identity_.id !== expectedId) {
+        return yield* new SnapshotError({
+          message: `API reference snapshot ID changed before publishing: expected ${expectedId}, received ${identity_.id}`,
+        })
+      }
+      const assets = path.resolve(input.assets)
+      const channels = yield* validateAssets(assets, expectedId)
+      for (const [channel, channelIdentity] of Object.entries(channels)) {
+        yield* github.verifyReleaseTag(
+          channel,
+          channelIdentity.release,
+          channelIdentity.revision,
+        )
+      }
+      const tag = `api-reference-${identity_.id}`
+      const release = yield* github.releaseState(input.repository, tag)
+      if (release !== undefined && !release.isDraft) {
+        if (release.isPrerelease) {
+          return yield* new SnapshotError({
+            message: `API reference snapshot is a prerelease: ${tag}`,
           })
-          return tag
-        }),
-      )
+        }
+        return tag
+      }
+      if (release?.isDraft === true) {
+        yield* github.deleteRelease(input.repository, tag)
+      }
+      yield* github.publishRelease({
+        repository: input.repository,
+        tag,
+        id: identity_.id,
+        v3: identity_.v3,
+        v4: identity_.v4,
+        assets,
+      })
+      return tag
+    }, mapSnapshotError("Unable to publish API reference snapshot"))
 
-    const resolve_ = (repository: string, requested?: string) =>
-      mapSnapshotError(
-        "Unable to resolve API reference snapshot",
-        Effect.gen(function* () {
-          const tag =
-            requested === undefined || requested.length === 0
-              ? yield* github.latestPublishedSnapshot(repository)
-              : yield* decode(SnapshotTag, requested, "--tag")
-          if (tag === undefined) {
-            return yield* new SnapshotError({
-              message:
-                "No valid published API reference snapshot is available. Publish one with the API reference workflow before deploying.",
-            })
+    const active = Effect.fn("Snapshot.active")(function* (
+      repository: string,
+      options?: { readonly allowEmpty?: boolean },
+    ) {
+      if (options?.allowEmpty === true) {
+        const found = yield* findActive(repository)
+        return (
+          found ?? {
+            tag: "",
+            source: "none" as const,
+            websiteRevision: undefined,
           }
-          const release = yield* github.releaseState(repository, tag)
-          if (
-            release === undefined ||
-            release.isDraft ||
-            release.isPrerelease
-          ) {
-            return yield* new SnapshotError({
-              message: `API reference snapshot must be a published, non-prerelease release: ${tag}`,
-            })
-          }
-          return tag
-        }),
-      )
+        )
+      }
+      return yield* activeSnapshot(repository)
+    }, mapSnapshotError("Unable to read the active API reference snapshot"))
+
+    const recordActive = Effect.fn("Snapshot.recordActive")(
+      function* (input: RecordActiveInput) {
+        const tag = yield* decode(SnapshotTag, input.tag, "--tag")
+        const websiteRevision = yield* decodeRevision(
+          input.websiteRevision,
+          "website-revision",
+        )
+        yield* verifyPublishedRelease(input.repository, tag)
+        const directory = yield* fs.makeTempDirectoryScoped({
+          prefix: "api-reference-manifest-",
+        })
+        yield* github.downloadAssets(input.repository, tag, directory, [
+          "manifest.json",
+        ])
+        yield* readPublishedManifest(path.join(directory, "manifest.json"), tag)
+        const recorded = yield* github.recordActiveSnapshot(input.repository, {
+          tag,
+          websiteRevision,
+        })
+        if (
+          recorded.tag !== tag ||
+          recorded.websiteRevision !== websiteRevision
+        ) {
+          return yield* new SnapshotError({
+            message: `Active API reference snapshot recorded as ${recorded.tag} instead of ${tag}`,
+          })
+        }
+        return tag
+      },
+      Effect.scoped,
+      mapSnapshotError("Unable to record the active API reference snapshot"),
+    )
+
+    const restore = Effect.fn("Snapshot.restore")(
+      function* (input: RestoreInput) {
+        const tag = yield* resolveTag(input.repository, input.tag)
+        const required =
+          input.requireGenerator === undefined ||
+          input.requireGenerator.length === 0
+            ? undefined
+            : yield* decodeDigest(input.requireGenerator, "require-generator")
+        const assets = yield* fs.makeTempDirectoryScoped({
+          prefix: "api-reference-snapshot-",
+        })
+        // The manifest decides compatibility before the archive is fetched.
+        yield* github.downloadAssets(input.repository, tag, assets, [
+          "manifest.json",
+        ])
+        const manifest = yield* readPublishedManifest(
+          path.join(assets, "manifest.json"),
+          tag,
+        )
+        if (required !== undefined && manifest.generator !== required) {
+          return { restored: false, tag }
+        }
+        yield* github.downloadAssets(input.repository, tag, assets, [
+          "api-reference.tar.gz",
+          "api-reference.sha256",
+        ])
+        // Verify in a staging directory beside the target, then swap it in.
+        const staging = yield* Artifacts.stageBeside(
+          input.data,
+          snapshotEntries,
+        )
+        yield* extractAssets(assets, manifest.snapshotId, staging)
+        yield* Artifacts.swapDirectory(
+          path.join(staging, "api-reference"),
+          input.data,
+          snapshotEntries,
+        )
+        return { restored: true, tag }
+      },
+      Effect.scoped,
+      Effect.catchTag("ReplaceError", (cause) =>
+        Effect.fail(new SnapshotError({ message: cause.message, cause })),
+      ),
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      mapSnapshotError("Unable to restore API reference snapshot"),
+    )
 
     return {
-      create,
-      id,
+      active,
       package: package_,
       prepare,
       publish,
-      resolve: resolve_,
-      validate,
+      recordActive,
+      restore,
     }
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.merge(GitHub.layer, CommandRunner.layer)),
-  )
-}
+}) {}
+
+export const layer = Layer.effect(Snapshot, Snapshot.make).pipe(
+  Layer.provide(Layer.merge(GitHub.layer, Process.layer)),
+)

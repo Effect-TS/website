@@ -11,13 +11,14 @@ import {
 } from "@/components/ui/collapsible"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
-  EmbedState,
+  EmbedCommand,
+  type EmbedState,
   getPlaybackTimeSeconds,
   useEmbedManager,
 } from "@/features/youtube-embed"
 import { cn } from "@/lib/utils"
 import { usePodcastEpisode } from "../context"
-import { EmbedCommand, type PodcastChapter } from "../domain"
+import type { PodcastChapter } from "../domain"
 
 export function PodcastChapters() {
   const { chapters } = usePodcastEpisode()

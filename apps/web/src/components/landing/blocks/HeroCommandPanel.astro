@@ -27,9 +27,7 @@ const PM_ICONS: Record<
 }
 ---
 
-<effect-hero-command
-  class="relative block rounded-md bg-card p-1 ring-1 ring-inset ring-border-strong"
->
+<effect-hero-command class="relative block rounded-md bg-card p-1 ring-1 ring-inset ring-border-strong">
   <div
     data-role="copy"
     role="button"
@@ -47,17 +45,15 @@ const PM_ICONS: Record<
         class="flex items-center gap-1.5 rounded-sm border-r border-border py-0.5 pr-3 pl-1 text-xs text-prose-foreground transition-colors hover:text-foreground cursor-pointer"
       >
         <span data-role="pm-icon-active" aria-hidden="true">
-          {
-            PACKAGE_MANAGERS.map((pm) => {
-              const { icon: Icon, className: iconClass } = PM_ICONS[pm]
-              return (
-                <Icon
-                  data-pm-icon={pm}
-                  class:list={[iconClass, pm === DEFAULT_PACKAGE_MANAGER ? "" : "hidden"]}
-                />
-              )
-            })
-          }
+          {PACKAGE_MANAGERS.map((pm) => {
+            const { icon: Icon, className: iconClass } = PM_ICONS[pm]
+            return (
+              <Icon
+                data-pm-icon={pm}
+                class:list={[iconClass, pm === DEFAULT_PACKAGE_MANAGER ? "" : "hidden"]}
+              />
+            )
+          })}
         </span>
         <span data-role="pm-label">{DEFAULT_PACKAGE_MANAGER}</span>
         <svg
@@ -79,40 +75,38 @@ const PM_ICONS: Record<
         hidden
         class="absolute top-full left-0 z-20 mt-2 w-36 overflow-hidden rounded-md border border-border bg-card shadow-xl"
       >
-        {
-          PACKAGE_MANAGERS.map((pm) => {
-            const { icon: Icon, className: iconClass } = PM_ICONS[pm]
-            const isDefault = pm === DEFAULT_PACKAGE_MANAGER
-            return (
-              <li>
-                <button
-                  type="button"
-                  role="option"
-                  data-role="pm-option"
-                  data-pm={pm}
-                  aria-selected={isDefault ? "true" : "false"}
-                  class="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors hover:bg-muted cursor-pointer"
-                  class:list={[isDefault ? "text-foreground" : "text-muted-foreground"]}
-                >
-                  <Icon class={iconClass} />
-                  <span class="flex-1">{pm}</span>
-                  <Check
-                    data-role="pm-check"
-                    size={16}
-                    class:list={["shrink-0 text-subtle-foreground", isDefault ? "" : "hidden"]}
-                    aria-hidden="true"
-                  />
-                </button>
-              </li>
-            )
-          })
-        }
+        {PACKAGE_MANAGERS.map((pm) => {
+          const { icon: Icon, className: iconClass } = PM_ICONS[pm]
+          const isDefault = pm === DEFAULT_PACKAGE_MANAGER
+          return (
+            <li>
+              <button
+                type="button"
+                role="option"
+                data-role="pm-option"
+                data-pm={pm}
+                aria-selected={isDefault ? "true" : "false"}
+                class="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors hover:bg-muted cursor-pointer"
+                class:list={[isDefault ? "text-foreground" : "text-muted-foreground"]}
+              >
+                <Icon class={iconClass} />
+                <span class="flex-1">{pm}</span>
+                <Check
+                  data-role="pm-check"
+                  size={16}
+                  class:list={["shrink-0 text-subtle-foreground", isDefault ? "" : "hidden"]}
+                  aria-hidden="true"
+                />
+              </button>
+            </li>
+          )
+        })}
       </ul>
     </div>
 
-    <span data-role="command-text" class="flex-1 truncate"
-      >{getInstallCommand(DEFAULT_PACKAGE_MANAGER)}</span
-    >
+    <span data-role="command-text" class="flex-1 truncate">
+      {getInstallCommand(DEFAULT_PACKAGE_MANAGER)}
+    </span>
 
     <Copy
       data-role="copy-icon-idle"

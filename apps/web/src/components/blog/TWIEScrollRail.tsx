@@ -35,7 +35,7 @@ export function TWIEScrollRail({
   posts,
   viewAllHref,
 }: {
-  posts: SerializedPost[]
+  posts: Array<SerializedPost>
   viewAllHref: string
 }) {
   return (

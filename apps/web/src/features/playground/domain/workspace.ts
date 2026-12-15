@@ -44,9 +44,10 @@ const effectVersionOf = (dependencies: Record<string, string>): EffectVersion =>
     (isV4) => (isV4 ? "v4" : "v3"),
   )
 
-export class WorkspaceShell extends Schema.Class<WorkspaceShell>(
-  "WorkspaceShell",
-)({
+export class WorkspaceShell extends Schema.Class<
+  WorkspaceShell,
+  { readonly brand: unique symbol }
+>("WorkspaceShell")({
   command: Schema.optional(Schema.String),
   label: Schema.optional(Schema.String),
 }) {}
@@ -55,7 +56,10 @@ export class WorkspaceTerminal extends Data.Class<{
   command: string | undefined
 }> {}
 
-export class File extends Schema.TaggedClass<File>()("File", {
+export class File extends Schema.TaggedClass<
+  File,
+  { readonly brand: unique symbol }
+>()("File", {
   name: Schema.String,
   initialContent: Schema.String,
   solution: Schema.String.pipe(Schema.optional),
@@ -89,7 +93,7 @@ export interface Directory {
   readonly userManaged?: boolean
   readonly children: ReadonlyArray<Directory | File>
 }
-const Directory_: Schema.Codec<Directory, any, never, never> = Schema.Struct({
+const Directory_: Schema.Codec<Directory, any> = Schema.Struct({
   _tag: Schema.tag("Directory"),
   name: Schema.String,
   userManaged: Schema.Boolean.pipe(
@@ -99,13 +103,11 @@ const Directory_: Schema.Codec<Directory, any, never, never> = Schema.Struct({
   children: Schema.Array(
     Schema.Union([
       File,
-      Schema.suspend(
-        (): Schema.Codec<Directory, any, never, never> => Directory_,
-      ),
+      Schema.suspend((): Schema.Codec<Directory, any> => Directory_),
     ]),
   ),
 })
-export const Directory: Schema.Codec<Directory, any, never, never> = Directory_
+export const Directory: Schema.Codec<Directory, any> = Directory_
 export function makeDirectory(
   name: string,
   children: ReadonlyArray<File | Directory>,
@@ -135,7 +137,10 @@ export interface WorkspaceCreate {
   readonly snapshots?: ReadonlyArray<string>
 }
 
-export class Workspace extends Schema.Class<Workspace>("Workspace")({
+export class Workspace extends Schema.Class<
+  Workspace,
+  { readonly brand: unique symbol }
+>("Workspace")({
   name: Schema.String,
   tree: FileTree,
   initialFilePath: Schema.optional(Schema.String),

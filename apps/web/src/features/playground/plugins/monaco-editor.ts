@@ -142,7 +142,7 @@ function workerLabels(label: string): ReadonlyArray<string> {
 }
 
 function resolveModule(file: string) {
-  const url = require.resolve(file).toString()
+  const url = require.resolve(file)
   return url.replace(/^file:\/\//, "")
 }
 

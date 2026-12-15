@@ -20,7 +20,7 @@ export class Resvg extends Context.Service<
   Resvg,
   {
     readonly render: (
-      svg: string | Uint8Array<ArrayBufferLike>,
+      svg: string | Uint8Array,
       options?: ResvgRenderOptions,
     ) => Effect.Effect<InstanceType<typeof ResvgClass>, ResvgError>
   }

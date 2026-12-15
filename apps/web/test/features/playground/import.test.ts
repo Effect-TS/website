@@ -11,12 +11,11 @@ vi.mock("../../../src/features/playground/services/webcontainer.ts", () => {
   class WebContainer extends Context.Service<
     WebContainer,
     { readonly readFileString: () => Effect.Effect<string> }
-  >()("test/WebContainer") {
-    static readonly layer = Layer.succeed(this, {
-      readFileString: () => Effect.succeed(""),
-    })
-  }
-  return { WebContainer }
+  >()("test/WebContainer") {}
+  const layer = Layer.succeed(WebContainer, {
+    readFileString: () => Effect.succeed(""),
+  })
+  return { WebContainer, layer }
 })
 import {
   importAtom,

@@ -113,39 +113,30 @@ const [calmSrc, angrySrc] = await Promise.all([
   aria-label={s.label}
 >
   <div class="ot-track" style={`--n: ${s.stations.length}`} data-track>
-    <span class="ot-token" data-ot-token aria-hidden="true">{s.token}</span>
+    <span class="ot-token" data-ot-token aria-hidden="true">
+      {s.token}
+    </span>
     <ol class="ot-stations">
-      {
-        s.stations.map((station, i) => (
-          <li
-            class:list={[
-              "ot-station",
-              station.bypassed && "is-bypassed",
-              station.chef && "is-chef",
-            ]}
-            data-station={i}
-          >
-            {station.chef ? (
-              <img
-                class="ot-dot ot-face"
-                src={calmSrc.src}
-                alt=""
-                width="80"
-                height="80"
-                data-face
-              />
-            ) : (
-              <span class="ot-dot" aria-hidden="true" />
-            )}
-            <span class="ot-name">{station.name}</span>
-            <span class="ot-verdict">{i === s.decides ? s.verdict : ""}</span>
-          </li>
-        ))
-      }
+      {s.stations.map((station, i) => (
+        <li
+          class:list={["ot-station", station.bypassed && "is-bypassed", station.chef && "is-chef"]}
+          data-station={i}
+        >
+          {station.chef ? (
+            <img class="ot-dot ot-face" src={calmSrc.src} alt="" width="80" height="80" data-face />
+          ) : (
+            <span class="ot-dot" aria-hidden="true" />
+          )}
+          <span class="ot-name">{station.name}</span>
+          <span class="ot-verdict">{i === s.decides ? s.verdict : ""}</span>
+        </li>
+      ))}
     </ol>
   </div>
   <div class="ot-controls">
-    <button type="button" class="ot-send" data-send>Send</button>
+    <button type="button" class="ot-send" data-send>
+      Send
+    </button>
   </div>
   <p class="ot-sr" aria-live="polite" data-ot-live></p>
 </figure>

@@ -22,42 +22,40 @@ export type ModuleStatus = "votable" | "covered" | "unknown"
 export class ModuleCatalog extends Context.Service<
   ModuleCatalog,
   { readonly status: (id: string) => Effect.Effect<ModuleStatus> }
->()("website/ModuleCatalog") {
-  /** A read that succeeds is kept for good. A read that fails is not, so the next call reads again. */
-  static readonly layerFrom = <E>(load: Effect.Effect<MotwVoteData, E>) =>
-    Layer.effect(
-      this,
-      Effect.gen(function* () {
-        const data = yield* Effect.cachedWithTTL(
-          load.pipe(
-            Effect.map(({ modules, covered }) => ({
-              modules: new Set(modules),
-              covered: new Set(covered),
-            })),
-            Effect.orDie,
-          ),
-          (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
-        )
-        return ModuleCatalog.of({
-          status: (id) =>
-            Effect.map(data, ({ modules, covered }) =>
-              covered.has(id)
-                ? "covered"
-                : modules.has(id)
-                  ? "votable"
-                  : "unknown",
-            ),
-        })
-      }),
-    )
+>()("website/ModuleCatalog") {}
 
-  static readonly layer: Layer.Layer<
+/** A read that succeeds is kept for good. A read that fails is not, so the next call reads again. */
+export const layerFrom = <E>(load: Effect.Effect<MotwVoteData, E>) =>
+  Layer.effect(
     ModuleCatalog,
-    never,
-    HttpClient.HttpClient
-  > = Layer.unwrap(
+    Effect.gen(function* () {
+      const data = yield* Effect.cachedWithTTL(
+        load.pipe(
+          Effect.map(({ modules, covered }) => ({
+            modules: new Set(modules),
+            covered: new Set(covered),
+          })),
+          Effect.orDie,
+        ),
+        (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+      )
+      return ModuleCatalog.of({
+        status: (id) =>
+          Effect.map(data, ({ modules, covered }) =>
+            covered.has(id)
+              ? "covered"
+              : modules.has(id)
+                ? "votable"
+                : "unknown",
+          ),
+      })
+    }),
+  )
+
+export const layer: Layer.Layer<ModuleCatalog, never, HttpClient.HttpClient> =
+  Layer.unwrap(
     Effect.map(HttpClient.HttpClient, (client) =>
-      this.layerFrom(
+      layerFrom(
         HttpClient.filterStatusOk(client)
           .get(VOTE_DATA_PATH)
           .pipe(
@@ -66,4 +64,3 @@ export class ModuleCatalog extends Context.Service<
       ),
     ),
   )
-}

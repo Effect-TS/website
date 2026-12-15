@@ -17,7 +17,13 @@ import {
 } from "./api"
 import { ModuleCatalog } from "./catalog"
 import { VoteRefusedError } from "./domain"
-import { ClientRateLimit, SecureCookie, Turnstile, VoterSigner } from "./guards"
+import {
+  ClientRateLimit,
+  SecureCookie,
+  Turnstile,
+  VoterSigner,
+  layerVoterSigner,
+} from "./guards"
 import { VoteStore } from "./vote-store"
 
 const VoteRateLimitLive = Layer.effect(
@@ -151,4 +157,4 @@ export const MotwVoteLive = Layer.mergeAll(
     ),
   ),
   NoStore,
-).pipe(Layer.provide(VoterSigner.layer))
+).pipe(Layer.provide(layerVoterSigner))

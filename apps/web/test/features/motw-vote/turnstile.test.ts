@@ -6,13 +6,14 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as HttpClient from "effect/http/HttpClient"
-import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import type * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { TestClock } from "effect/testing"
 import { inspect } from "node:util"
 import {
   SITEVERIFY,
   Turnstile,
+  layerNoDeps,
 } from "../../../src/features/motw-vote/guards.ts"
 
 const SECRET = "very-secret-value"
@@ -44,7 +45,7 @@ const fake = (
       )
     }),
   )
-  return { seen, layer: Layer.provide(Turnstile.layerNoDeps, [client, config]) }
+  return { seen, layer: Layer.provide(layerNoDeps, [client, config]) }
 }
 
 const verify = (token: string) =>
@@ -136,7 +137,7 @@ describe("Turnstile", () => {
         yield* TestClock.adjust("2 seconds")
         return yield* Fiber.join(fiber)
       }).pipe(
-        Effect.provide(Layer.provide(Turnstile.layerNoDeps, [never, config])),
+        Effect.provide(Layer.provide(layerNoDeps, [never, config])),
         Effect.provide(TestClock.layer()),
       ),
     )

@@ -70,9 +70,9 @@ export class VoterSigner extends Context.Service<VoterSigner>()(
       return { issue, verify } as const
     }),
   },
-) {
-  static layer = Layer.effect(this, this.make)
-}
+) {}
+
+export const layerVoterSigner = Layer.effect(VoterSigner, VoterSigner.make)
 
 /** The Workers rate-limit binding. Its limit and period are set in `alchemy.run.ts`. */
 export interface RateLimitBinding {
@@ -85,20 +85,20 @@ export interface RateLimitBinding {
 export class ClientRateLimit extends Context.Service<
   ClientRateLimit,
   { readonly allow: (key: string) => Effect.Effect<boolean> }
->()("website/ClientRateLimit") {
-  static readonly layer = (binding: RateLimitBinding) =>
-    Layer.succeed(this, {
-      allow: (key) =>
-        Effect.map(
-          Effect.promise(() => binding.limit({ key })),
-          ({ success }) => success,
-        ),
-    })
+>()("website/ClientRateLimit") {}
 
-  static readonly layerUnlimited = Layer.succeed(this, {
-    allow: () => Effect.succeed(true),
+export const layerClientRateLimit = (binding: RateLimitBinding) =>
+  Layer.succeed(ClientRateLimit, {
+    allow: (key) =>
+      Effect.map(
+        Effect.promise(() => binding.limit({ key })),
+        ({ success }) => success,
+      ),
   })
-}
+
+export const layerUnlimited = Layer.succeed(ClientRateLimit, {
+  allow: () => Effect.succeed(true),
+})
 
 export const SITEVERIFY =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify"
@@ -117,41 +117,41 @@ export class Turnstile extends Context.Service<
     /** Whether a token came from a solved check. A token works once. */
     readonly verify: (token: string) => Effect.Effect<boolean>
   }
->()("website/Turnstile") {
-  static readonly layerNoDeps: Layer.Layer<
-    Turnstile,
-    ConfigError,
-    HttpClient.HttpClient
-  > = Layer.effect(
-    this,
-    Effect.gen(function* () {
-      const siteKey = yield* Config.String("TURNSTILE_SITE_KEY")
-      const secret = yield* Config.Redacted("TURNSTILE_SECRET")
-      const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+>()("website/Turnstile") {}
 
-      const verify = Effect.fn("Turnstile.verify")((token: string) =>
-        client
-          .execute(
-            HttpClientRequest.post(SITEVERIFY).pipe(
-              HttpClientRequest.bodyUrlParams({
-                secret: Redacted.value(secret),
-                response: token,
-              }),
-            ),
-          )
-          .pipe(
-            Effect.flatMap(HttpClientResponse.schemaBodyJson(Siteverify)),
-            Effect.map(({ success }) => success),
-            Effect.timeout("5 seconds"),
-            Effect.orDie,
+export const layerNoDeps: Layer.Layer<
+  Turnstile,
+  ConfigError,
+  HttpClient.HttpClient
+> = Layer.effect(
+  Turnstile,
+  Effect.gen(function* () {
+    const siteKey = yield* Config.String("TURNSTILE_SITE_KEY")
+    const secret = yield* Config.Redacted("TURNSTILE_SECRET")
+    const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+
+    const verify = Effect.fn("Turnstile.verify")((token: string) =>
+      client
+        .execute(
+          HttpClientRequest.post(SITEVERIFY).pipe(
+            HttpClientRequest.bodyUrlParams({
+              secret: Redacted.value(secret),
+              response: token,
+            }),
           ),
-      )
+        )
+        .pipe(
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(Siteverify)),
+          Effect.map(({ success }) => success),
+          Effect.timeout("5 seconds"),
+          Effect.orDie,
+        ),
+    )
 
-      return Turnstile.of({ siteKey, verify })
-    }),
-  )
+    return Turnstile.of({ siteKey, verify })
+  }),
+)
 
-  static readonly layer = this.layerNoDeps.pipe(
-    Layer.provide(FetchHttpClient.layer),
-  )
-}
+export const layerTurnstile = layerNoDeps.pipe(
+  Layer.provide(FetchHttpClient.layer),
+)

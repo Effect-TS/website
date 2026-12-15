@@ -25,7 +25,7 @@ const Website = (
   // The store a preview searches next to production. None outside previews
   // whose search content changed.
   overlayStoreId: Option.Option<Output.Output<string>>,
-  searchApiKey: Config.Config<Redacted.Redacted<string>>,
+  searchApiKey: Config.Config<Redacted.Redacted>,
 ) =>
   Cloudflare.Website.Astro(
     "WebsiteWorker",
@@ -38,6 +38,13 @@ const Website = (
       const motwVote = yield* Cloudflare.D1.Database("MotwVote", {
         migrations: "./apps/web/migrations",
       }).pipe(Alchemy.RemovalPolicy.retain(stage === "prod"))
+
+      const apiReference =
+        stage === "prod"
+          ? yield* Cloudflare.R2.Bucket("ApiReference").pipe(
+              Alchemy.RemovalPolicy.retain(true),
+            )
+          : undefined
 
       // Signs the cookie that tells voters apart. It is made once per stage and
       // kept in the deploy state.
@@ -100,6 +107,7 @@ const Website = (
           }),
           KV_REST_API_URL: Config.Redacted("KV_REST_API_URL"),
           KV_REST_API_TOKEN: Config.Redacted("KV_REST_API_TOKEN"),
+          ...(apiReference ? { API_REFERENCE: apiReference } : {}),
           DB: motwVote,
           MOTW_VOTE_SECRET: votesSecret.text,
           TURNSTILE_SITE_KEY: turnstile?.sitekey ?? TURNSTILE_TEST_KEYS.siteKey,
@@ -123,7 +131,7 @@ export default Alchemy.Stack(
     providers: Layer.mergeAll(
       Cloudflare.providers(),
       GitHub.providers(),
-      Mixedbread.providers(),
+      Mixedbread.providers,
     ),
     state: Cloudflare.state(),
   },

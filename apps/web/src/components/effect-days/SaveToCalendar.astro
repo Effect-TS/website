@@ -63,10 +63,8 @@ const itemClass =
 <effect-save-to-calendar
   class:list={["relative block", fullWidth ? "w-full" : "w-full sm:inline-block sm:w-auto"]}
 >
-  {
-    /* py-3.5 puts back the 4px that the smaller line-height gives up, so the
-      button stays 48px tall and level with the "View schedule" button beside it. */
-  }
+  {/* py-3.5 puts back the 4px that the smaller line-height gives up, so the
+      button stays 48px tall and level with the "View schedule" button beside it. */}
   <button
     type="button"
     data-role="menu-button"
@@ -90,25 +88,21 @@ const itemClass =
     data-role="menu"
     class="absolute top-full left-0 z-20 mt-2 hidden w-full overflow-hidden rounded-md border border-border bg-card shadow-xl"
   >
-    {
-      MENU.map((item) => (
-        <a
-          href={item.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-role="menu-link"
-          class={itemClass}
-        >
-          <ExternalLink size={16} class="shrink-0 text-subtle-foreground" aria-hidden="true" />
-          {item.label}
-        </a>
-      ))
-    }
-    {
-      /* No `download` attribute on purpose: it forces a file save, whereas plain
+    {MENU.map((item) => (
+      <a
+        href={item.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-role="menu-link"
+        class={itemClass}
+      >
+        <ExternalLink size={16} class="shrink-0 text-subtle-foreground" aria-hidden="true" />
+        {item.label}
+      </a>
+    ))}
+    {/* No `download` attribute on purpose: it forces a file save, whereas plain
         navigation lets Safari and iOS hand text/calendar straight to the
-        Calendar app. Chrome downloads it either way. */
-    }
+        Calendar app. Chrome downloads it either way. */}
     <a href="/effect-days-2026.ics" data-role="menu-link" class={itemClass}>
       <Download size={16} class="shrink-0 text-subtle-foreground" aria-hidden="true" />
       Apple, other (.ics)

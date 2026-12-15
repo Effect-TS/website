@@ -65,9 +65,9 @@ export class Compression extends Context.Service<Compression>()(
       } as const
     }),
   },
-) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+) {}
+
+export const layerCompression = Layer.effect(Compression, Compression.make)
 
 const decodeWorkspace = flow(
   Schema.decodeEffect(Schema.fromJsonString(Workspace)),
@@ -123,8 +123,9 @@ export class WorkspaceCompression extends Context.Service<WorkspaceCompression>(
       return { compress, decompress, snapshot } as const
     }),
   },
-) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Compression.layer),
-  )
-}
+) {}
+
+export const layerWorkspaceCompression = Layer.effect(
+  WorkspaceCompression,
+  WorkspaceCompression.make,
+).pipe(Layer.provide(layerCompression))

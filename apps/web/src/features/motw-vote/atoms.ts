@@ -178,8 +178,8 @@ const exclusive =
                 ),
               ),
           }),
-          Effect.catch(() =>
-            Effect.succeed(error("Couldn't save your +1. Try again.")),
+          Effect.orElseSucceed(() =>
+            error("Couldn't save your +1. Try again."),
           ),
           Effect.tap((message) =>
             Effect.sync(() => get.set(messageAtom, message)),

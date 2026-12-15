@@ -5,7 +5,7 @@ import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServer from "effect/http/HttpServer"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { ShortenApi } from "./api"
-import { Shorten } from "./service"
+import { Shorten, layer as layerShorten } from "./service"
 
 const ShortenHandlers = HttpApiBuilder.group(
   ShortenApi,
@@ -18,7 +18,7 @@ const ShortenHandlers = HttpApiBuilder.group(
         shorten.retrieve(params.hash).pipe(Effect.map(Option.fromNullishOr)),
       )
   }),
-).pipe(Layer.provide(Shorten.layer))
+).pipe(Layer.provide(layerShorten))
 
 const ShortenLayer = HttpApiBuilder.layer(ShortenApi).pipe(
   Layer.provide(ShortenHandlers),

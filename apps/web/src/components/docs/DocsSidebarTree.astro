@@ -21,35 +21,33 @@ const entryHref = (e: CollectionEntry<"docs">): string => `/docs/${e.id.replace(
 ---
 
 <ul class="flex flex-col gap-0.5">
-  {
-    items.map((item) =>
-      item.kind === "entry" ? (
-        <li>
-          <SidebarLink
-            href={entryHref(item.entry)}
-            active={item.entry.id === currentId}
-            class="-mx-2 flex items-center justify-between px-2 py-2.5 text-sm font-semibold"
-          >
-            {entryLabel(item.entry)}
-          </SidebarLink>
-        </li>
-      ) : (
-        <li class="mb-1 last:mb-0">
-          <SidebarGroup label={item.label} open={item.open}>
-            {item.entries.map((e) => (
-              <li>
-                <SidebarLink
-                  href={entryHref(e)}
-                  active={e.id === currentId}
-                  class="py-1.5 pl-3 text-sm"
-                >
-                  {entryLabel(e)}
-                </SidebarLink>
-              </li>
-            ))}
-          </SidebarGroup>
-        </li>
-      ),
-    )
-  }
+  {items.map((item) =>
+    item.kind === "entry" ? (
+      <li>
+        <SidebarLink
+          href={entryHref(item.entry)}
+          active={item.entry.id === currentId}
+          class="-mx-2 flex items-center justify-between px-2 py-2.5 text-sm font-semibold"
+        >
+          {entryLabel(item.entry)}
+        </SidebarLink>
+      </li>
+    ) : (
+      <li class="mb-1 last:mb-0">
+        <SidebarGroup label={item.label} open={item.open}>
+          {item.entries.map((e) => (
+            <li>
+              <SidebarLink
+                href={entryHref(e)}
+                active={e.id === currentId}
+                class="py-1.5 pl-3 text-sm"
+              >
+                {entryLabel(e)}
+              </SidebarLink>
+            </li>
+          ))}
+        </SidebarGroup>
+      </li>
+    ),
+  )}
 </ul>

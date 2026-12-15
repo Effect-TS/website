@@ -54,13 +54,10 @@ function linkDisplay(url: string): string {
     <div
       aria-hidden="true"
       class="hero-glow pointer-events-none absolute inset-x-0 top-0 h-[400px]"
-    >
-    </div>
+    ></div>
 
     <div class="relative z-10 mx-auto w-full max-w-295 px-4">
-      <p
-        class="pt-16 font-mono text-sm font-medium tracking-wider text-muted-foreground uppercase md:pt-20"
-      >
+      <p class="pt-16 font-mono text-sm font-medium tracking-wider text-muted-foreground uppercase md:pt-20">
         // Effect Jobs
       </p>
       <GridHeading class="text-3xl font-bold leading-tighter text-foreground md:text-4xl">
@@ -88,76 +85,74 @@ function linkDisplay(url: string): string {
     <div class="mx-auto w-full max-w-295 px-4">
       <div class="pt-4">
         <ul class="grid grid-cols-1 gap-px bg-muted sm:grid-cols-2 lg:grid-cols-3">
-          {
-            jobs.map((job) => (
-              <li class="bg-background">
-                <a
-                  href={job.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="group flex h-full flex-col p-6 transition-colors hover:bg-card/80 focus-visible:bg-card/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground"
-                >
-                  <div class="flex items-center justify-between gap-4">
-                    <div class="flex min-w-0 items-center gap-4">
-                      <span
-                        aria-hidden="true"
-                        class="flex h-12 w-12 shrink-0 items-center justify-center"
-                      >
-                        {job.logo ? (
-                          <img
-                            src={getLogoUrl(job.logo) ?? job.logo}
-                            alt=""
-                            class:list={[
-                              "max-h-12 max-w-full object-contain",
-                              job.logoMono && "brightness-0 dark:invert",
-                            ]}
-                          />
-                        ) : (
-                          <span class="h-9 w-9 rounded-sm border border-dashed border-border-strong" />
-                        )}
-                      </span>
-                      <p class="truncate text-base font-semibold text-foreground">
-                        <span class="sr-only">Company: </span>
-                        {job.company}
-                      </p>
-                    </div>
-                    <ArrowUpRightIcon
+          {jobs.map((job) => (
+            <li class="bg-background">
+              <a
+                href={job.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="group flex h-full flex-col p-6 transition-colors hover:bg-card/80 focus-visible:bg-card/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground"
+              >
+                <div class="flex items-center justify-between gap-4">
+                  <div class="flex min-w-0 items-center gap-4">
+                    <span
                       aria-hidden="true"
-                      class="shrink-0 size-5 text-prose-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                    />
+                      class="flex h-12 w-12 shrink-0 items-center justify-center"
+                    >
+                      {job.logo ? (
+                        <img
+                          src={getLogoUrl(job.logo) ?? job.logo}
+                          alt=""
+                          class:list={[
+                            "max-h-12 max-w-full object-contain",
+                            job.logoMono && "brightness-0 dark:invert",
+                          ]}
+                        />
+                      ) : (
+                        <span class="h-9 w-9 rounded-sm border border-dashed border-border-strong" />
+                      )}
+                    </span>
+                    <p class="truncate text-base font-semibold text-foreground">
+                      <span class="sr-only">Company: </span>
+                      {job.company}
+                    </p>
                   </div>
+                  <ArrowUpRightIcon
+                    aria-hidden="true"
+                    class="shrink-0 size-5 text-prose-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                  />
+                </div>
 
-                  <h3 class="mt-5 text-lg leading-tight font-semibold text-foreground">
-                    <span class="sr-only">Role: </span>
-                    {job.role}
-                  </h3>
+                <h3 class="mt-5 text-lg leading-tight font-semibold text-foreground">
+                  <span class="sr-only">Role: </span>
+                  {job.role}
+                </h3>
 
-                  <dl class="mt-auto flex flex-col gap-2 pt-6 font-mono text-sm text-muted-foreground">
-                    {job.payRange && (
-                      <div class="flex gap-2">
-                        <dt class="sr-only">Pay range</dt>
-                        <dd class="tabular-nums">{job.payRange}</dd>
-                      </div>
-                    )}
-                    {job.type && (
-                      <div class="flex gap-2">
-                        <dt class="sr-only">Type</dt>
-                        <dd>{job.type}</dd>
-                      </div>
-                    )}
-                    {job.location && (
-                      <div class="flex gap-2 border-t border-border pt-2">
-                        <dt class="sr-only">Location</dt>
-                        <dd>{job.location}</dd>
-                      </div>
-                    )}
-                  </dl>
+                <dl class="mt-auto flex flex-col gap-2 pt-6 font-mono text-sm text-muted-foreground">
+                  {job.payRange && (
+                    <div class="flex gap-2">
+                      <dt class="sr-only">Pay range</dt>
+                      <dd class="tabular-nums">{job.payRange}</dd>
+                    </div>
+                  )}
+                  {job.type && (
+                    <div class="flex gap-2">
+                      <dt class="sr-only">Type</dt>
+                      <dd>{job.type}</dd>
+                    </div>
+                  )}
+                  {job.location && (
+                    <div class="flex gap-2 border-t border-border pt-2">
+                      <dt class="sr-only">Location</dt>
+                      <dd>{job.location}</dd>
+                    </div>
+                  )}
+                </dl>
 
-                  <span class="sr-only">Apply at {linkDisplay(job.url)} (opens in new tab)</span>
-                </a>
-              </li>
-            ))
-          }
+                <span class="sr-only">Apply at {linkDisplay(job.url)} (opens in new tab)</span>
+              </a>
+            </li>
+          ))}
 
           {/* CTA card */}
           <li class={`bg-background ${ctaSpan}`}>
@@ -175,9 +170,7 @@ function linkDisplay(url: string): string {
                   >
                     <PlusIcon class="size-5" />
                   </span>
-                  <p
-                    class="truncate font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase"
-                  >
+                  <p class="truncate font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
                     // Post a job
                   </p>
                 </div>
@@ -222,54 +215,52 @@ function linkDisplay(url: string): string {
   </section>
 
   {/* Teams running Effect in production */}
-  {
-    logos.length > 0 && (
-      <section class="relative border-t border-border">
-        <div class="mx-auto w-full max-w-295 px-4">
-          <div class="pt-16 pb-8 md:pt-20 md:pb-10">
-            <p class="mb-8 font-mono text-sm font-medium tracking-wider text-muted-foreground uppercase">
-              // Teams running Effect in production
-            </p>
-            {/* The company marks are white-on-transparent (or filtered to white), so
+  {logos.length > 0 && (
+    <section class="relative border-t border-border">
+      <div class="mx-auto w-full max-w-295 px-4">
+        <div class="pt-16 pb-8 md:pt-20 md:pb-10">
+          <p class="mb-8 font-mono text-sm font-medium tracking-wider text-muted-foreground uppercase">
+            // Teams running Effect in production
+          </p>
+          {/* The company marks are white-on-transparent (or filtered to white), so
                 the grid keeps a fixed dark surface in both themes. */}
-            <ul
-              data-surface="dark"
-              aria-label="Teams running Effect in production"
-              class="grid grid-cols-2 gap-px bg-zinc-800 sm:grid-cols-3 md:grid-cols-6"
-            >
-              {logos.map((company) => (
-                <li class="flex aspect-[5/2] items-center justify-center bg-zinc-950">
-                  {company.url ? (
-                    <a
-                      href={company.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={company.name}
-                      class="flex h-full w-full items-center justify-center px-4 transition-opacity hover:opacity-90"
-                    >
-                      <img
-                        src={getLogoUrl(company.logo) ?? company.logo}
-                        alt={company.name}
-                        style={`height: ${company.h ?? "20px"}; filter: ${company.invert ? "brightness(0) invert(1)" : "none"}`}
-                        class="w-auto opacity-90"
-                      />
-                    </a>
-                  ) : (
+          <ul
+            data-surface="dark"
+            aria-label="Teams running Effect in production"
+            class="grid grid-cols-2 gap-px bg-zinc-800 sm:grid-cols-3 md:grid-cols-6"
+          >
+            {logos.map((company) => (
+              <li class="flex aspect-[5/2] items-center justify-center bg-zinc-950">
+                {company.url ? (
+                  <a
+                    href={company.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={company.name}
+                    class="flex h-full w-full items-center justify-center px-4 transition-opacity hover:opacity-90"
+                  >
                     <img
                       src={getLogoUrl(company.logo) ?? company.logo}
                       alt={company.name}
                       style={`height: ${company.h ?? "20px"}; filter: ${company.invert ? "brightness(0) invert(1)" : "none"}`}
                       class="w-auto opacity-90"
                     />
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
+                  </a>
+                ) : (
+                  <img
+                    src={getLogoUrl(company.logo) ?? company.logo}
+                    alt={company.name}
+                    style={`height: ${company.h ?? "20px"}; filter: ${company.invert ? "brightness(0) invert(1)" : "none"}`}
+                    class="w-auto opacity-90"
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
-      </section>
-    )
-  }
+      </div>
+    </section>
+  )}
 </PageLayout>
 
 <style>

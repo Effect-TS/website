@@ -28,7 +28,6 @@ const emptyStore = stringify(
     ["docs", new Map()],
     ["blog", new Map()],
     ["blogTags", new Map()],
-    ["apiReference", new Map()],
   ]),
 )
 

@@ -58,24 +58,26 @@ const at = (t: number, lane: number, end = t) =>
   <div class="ct6-stage" data-ct6-stage>
     <div class="ct6-card">
       <div class="ct6-grid">
-        {
-          /* One track per step, behind everything: the current one is tinted,
-            and it draws what travels between lanes */
-        }
-        {
-          steps.map((_, t) => (
-            <div
-              class:list={["ct6-step", t === CRASH && "is-crash"]}
-              data-ct6-step={t}
-              data-link={links[t]}
-              style={`--t0: ${t + 2}`}
-            />
-          ))
-        }
+        {/* One track per step, behind everything: the current one is tinted,
+            and it draws what travels between lanes */}
+        {steps.map((_, t) => (
+          <div
+            class:list={["ct6-step", t === CRASH && "is-crash"]}
+            data-ct6-step={t}
+            data-link={links[t]}
+            style={`--t0: ${t + 2}`}
+          />
+        ))}
 
-        <p class="ct6-label" data-ct6-lane="1" style="--lane: 1">Slack</p>
-        <p class="ct6-label" data-ct6-lane="2" style="--lane: 2">Dad</p>
-        <p class="ct6-label" data-ct6-lane="3" style="--lane: 3">Database</p>
+        <p class="ct6-label" data-ct6-lane="1" style="--lane: 1">
+          Slack
+        </p>
+        <p class="ct6-label" data-ct6-lane="2" style="--lane: 2">
+          Dad
+        </p>
+        <p class="ct6-label" data-ct6-lane="3" style="--lane: 3">
+          Database
+        </p>
 
         {/* Dad's lifelines: before the crash, and after he boots up */}
         <span class="ct6-life is-before" data-ct6-life="0" style={at(READ, 2, CRASH)}></span>
@@ -111,14 +113,12 @@ const at = (t: number, lane: number, end = t) =>
         <span class="ct6-item ct6-cell" data-ct6-at={ASK} style={at(ASK, 1)}>
           <span class="ct6-ask">Sebastian</span>
         </span>
-        {
-          [2, 6].map((t) => (
-            <span class="ct6-item ct6-cell" data-ct6-at={t} style={at(t, 1)}>
-              {t === 6 && <span class="ct6-repeat">Repeat!</span>}
-              <span class="ct6-joke">UDP joke</span>
-            </span>
-          ))
-        }
+        {[2, 6].map((t) => (
+          <span class="ct6-item ct6-cell" data-ct6-at={t} style={at(t, 1)}>
+            {t === 6 && <span class="ct6-repeat">Repeat!</span>}
+            <span class="ct6-joke">UDP joke</span>
+          </span>
+        ))}
 
         <span class="ct6-item ct6-bar" data-ct6-at={ASK} data-ct6-bar style={at(ASK, 3)}>
           unprocessed

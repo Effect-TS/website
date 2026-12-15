@@ -1,3 +1,4 @@
+import type * as Monaco from "@effect/monaco-editor"
 import { expect, test } from "playwright/test"
 
 test.beforeEach(async ({ page }) => {
@@ -12,9 +13,7 @@ test("preserves rapid completion edits, undo, redo, and file switching", async (
 }) => {
   const result = await page.evaluate(async () => {
     const monacoUrl: string = "/@id/@effect/monaco-editor"
-    const monaco: typeof import("@effect/monaco-editor") = await import(
-      monacoUrl
-    )
+    const monaco: typeof Monaco = await import(monacoUrl)
     const editor = monaco.editor.getEditors()[0]
     const model = editor?.getModel()
     if (editor === undefined || model === null || model === undefined) {
@@ -84,9 +83,7 @@ test("preserves rapid completion edits, undo, redo, and file switching", async (
 
   const contentAfterSwitch = await page.evaluate(async () => {
     const monacoUrl: string = "/@id/@effect/monaco-editor"
-    const monaco: typeof import("@effect/monaco-editor") = await import(
-      monacoUrl
-    )
+    const monaco: typeof Monaco = await import(monacoUrl)
     return monaco.editor
       .getModel(monaco.Uri.file("playground-v4/src/main.ts"))
       ?.getValue()
@@ -97,9 +94,7 @@ test("preserves rapid completion edits, undo, redo, and file switching", async (
 test("discards a queued edit when the workspace resets", async ({ page }) => {
   await page.evaluate(async () => {
     const monacoUrl: string = "/@id/@effect/monaco-editor"
-    const monaco: typeof import("@effect/monaco-editor") = await import(
-      monacoUrl
-    )
+    const monaco: typeof Monaco = await import(monacoUrl)
     const editor = monaco.editor.getEditors()[0]
     const model = editor?.getModel()
     if (editor === undefined || model === null || model === undefined) {
@@ -122,9 +117,7 @@ test("discards a queued edit when the workspace resets", async ({ page }) => {
 
   const content = await page.evaluate(async () => {
     const monacoUrl: string = "/@id/@effect/monaco-editor"
-    const monaco: typeof import("@effect/monaco-editor") = await import(
-      monacoUrl
-    )
+    const monaco: typeof Monaco = await import(monacoUrl)
     return monaco.editor.getEditors()[0]?.getValue()
   })
   expect(content).not.toContain("must-not-return")

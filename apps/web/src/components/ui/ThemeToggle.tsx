@@ -8,7 +8,7 @@ import {
   type Theme,
 } from "@/components/ui/atoms/theme"
 
-const options: { value: Theme; icon: typeof Sun; label: string }[] = [
+const options: Array<{ value: Theme; icon: typeof Sun; label: string }> = [
   { value: "dark", icon: Moon, label: "Dark" },
   { value: "light", icon: Sun, label: "Light" },
   { value: "system", icon: Monitor, label: "System" },

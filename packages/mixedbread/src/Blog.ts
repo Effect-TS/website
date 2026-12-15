@@ -10,7 +10,7 @@ import {
 import { BlogStagedSearchMetadata } from "@website/domain/SearchMetadata"
 
 export const SearchMetadata = BlogStagedSearchMetadata
-export type SearchMetadata = typeof BlogStagedSearchMetadata.Type
+export type SearchMetadata = BlogStagedSearchMetadata
 
 const Frontmatter = Schema.Struct({
   title: Schema.String,

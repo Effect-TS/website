@@ -9,18 +9,18 @@ export const Icon = Schema.String.pipe(
 )
 export type Icon = typeof Icon.Type
 
-export class InvalidIconId extends Schema.TaggedError<InvalidIconId>()(
-  "InvalidIconId",
-  {
-    input: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
+export class InvalidIconId extends Schema.TaggedError<
+  InvalidIconId,
+  { readonly brand: unique symbol }
+>()("InvalidIconId", {
+  input: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
-export class IconNotFound extends Schema.TaggedError<IconNotFound>()(
-  "IconNotFound",
-  { id: Icon },
-) {}
+export class IconNotFound extends Schema.TaggedError<
+  IconNotFound,
+  { readonly brand: unique symbol }
+>()("IconNotFound", { id: Icon }) {}
 
 export const name = (icon: Icon): string => icon.slice("fa7-brands:".length)
 

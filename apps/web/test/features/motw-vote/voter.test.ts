@@ -3,10 +3,13 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import { VoterSigner } from "../../../src/features/motw-vote/guards.ts"
+import {
+  VoterSigner,
+  layerVoterSigner,
+} from "../../../src/features/motw-vote/guards.ts"
 
 const signerWith = (secret: string) =>
-  VoterSigner.layer.pipe(
+  layerVoterSigner.pipe(
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnvRecord({ MOTW_VOTE_SECRET: secret }),

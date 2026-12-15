@@ -4,13 +4,13 @@ import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as Icon from "./Icon.ts"
 
-export class IconWriteError extends Schema.TaggedError<IconWriteError>()(
-  "IconWriteError",
-  {
-    destination: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
+export class IconWriteError extends Schema.TaggedError<
+  IconWriteError,
+  { readonly brand: unique symbol }
+>()("IconWriteError", {
+  destination: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 export const generate = Effect.fn("IconGenerator.generate")(function* (
   inputs: ReadonlyArray<string>,

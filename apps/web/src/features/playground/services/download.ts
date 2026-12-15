@@ -3,7 +3,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import { pipe } from "effect/Function"
 import * as Layer from "effect/Layer"
-import { FileTree, Workspace } from "../domain/workspace"
+import type { FileTree, Workspace } from "../domain/workspace"
 
 export class Zip extends Context.Service<Zip>()("app/Download/Zip", {
   make: Effect.sync(() => {
@@ -40,9 +40,9 @@ export class Zip extends Context.Service<Zip>()("app/Download/Zip", {
         }),
     }
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layerZip = Layer.effect(Zip, Zip.make)
 
 export class WorkspaceDownload extends Context.Service<WorkspaceDownload>()(
   "app/Download/Workspace",
@@ -67,8 +67,9 @@ export class WorkspaceDownload extends Context.Service<WorkspaceDownload>()(
       return { pack } as const
     }),
   },
-) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Zip.layer),
-  )
-}
+) {}
+
+export const layerWorkspaceDownload = Layer.effect(
+  WorkspaceDownload,
+  WorkspaceDownload.make,
+).pipe(Layer.provide(layerZip))

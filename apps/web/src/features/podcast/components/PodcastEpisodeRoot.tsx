@@ -2,7 +2,7 @@ import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as React from "react"
 import { YouTubeEmbedProvider } from "@/features/youtube-embed"
-import { PodcastEpisodeEntry } from "../collection"
+import type { PodcastEpisodeEntry } from "../collection"
 import { PodcastContextProvider } from "../context"
 import { type PodcastEpisode, PodcastEpisodeId, type SrtCue } from "../domain"
 import {

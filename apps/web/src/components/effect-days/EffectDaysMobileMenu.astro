@@ -22,9 +22,7 @@ const isActive = (href: string): boolean => {
 }
 ---
 
-{
-  /* flex (not the custom element's inline default) so the button lays out; lg:hidden retires it on desktop */
-}
+{/* flex (not the custom element's inline default) so the button lays out; lg:hidden retires it on desktop */}
 <effect-days-mobile-menu class="flex items-center lg:hidden">
   <button
     type="button"
@@ -46,33 +44,29 @@ const isActive = (href: string): boolean => {
     <X data-role="icon-close" class="hidden h-6 w-6" aria-hidden="true" />
   </button>
 
-  {
-    /* top-full resolves against the sticky nav wrapper, so the drop point tracks
-      the banner+bar height with no hardcoded offset. */
-  }
+  {/* top-full resolves against the sticky nav wrapper, so the drop point tracks
+      the banner+bar height with no hardcoded offset. */}
   <div
     id="effect-days-mobile-panel"
     data-role="panel"
     class="fixed inset-x-0 top-full z-90 hidden border-t border-border bg-card dark:bg-background"
   >
     <ul class="mx-auto w-full max-w-352 px-4 py-3">
-      {
-        links.map((link) => (
-          <li>
-            <a
-              href={link.href}
-              data-role="link"
-              aria-current={isActive(link.href) ? "page" : undefined}
-              class={cn(
-                "block py-3 text-sm font-medium text-muted-foreground no-underline transition-colors hover:text-foreground",
-                isActive(link.href) && "text-foreground",
-              )}
-            >
-              {link.label}
-            </a>
-          </li>
-        ))
-      }
+      {links.map((link) => (
+        <li>
+          <a
+            href={link.href}
+            data-role="link"
+            aria-current={isActive(link.href) ? "page" : undefined}
+            class={cn(
+              "block py-3 text-sm font-medium text-muted-foreground no-underline transition-colors hover:text-foreground",
+              isActive(link.href) && "text-foreground",
+            )}
+          >
+            {link.label}
+          </a>
+        </li>
+      ))}
     </ul>
   </div>
 </effect-days-mobile-menu>

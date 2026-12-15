@@ -1,8 +1,8 @@
 import * as Effect from "effect/Effect"
 import * as Equal from "effect/Equal"
-import * as Exit from "effect/Exit"
+import type * as Exit from "effect/Exit"
 import { dual } from "effect/Function"
-import * as Types from "effect/Types"
+import type * as Types from "effect/Types"
 import * as Atom from "effect/reactivity/Atom"
 import * as React from "react"
 import type { RenderableResult } from "./domain"
@@ -175,7 +175,7 @@ export const defineExample = <const Features extends ExampleFeatureInput = {}>(
 
   const program =
     options.features?.finalizers === true
-      ? options.build({ ...context, ...finalizersContext } as any)
+      ? options.build({ ...context, ...finalizersContext })
       : options.build(context as any)
 
   const hasDynamicCode = typeof codeDefinitionOptions === "function"

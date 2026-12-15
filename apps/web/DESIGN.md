@@ -13,7 +13,7 @@ The design system uses:
 ## Rules
 
 - **Use tokens. Do not use hard-coded values.** Use `bg-background
-text-foreground border-border …`. Do not use `bg-white dark:bg-zinc-950`,
+  text-foreground border-border …`. Do not use `bg-white dark:bg-zinc-950`,
   hexadecimal values, or `zinc-*` classes.
 - **Use one theme-aware value for each role.** A token changes for the light and
   dark themes. One token class replaces each `x dark:y` pair. If a token covers

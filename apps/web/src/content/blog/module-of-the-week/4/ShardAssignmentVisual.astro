@@ -81,22 +81,20 @@ const startOwners = assignments[modes[0]!]![START_RUNNERS]!
 
 <figure class="sa" data-shard-assignment data-initial-mode={modes[0]}>
   <div class="sa-band sa-controls">
-    {
-      modes.length > 1 && (
-        <div class="sa-modes" role="radiogroup" aria-label="How shards are assigned to runners">
-          {modes.map((m, i) => (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={i === 0 ? "true" : "false"}
-              data-mode={m}
-            >
-              {modeLabels[m]}
-            </button>
-          ))}
-        </div>
-      )
-    }
+    {modes.length > 1 && (
+      <div class="sa-modes" role="radiogroup" aria-label="How shards are assigned to runners">
+        {modes.map((m, i) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={i === 0 ? "true" : "false"}
+            data-mode={m}
+          >
+            {modeLabels[m]}
+          </button>
+        ))}
+      </div>
+    )}
     <div class="sa-runners-row">
       <label class="sa-runners">
         <span class="sa-label">Number of Runners</span>
@@ -110,45 +108,49 @@ const startOwners = assignments[modes[0]!]![START_RUNNERS]!
             data-slider
           />
           <span class="sa-ticks" aria-hidden="true">
-            {runnerSlots.map((k, i) => <span style={`--i: ${i}`}>{k}</span>)}
+            {runnerSlots.map((k, i) => (
+              <span style={`--i: ${i}`}>{k}</span>
+            ))}
           </span>
         </span>
       </label>
       <p class="sa-aside" aria-live="polite">
-        <span class="sa-stat"><strong data-moved>0</strong> shards moved</span>
-        <span class="sa-key"><span class="sa-swatch" aria-hidden="true"></span>Didn't move</span>
+        <span class="sa-stat">
+          <strong data-moved>0</strong> shards moved
+        </span>
+        <span class="sa-key">
+          <span class="sa-swatch" aria-hidden="true"></span>Didn't move
+        </span>
       </p>
     </div>
   </div>
 
   <div class="sa-band sa-boxes" data-boxes>
-    {
-      runnerSlots.map((k) => (
-        <section
-          class="sa-box"
-          data-box={k}
-          style={`--c: var(--sa-r${k})`}
-          hidden={k > START_RUNNERS}
-        >
-          <header class="sa-box-head">
-            <span class="sa-box-name">Runner {k}</span>
-            <span class="sa-box-count" data-box-count />
-          </header>
-          <div class="sa-squares" data-squares>
-            {shards
-              .filter((s) => k <= START_RUNNERS && startOwners.charAt(s - 1) === String(k))
-              .map((s) => (
-                <span
-                  class:list={["sa-sq", s === DAD_SHARD && "is-dad"]}
-                  data-shard={s}
-                  data-owner={k}
-                  title={s === DAD_SHARD ? "Shard 276, Dad for #engineering" : `Shard ${s}`}
-                />
-              ))}
-          </div>
-        </section>
-      ))
-    }
+    {runnerSlots.map((k) => (
+      <section
+        class="sa-box"
+        data-box={k}
+        style={`--c: var(--sa-r${k})`}
+        hidden={k > START_RUNNERS}
+      >
+        <header class="sa-box-head">
+          <span class="sa-box-name">Runner {k}</span>
+          <span class="sa-box-count" data-box-count />
+        </header>
+        <div class="sa-squares" data-squares>
+          {shards
+            .filter((s) => k <= START_RUNNERS && startOwners.charAt(s - 1) === String(k))
+            .map((s) => (
+              <span
+                class:list={["sa-sq", s === DAD_SHARD && "is-dad"]}
+                data-shard={s}
+                data-owner={k}
+                title={s === DAD_SHARD ? "Shard 276, Dad for #engineering" : `Shard ${s}`}
+              />
+            ))}
+        </div>
+      </section>
+    ))}
   </div>
 
   <script is:inline type="application/json" data-assignments set:html={JSON.stringify(data)} />

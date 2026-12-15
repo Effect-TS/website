@@ -205,7 +205,7 @@ export function createCallout(root: HTMLElement, stage: HTMLElement) {
     place(anchor)
     if (changed && !reduceMotion()) {
       callout.classList.remove("is-in")
-      void callout.offsetWidth
+      callout.getBoundingClientRect() // Force layout before restarting the animation.
       callout.classList.add("is-in")
     }
   }
@@ -230,7 +230,7 @@ export function createAnimations() {
       anim.oncancel = settle
     })
   const cancel = () => {
-    for (const a of [...running]) a.cancel()
+    for (const a of running) a.cancel()
   }
   return { track, cancel }
 }
@@ -275,7 +275,7 @@ export function createTraveler(stage: HTMLElement) {
       anim.oncancel = done
     })
   const cancel = () => {
-    for (const a of [...running]) a.cancel()
+    for (const a of running) a.cancel()
   }
   return { travel, cancel }
 }

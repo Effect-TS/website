@@ -1,5 +1,5 @@
 import * as Atom from "effect/reactivity/Atom"
-import { Span } from "../domain/devtools"
+import type { Span } from "../domain/devtools"
 import { rootSpansAtom } from "../services/devtools"
 
 export const selectedSpanIndexAtom = Atom.make(0)

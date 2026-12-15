@@ -81,16 +81,16 @@ const runnerColors = [
     </svg>
 
     <div class="da-chat" data-chat>
-      <p class="da-chat-title"><span class="da-dot" aria-hidden="true"></span>Slack</p>
+      <p class="da-chat-title">
+        <span class="da-dot" aria-hidden="true"></span>Slack
+      </p>
       <ul class="da-channels">
-        {
-          shownChats.map((c) => (
-            <li class:list={["da-channel", { "is-target": c === entityId }]} data-channel={c}>
-              <span class="da-channel-name">{c}</span>
-              {c === entityId && <span class="da-preview">Sebastian: Why is this test flaky?</span>}
-            </li>
-          ))
-        }
+        {shownChats.map((c) => (
+          <li class:list={["da-channel", { "is-target": c === entityId }]} data-channel={c}>
+            <span class="da-channel-name">{c}</span>
+            {c === entityId && <span class="da-preview">Sebastian: Why is this test flaky?</span>}
+          </li>
+        ))}
         <li class="da-channel da-more">…and a million more</li>
       </ul>
     </div>
@@ -100,39 +100,37 @@ const runnerColors = [
     </div>
 
     <div class="da-runners">
-      {
-        runners.map(({ n }) => (
-          <div class="da-node" data-node={n}>
-            <p class="da-node-title">Node {n}</p>
-            <section class="da-runner" style={`--c: var(--da-r${n})`} data-runner={n}>
-              <p class="da-runner-title">Runner {n}</p>
-              <div class="da-part" data-webhook>
-                <p class="da-label">HTTP server</p>
-                <p class="da-route">
-                  <span class="da-method">POST</span> /webhook
-                </p>
-              </div>
-              <p class="da-call">
-                <svg viewBox="0 0 10 16" aria-hidden="true">
-                  <path d="M5 0 V12" />
-                  <path d="M1.5 9.5 L5 14 L8.5 9.5" />
-                </svg>
+      {runners.map(({ n }) => (
+        <div class="da-node" data-node={n}>
+          <p class="da-node-title">Node {n}</p>
+          <section class="da-runner" style={`--c: var(--da-r${n})`} data-runner={n}>
+            <p class="da-runner-title">Runner {n}</p>
+            <div class="da-part" data-webhook>
+              <p class="da-label">HTTP server</p>
+              <p class="da-route">
+                <span class="da-method">POST</span> /webhook
               </p>
-              <div class="da-part">
-                <p class="da-label">Cluster</p>
-                <ul class="da-dads" aria-label="Entities">
-                  {dadsOn(n).map((c) => (
-                    <li class:list={["da-dad", { "is-target": c === entityId }]}>
-                      <span class="da-face" aria-hidden="true" />
-                      <span>{c}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </section>
-          </div>
-        ))
-      }
+            </div>
+            <p class="da-call">
+              <svg viewBox="0 0 10 16" aria-hidden="true">
+                <path d="M5 0 V12" />
+                <path d="M1.5 9.5 L5 14 L8.5 9.5" />
+              </svg>
+            </p>
+            <div class="da-part">
+              <p class="da-label">Cluster</p>
+              <ul class="da-dads" aria-label="Entities">
+                {dadsOn(n).map((c) => (
+                  <li class:list={["da-dad", { "is-target": c === entityId }]}>
+                    <span class="da-face" aria-hidden="true" />
+                    <span>{c}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        </div>
+      ))}
     </div>
   </div>
 </figure>

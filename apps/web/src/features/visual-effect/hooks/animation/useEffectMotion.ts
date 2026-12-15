@@ -1,5 +1,5 @@
 import {
-  MotionValue,
+  type MotionValue,
   useMotionValue,
   useSpring,
   useTransform,

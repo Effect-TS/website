@@ -1,63 +1,29 @@
-name: Prepare API reference
-description: Check out Effect v3 and v4 and generate their API reference data.
-
+# Remove once main's pull_request_target workflow uses prepare-api.
+name: Generate API data for legacy previews
+description: Build the current channels without writing shared preview caches.
 inputs:
   cache:
-    description: Restore and save generated API reference data
+    description: Accepted for compatibility. Generated data is never cached.
     required: false
-    default: "false"
-  v3-revision:
-    description: Effect v3 Git revision
-    required: false
-    default: v3
-  v4-revision:
-    description: Effect v4 Git revision
-    required: false
-    default: main
-
 runs:
   using: composite
   steps:
-    - name: Checkout Effect v3
-      id: checkout-v3
-      uses: actions/checkout@v6
+    - uses: actions/checkout@v6
       with:
         repository: Effect-TS/effect
-        ref: ${{ inputs.v3-revision }}
+        ref: v3
         path: .effect-source-v3
-        fetch-depth: 1
-
-    - name: Checkout Effect v4
-      id: checkout-v4
-      uses: actions/checkout@v6
+        persist-credentials: false
+    - uses: actions/checkout@v6
       with:
         repository: Effect-TS/effect
-        ref: ${{ inputs.v4-revision }}
+        ref: main
         path: .effect-source-v4
-        fetch-depth: 1
-
-    - name: Restore v3 API reference cache
-      if: inputs.cache == 'true'
-      id: cache-v3
-      uses: actions/cache@v5
-      with:
-        path: apps/web/.data/api-reference/v3
-        key: api-reference-v3-${{ runner.os }}-${{ steps.checkout-v3.outputs.commit }}-${{ hashFiles('packages/api-reference/src/Generate.ts', 'packages/api-reference/package.json', 'packages/domain/src/ApiReference.ts', 'pnpm-lock.yaml') }}
-
-    - name: Restore v4 API reference cache
-      if: inputs.cache == 'true'
-      id: cache-v4
-      uses: actions/cache@v5
-      with:
-        path: apps/web/.data/api-reference/v4
-        key: api-reference-v4-${{ runner.os }}-${{ steps.checkout-v4.outputs.commit }}-${{ hashFiles('packages/api-reference/src/Generate.ts', 'packages/api-reference/package.json', 'packages/domain/src/ApiReference.ts', 'pnpm-lock.yaml') }}
-
-    - name: Generate v3 API reference
-      if: inputs.cache != 'true' || steps.cache-v3.outputs.cache-hit != 'true'
-      shell: bash
-      run: vp run api-reference:generate --version v3 --repo .effect-source-v3
-
-    - name: Generate v4 API reference
-      if: inputs.cache != 'true' || steps.cache-v4.outputs.cache-hit != 'true'
-      shell: bash
-      run: vp run api-reference:generate --version v4 --repo .effect-source-v4
+        persist-credentials: false
+    - shell: bash
+      run: |
+        vp run api-reference:generate --version v3 --repo .effect-source-v3
+        vp run api-reference:generate --version v4 --repo .effect-source-v4
+        stats=$(vp exec api-reference compile --data apps/web/.data/api-reference --output apps/web/.data/api-compiled)
+        dataset=$(jq -er '.dataset | select(test("^[0-9a-f]{64}$"))' <<< "$stats")
+        echo "API_REFERENCE_CURRENT_DATASET=$dataset" >> "$GITHUB_ENV"

@@ -1,0 +1,207 @@
+# GitHub Actions workflows
+
+What each workflow does, who it trusts and how to recover a failed run. The
+security and production rules live in
+`.github/scripts/check-workflow-invariants.mjs`. Update this guide in the same
+pull request as a rule change.
+
+## Map
+
+```mermaid
+flowchart LR
+  PR[pull_request] --> check["check.yml<br/>Check, Test"]
+  PRT[pull_request_target] --> preview["preview.yml<br/>authorize, deploy pr-N"]
+  PUSH[push to main] --> production["production.yml<br/>check, plan, deploy prod"]
+  RD[Effect dispatch] --> publish["publish.yml<br/>resolve, publish release"]
+  WD[manual dispatch] --> check & production & publish & archive["api-archive.yml<br/>historical render"]
+  production -- "website_ref" --> check
+  publish -- "website_ref, snapshot, base" --> production
+  publish --> REL[(GitHub release<br/>api-reference-ID)]
+  REL --> production & preview & archive
+  production -- "record-active" --> MARK[(active marker)]
+  MARK --> production & preview & publish
+```
+
+`publish.yml` checks out live `main` once in `resolve-snapshot` and pins that
+commit through generation, packaging and deployment. When the target snapshot is
+not yet published, it generates API reference data from Effect source and
+publishes a release `api-reference-ID`. Production, previews and archives
+restore a release, and Check restores none. A preview regenerates whenever its
+generator digest differs from the active snapshot's, whether or not the pull
+request touched the generator. Otherwise production and previews use the active
+snapshot.
+
+| Workflow          | Starts on                                          | Does                                                                                 |
+| ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `check.yml`       | pull request, manual dispatch, `production.yml`    | `vp run check`, `vp test` and `vp run lint:workflows`                                |
+| `preview.yml`     | `pull_request_target`                              | authorizes, deploys stage `pr-N` and destroys it when the PR closes                  |
+| `production.yml`  | push to main, manual dispatch, `publish.yml`       | gates on `check.yml`, plans, deploys `--stage prod`, records, syncs search           |
+| `publish.yml`     | `repository_dispatch` from Effect, manual dispatch | pins one live main commit, resolves and publishes a snapshot, calls `production.yml` |
+| `api-archive.yml` | manual dispatch on main                            | renders one snapshot as a historical release and uploads it to R2                    |
+
+Production and archive runs use the `Production` environment. Groups
+`production` and `publish-api-reference` queue up to 100 runs in order.
+
+## Configure GitHub from a Mac
+
+Run [the GitHub stack](../stacks/github.ts) manually from the repository root.
+Enable SDK integration in the 1Password desktop app under Developer settings.
+Use the Alchemy profile with Cloudflare and GitHub administration access.
+Add 1Password once, choosing desktop authentication and the account containing
+the `Effect Website` vault.
+
+```sh
+pnpm install --frozen-lockfile
+vp exec alchemy profile list
+vp exec alchemy profile edit --profile admin --config stacks/github.ts --add 1Password
+vp exec alchemy plan stacks/github.ts --profile admin --stage prod
+```
+
+If Alchemy prompts to upgrade the shared Cloudflare state store, decline until
+the website and preview deployments are ready for the same version. Even a
+plan can prompt for this change. Review the plan for `EffectWebsiteGitHub/prod`
+before running `vp exec alchemy deploy stacks/github.ts --profile admin --stage prod`.
+
+This updates the CI token, repository secrets and public PostHog variables.
+The website's production deployment creates the R2 bucket. Provision the
+bucket-specific publishing credentials separately once it exists.
+
+## Permissions and trust
+
+Every workflow sets top-level `permissions`. The invariant checker allows only
+four write grants.
+
+- `publish.yml` `publish-snapshot` gets `contents: write` for the release
+- `preview.yml` `deploy` gets `pull-requests: write` for the PR comment
+- `production.yml` `deploy` gets `deployments: write` for the marker
+- `publish.yml` `deploy-production` gets `deployments: write` for the call,
+  since a called workflow gets at most its caller's grants
+
+`check.yml` reads contents and sees no secrets. `preview.yml` always runs
+main's copy. Its `deploy` job runs `runVerify` from the trusted checkout
+first, which re-reads the pull request and requires it open, based on main
+and at the same head. `trusted` runs require a same-repository pull request
+from an author with write access or from the Janitor app, matched by its
+immutable user ID rather than its login. `fork` runs need a reviewer's
+approval on the `fork` environment, which trusts the whole diff with the
+preview secrets. A new push cancels the run. Previews never save a cache,
+because `pull_request_target` shares main's cache scope.
+
+## Active snapshot
+
+The marker is a GitHub deployment in `Production` with task
+`api-reference-active`. With no marker, the source is `latest` for the newest
+release or `none` when no releases exist yet.
+
+Production's `deploy` job reads the marker once under the `production` lock.
+Only that job writes it with `record-active`, after the deploy step succeeds
+and before the Mixedbread sync. `record-active` validates the deployment
+creation response directly without rereading the marker list. Pins and
+rollbacks always record. An unpinned push of the recorded snapshot writes
+nothing.
+
+While the source is `latest`, `snapshot prepare` refuses new releases so
+Publish cannot shift production before a marker exists. Bootstrap the first
+marker once on `main`. With no marker and no release (`none`), Publish
+publishes the first release without a base check and the production run it
+calls records the first marker.
+
+```sh
+gh workflow run production.yml --ref main
+```
+
+To roll back to an existing published snapshot, run `production.yml` manually
+with `api_reference_snapshot` set to that tag, which deploys, records and
+indexes it. Do not roll back an existing snapshot by running `publish.yml`
+manually with two SHAs. Copy the snapshot ID from `gh release list` in place
+of `REPLACE_WITH_ID`.
+
+```sh
+SNAPSHOT_TAG="api-reference-REPLACE_WITH_ID"   # the 64-character ID of the release
+gh workflow run production.yml --ref main -f api_reference_snapshot="$SNAPSHOT_TAG"
+```
+
+### Recover a failed run
+
+| Where it failed                         | What to do                                                                                                                              |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Before `record-active`                  | The marker is unchanged, but the website or R2 may already serve new files. Fix and rerun, or pin a snapshot                            |
+| In `record-active`                      | The write may have landed. Rerun the failed job, since recording is idempotent                                                          |
+| After `record-active`, in search sync   | Production serves the new snapshot. Run the search-only retry below                                                                     |
+| Waited behind a newer main revision     | Run the command the log prints. A paired Publish reruns the whole Publish run                                                           |
+| Publish reports a base mismatch         | Run Publish again for the same Effect commit. Never pin a paired snapshot                                                               |
+| Pinned run uploaded R2 channels, failed | R2 is ahead of the marker. Rerun it, or pin the active snapshot                                                                         |
+| Publish reports no recorded snapshot    | Bootstrap the marker                                                                                                                    |
+| `api-reference-link-verification`       | A generated page has an unresolved `module:` reference or links to a missing page or fragment. Nothing was uploaded to R2 or the Worker |
+
+## Search-only retry
+
+A failed Mixedbread sync leaves the new deployment live with stale search.
+The failing step and the summary print a retry command with the failed run's
+revision and scope. Copy that command. Otherwise set `REVISION` and `SCOPE`
+to the failed sync's values from its log. Never derive the revision from the
+current `origin/main`, which would skip the check that main has not moved.
+
+```sh
+: "${REVISION:?Set REVISION to the failed sync's SHA}"
+: "${SCOPE:?Set SCOPE to the failed sync's scope: markdown, api-reference or all}"
+gh workflow run production.yml --ref main \
+  -f search_only_revision="$REVISION" -f mixedbread_scope="$SCOPE"
+```
+
+The workflow checks only that the revision equals the current `origin/main`
+SHA. It indexes the marker's snapshot, so it needs a marker, and rejects
+`api_reference_snapshot` and `force_full_build`. `api-reference` and `all`
+restore and compile that snapshot. The run builds, deploys and records nothing
+and skips the Astro cache. Setup can still save the pnpm store, and
+`prepare-api` the compiled API cache. Once main moves, push syncs only
+`markdown`, so reindex API pages with a manual run and
+`mixedbread_scope=api-reference`.
+
+## Summaries and caches
+
+Step summaries in `$GITHUB_STEP_SUMMARY` cover only `prepare-api` compile stats
+and preview source decisions, plus production `deploy` mode, snapshot tag and
+search-only retry commands. Archive and Publish add no workflow summaries. Each
+line prints only validated tags, SHAs, numbers or fixed text, showing an
+unexpected tag as `invalid`.
+
+Production saves the Astro cache after a build, keyed by snapshot tag and
+commit SHA, so a new snapshot renders cold and `force_full_build` discards it.
+Non-forced deploys skip saving when the current revision's cache already hit.
+`prepare-api` saves the compiled API cache in production and archives when it
+was not an exact hit. Setup saves the pnpm store outside previews.
+
+## Checks
+
+The `api-reference-link-verification` Astro integration in
+`apps/web/src/features/api-reference/link-verification.ts` fails a build on
+unresolved `module:` references or broken generated API links. The same
+TypeScript hook verifies local website builds before Alchemy uploads the
+Worker, and verifies standalone `api-renderer` builds before `prepareRender`
+writes render manifests and before R2 uploads. Remote metadata-only Worker
+builds with `API_REFERENCE_REMOTE=true` skip the hook because they render no
+API pages.
+
+`vp run lint:workflows`, also run by `check.yml`, runs actionlint, ShellCheck,
+the workflow invariant checker and the workflow script tests. The invariant
+checker enforces security and production boundaries, including keeping required
+gate job IDs `check` and `test` in `check.yml`.
+
+## Performance baseline
+
+Historical baseline measured on 2026-12-14 against main at `689d6a96`, showing
+hosted median and p90 over 30 successful runs per job.
+
+| Job                                      | Time        | Where it goes                                      |
+| ---------------------------------------- | ----------- | -------------------------------------------------- |
+| check / Check                            | 64s / 77s   | install 26s, `vp run check` 31s                    |
+| check / Test                             | 40s / 49s   | install 26s, `vp test` 9s                          |
+| preview deploy, snapshot restored (n=14) | 194s / 349s | Alchemy deploy 124s                                |
+| preview deploy, generated API data (n=9) | 568s / 660s | generation 303s, Alchemy deploy 206s               |
+| production deploy on push                | 149s / 364s | Alchemy deploy 55 to 77s when every page is reused |
+| publish snapshot                         | 296s / 351s | generation 222s                                    |
+
+Production's p90 came from Astro cache misses. The three slowest pushes reused
+110 of 2021 pages. Locally, `vp run check` took 44.9s cold and 3.3s warm, and
+a cold API renderer build took 87.8s.

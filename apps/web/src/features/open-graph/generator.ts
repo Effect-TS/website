@@ -13,10 +13,7 @@ export class OpenGraphGenerator extends Context.Service<
     readonly generate: (
       slug: string,
       requestUrl: URL,
-    ) => Effect.Effect<
-      Uint8Array<ArrayBufferLike>,
-      MetadataNotFound | OpenGraphError
-    >
+    ) => Effect.Effect<Uint8Array, MetadataNotFound | OpenGraphError>
   }
 >()("website/OpenGraphGenerator") {}
 
@@ -34,7 +31,9 @@ export const make = Effect.gen(function* () {
       }
 
       if (API_DOCS_REGEX.test(slug)) {
-        const entryId = slug.slice("docs/".length)
+        const entryId = slug
+          .slice("docs/".length)
+          .replace(/^(v[34]\/api)\/releases\/[^/]+/, "$1")
         const metadata = Metadata.apiReference[entryId]
         if (metadata !== undefined) {
           return OpenGraphContent.Api({ props: metadata })

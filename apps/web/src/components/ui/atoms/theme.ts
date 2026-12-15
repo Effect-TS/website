@@ -33,7 +33,7 @@ export const themeAtom = Atom.kvs({
   runtime: kvsRuntime,
   key: "theme",
   schema: ThemeSchema,
-  defaultValue: () => "dark" as Theme,
+  defaultValue: (): Theme => "dark",
 })
 
 export const selectThemeAtom = Atom.fnSync<Theme>()((theme, get) => {

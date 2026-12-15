@@ -97,6 +97,6 @@ export class VoteData extends Context.Service<VoteData>()("website/VoteData", {
 
     return { snapshot, data } as const
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(VoteData, VoteData.make)

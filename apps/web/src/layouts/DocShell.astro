@@ -57,9 +57,9 @@ const railClass =
 ---
 
 <BaseLayout
-  {...title ? { title } : undefined}
-  {...description ? { description } : undefined}
-  {...ogImageVersion ? { ogImageVersion } : undefined}
+  {...(title ? { title } : undefined)}
+  {...(description ? { description } : undefined)}
+  {...(ogImageVersion ? { ogImageVersion } : undefined)}
 >
   <Navigation activeSlug="docs" version={version} versionLinks={versionLinks} showThemeToggle />
 
@@ -67,36 +67,30 @@ const railClass =
     <slot name="mobile-nav" />
 
     <div class:list={["mx-auto grid w-full max-w-352 grid-cols-1", gridCols]}>
-      {
-        hasSidebar && (
-          <aside aria-label="Docs sidebar" class="hidden border-r border-border lg:block">
-            <div data-doc-sidebar-rail class={railClass}>
-              <DocsSectionSwitch section={navSection} version={version} />
-              <hr class="my-4 border-border" />
-              <slot name="sidebar" />
-            </div>
-          </aside>
-        )
-      }
+      {hasSidebar && (
+        <aside aria-label="Docs sidebar" class="hidden border-r border-border lg:block">
+          <div data-doc-sidebar-rail class={railClass}>
+            <DocsSectionSwitch section={navSection} version={version} />
+            <hr class="my-4 border-border" />
+            <slot name="sidebar" />
+          </div>
+        </aside>
+      )}
 
       <main id={PAGE_TITLE_ID} class="min-w-0 px-6 py-12 lg:px-12 lg:py-16">
-        {
-          version !== defaultDocsVersion && latestVersionLink && (
-            <DocsVersionNotice version={version} latest={latestVersionLink} />
-          )
-        }
+        {version !== defaultDocsVersion && latestVersionLink && (
+          <DocsVersionNotice version={version} latest={latestVersionLink} />
+        )}
         <slot />
       </main>
 
-      {
-        hasToc && (
-          <aside aria-label="Page outline" class="hidden border-l border-border xl:block">
-            <div class={railClass}>
-              <slot name="toc" />
-            </div>
-          </aside>
-        )
-      }
+      {hasToc && (
+        <aside aria-label="Page outline" class="hidden border-l border-border xl:block">
+          <div class={railClass}>
+            <slot name="toc" />
+          </div>
+        </aside>
+      )}
     </div>
 
     <Footer />

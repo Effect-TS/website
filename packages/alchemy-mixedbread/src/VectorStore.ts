@@ -10,6 +10,7 @@ import { Resource, type ResourceClassLike } from "alchemy/Resource"
 import { Stack } from "alchemy/Stack"
 import { Stage } from "alchemy/Stage"
 import * as Effect from "effect/Effect"
+import * as Predicate from "effect/Predicate"
 import {
   isConflict,
   isNotFound,
@@ -169,7 +170,7 @@ export const VectorStoreProvider = Provider.effect(
     const retrieveOptional = (id: string) =>
       client
         .retrieveStore(id)
-        .pipe(Effect.catchIf(isNotFound, () => Effect.succeed(undefined)))
+        .pipe(Effect.catchIf(isNotFound, () => Effect.undefined))
 
     const deleteOptional = (id: string) =>
       client.deleteStore(id).pipe(Effect.catchIf(isNotFound, () => Effect.void))
@@ -225,9 +226,7 @@ export const VectorStoreProvider = Provider.effect(
         // output. This check has to precede the input comparison, so it still
         // applies when the props changed too.
         if (output !== undefined) {
-          const store = yield* client
-            .retrieveStore(output.id)
-            .pipe(Effect.catchIf(isNotFound, () => Effect.succeed(undefined)))
+          const store = yield* retrieveOptional(output.id)
           if (
             store === undefined ||
             store.status === "expired" ||
@@ -246,9 +245,7 @@ export const VectorStoreProvider = Provider.effect(
         const stage = yield* Stage
         const ownership = { stack: stack.name, stage, resource: id }
         const store = output
-          ? yield* client
-              .retrieveStore(output.id)
-              .pipe(Effect.catchIf(isNotFound, () => Effect.succeed(undefined)))
+          ? yield* retrieveOptional(output.id)
           : yield* exactStoreByName(olds.name)
         if (
           store === undefined ||
@@ -301,10 +298,9 @@ export const VectorStoreProvider = Provider.effect(
                     ? // A creation whose response never arrived still owns the
                       // name; settle it, then create again if it failed.
                       settle(existing, ownership).pipe(
-                        Effect.flatMap((settled) =>
-                          settled === undefined
-                            ? create
-                            : Effect.succeed(settled),
+                        Effect.filterOrElse(
+                          Predicate.isNotUndefined,
+                          () => create,
                         ),
                       )
                     : Effect.fail(

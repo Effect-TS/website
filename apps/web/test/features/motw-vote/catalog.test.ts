@@ -6,7 +6,10 @@ import * as Layer from "effect/Layer"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
-import { ModuleCatalog } from "../../../src/features/motw-vote/catalog.ts"
+import {
+  ModuleCatalog,
+  layer as layerModuleCatalog,
+} from "../../../src/features/motw-vote/catalog.ts"
 import { VOTE_DATA_PATH } from "../../../src/features/motw-vote/domain.ts"
 
 const data = {
@@ -26,7 +29,7 @@ const served = (answers: ReadonlyArray<() => Response>) => {
   return {
     paths,
     layer: Layer.provide(
-      ModuleCatalog.layer,
+      layerModuleCatalog,
       Layer.succeed(HttpClient.HttpClient, client),
     ),
   }

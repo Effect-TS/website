@@ -1,14 +1,35 @@
 name: Production Deployment
+# The run list shows what each run does to which commit. A pinned tag is shown
+# only in the step summary, once the plan has validated it.
+run-name: "Production ${{ inputs.search_only_revision != '' && 'search-only retry' || inputs.api_reference_snapshot != '' && 'pinned snapshot deploy' || inputs.force_full_build && 'full rebuild' || 'deploy' }} at ${{ inputs.website_ref || github.sha }}"
 
+# Deploys the current origin/main revision. A push to main, a manual run and
+# the Publish workflow all run the same jobs: check.yml checks the exact
+# revision, then deploy reads the active API reference snapshot under the
+# production lock and decides once in the "Plan deployment" step what to
+# restore, compile, render, force, deploy, record and index.
+#
+# The website build verifies generated API reference links itself (the
+# api-reference-link-verification Astro integration), so a deploy that
+# succeeds uploaded verified pages.
+#
+# A manual run with search_only_revision re-synchronizes Mixedbread for that
+# website revision and the recorded active snapshot, after a deploy of it whose
+# search sync failed. The revision must still be the current main revision, so
+# it never indexes undeployed markdown. It deploys, renders, records and saves
+# nothing.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       api_reference_snapshot:
-        description: Exact API reference snapshot tag; latest published snapshot when omitted
+        description: Exact API reference snapshot tag to pin and record as active; active snapshot when omitted
         required: false
         type: string
       mixedbread_scope:
-        description: Mixedbread content scope to synchronize
+        description: Mixedbread content scope to synchronize; markdown becomes all when a snapshot is pinned
         required: true
         default: markdown
         type: choice
@@ -21,19 +42,353 @@ on:
         required: false
         default: false
         type: boolean
-  push:
-    branches:
-      - main
+      search_only_revision:
+        description: Empty to deploy. Full website SHA of the deployment whose search sync failed to only re-synchronize Mixedbread; must be current main. Leave the snapshot empty and force off
+        required: false
+        default: ""
+        type: string
+  workflow_call:
+    inputs:
+      website_ref:
+        description: Full commit SHA of the current origin/main revision to deploy
+        required: true
+        type: string
+      api_reference_snapshot:
+        description: Exact API reference snapshot tag to pin and record as active; active snapshot when omitted
+        required: false
+        default: ""
+        type: string
+      api_reference_base:
+        description: Active snapshot tag a single-channel Publish paired with; production must still serve it
+        required: false
+        default: ""
+        type: string
+      mixedbread_scope:
+        description: Mixedbread content scope to synchronize
+        required: false
+        default: markdown
+        type: string
+      force_full_build:
+        description: Discard the Astro incremental build cache and re-render every page
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      MXBAI_ADMIN_API_KEY:
+        required: true
+      MXBAI_SEARCH_API_KEY:
+        required: true
+      MXBAI_VECTOR_STORE_ID:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
+      KV_REST_API_URL:
+        required: true
+      KV_REST_API_TOKEN:
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  deploy:
-    uses: ./.github/workflows/deploy.yml
+  # Only the Publish workflow passes website_ref; otherwise check and deploy
+  # the commit that triggered this run. Both jobs use the same expression.
+  check:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/check.yml
     with:
-      website-ref: ${{ github.sha }}
-      api-reference-snapshot: ${{ inputs.api_reference_snapshot || '' }}
-      mixedbread-scope: ${{ inputs.mixedbread_scope || 'markdown' }}
-      force-full-build: ${{ inputs.force_full_build || false }}
-    secrets: inherit
+      website_ref: ${{ inputs.website_ref || github.sha }}
+
+  # deployments: write records the active snapshot marker. A caller must
+  # grant it too, since a called workflow cannot raise its caller's token.
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    environment: Production
+    permissions:
+      contents: read
+      deployments: write
+    timeout-minutes: 45
+    # queue: max lets up to 100 deployments (a rollback, an API snapshot) wait
+    # instead of the newest replacing the one waiting. They start in the order
+    # they joined the queue, not the order they were dispatched. actionlint
+    # 1.7.12 does not know the key yet; see .github/actionlint.yaml.
+    concurrency:
+      group: production
+      cancel-in-progress: false
+      queue: max
+    env:
+      WEBSITE_REVISION: ${{ inputs.website_ref || github.sha }}
+      API_REFERENCE_REMOTE: ${{ vars.API_REFERENCE_REMOTE }}
+      PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
+      PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.WEBSITE_REVISION }}
+          fetch-depth: 0
+
+      # Runs once the job leaves the production queue, so a run that waited
+      # behind a newer main revision fails here instead of rolling it back.
+      - name: Validate website revision
+        shell: bash
+        env:
+          API_REFERENCE_SNAPSHOT: ${{ inputs.api_reference_snapshot }}
+          API_REFERENCE_BASE: ${{ inputs.api_reference_base }}
+        run: |
+          if [[ ! "$WEBSITE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Website revision must be a full lowercase commit SHA."
+            exit 1
+          fi
+          if [[ "$(git rev-parse HEAD)" != "$WEBSITE_REVISION" ]]; then
+            echo "::error::Checked-out commit does not match requested website revision."
+            exit 1
+          fi
+          git fetch origin main --no-tags
+          if [[ "$WEBSITE_REVISION" != "$(git rev-parse origin/main)" ]]; then
+            echo "::error::Deployments must use the current origin/main revision."
+            # A deploy of the newer main revision does not republish a pinned
+            # snapshot's API channels or search index, so that takes a manual
+            # retry. Only print the tag once it has the published tag format.
+            # A paired snapshot must not be pinned directly: a rollback since
+            # Publish started would be undone without the base check, so it
+            # reruns the whole Publish run (github.run_id is the caller's),
+            # which pairs with the snapshot active then.
+            if [[ "$API_REFERENCE_BASE" =~ ^api-reference-[0-9a-f]{64}$ ]]; then
+              echo "::error::This run pinned API reference snapshot ${API_REFERENCE_SNAPSHOT:-?}, paired with $API_REFERENCE_BASE, which is not deployed."
+              echo "Do not pin it directly. Re-run all jobs of this Publish run so it pairs with the current active snapshot:"
+              echo "  gh run rerun $GITHUB_RUN_ID --repo $GITHUB_REPOSITORY"
+            elif [[ -n "$API_REFERENCE_BASE" ]]; then
+              echo "::error::This run pinned an API reference snapshot with an invalid base, which is not deployed."
+            elif [[ "$API_REFERENCE_SNAPSHOT" =~ ^api-reference-[0-9a-f]{64}$ ]]; then
+              echo "::error::This run pinned API reference snapshot $API_REFERENCE_SNAPSHOT, which is not deployed."
+              echo "To deploy it, run Production Deployment on main with the same snapshot and API search:"
+              echo "  gh workflow run production.yml --ref main -f api_reference_snapshot=$API_REFERENCE_SNAPSHOT -f mixedbread_scope=api-reference"
+            elif [[ -n "$API_REFERENCE_SNAPSHOT" ]]; then
+              echo "::error::This run pinned an API reference snapshot with an invalid tag, which is not deployed."
+            fi
+            exit 1
+          fi
+
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+
+      # Only this job writes the marker, and it holds the production lock, so
+      # the active snapshot stays as read here until the run ends. source is
+      # marker, latest (no marker recorded yet) or none (no releases).
+      - name: Read active API reference snapshot
+        id: active
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: vp exec api-reference snapshot active --allow-empty --repository "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
+
+      # Runs from the validated main checkout. Cases are covered by
+      # .github/scripts/production-plan.test.sh.
+      - name: Plan deployment
+        id: plan
+        shell: bash
+        env:
+          API_REFERENCE_SNAPSHOT: ${{ inputs.api_reference_snapshot }}
+          API_REFERENCE_BASE: ${{ inputs.api_reference_base }}
+          ACTIVE_SOURCE: ${{ steps.active.outputs.source }}
+          ACTIVE_TAG: ${{ steps.active.outputs.tag }}
+          MIXEDBREAD_SCOPE: ${{ inputs.mixedbread_scope }}
+          FORCE_FULL_BUILD: ${{ inputs.force_full_build }}
+          SEARCH_ONLY_REVISION: ${{ inputs.search_only_revision }}
+        run: bash .github/scripts/production-plan.sh | tee -a "$GITHUB_OUTPUT"
+
+      # Restores the planned tag exactly, so it never reads the marker again.
+      # A deploy always restores the raw snapshot, which Alchemy's memo and
+      # remote metadata builds read. Compiles only when the plan needs a
+      # dataset. A markdown-only search retry needs neither.
+      - name: Prepare API reference
+        id: api
+        if: steps.plan.outputs.prepare_api == 'true'
+        uses: ./.github/actions/prepare-api
+        with:
+          mode: production
+          snapshot: ${{ steps.plan.outputs.tag }}
+          compile: ${{ steps.plan.outputs.compile }}
+
+      # Versioned namespace with unique save keys lets forced rebuilds refresh
+      # the cache for the same snapshot and revision; restore-keys match the
+      # newest cache for this revision first, then any earlier main revision
+      # for the same snapshot (no cross-tag or legacy fallback).
+      - name: Restore Astro incremental build cache
+        id: astro-cache
+        if: steps.plan.outputs.deploy == 'true' && steps.plan.outputs.force != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: apps/web/.astro-cache
+          key: astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}-
+            astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-
+
+      # Alchemy's --force re-runs the resource, while deleting this directory
+      # forces Astro to re-render every prerendered page during that build.
+      - name: Discard Astro incremental build cache
+        if: steps.plan.outputs.deploy == 'true' && (steps.plan.outputs.force == 'true' || steps.astro-cache.outcome == 'failure')
+        shell: bash
+        run: rm -rf apps/web/.astro-cache
+
+      # The first deployment provisions the bucket with remote delivery off.
+      # Publish both channels before enabling their Worker routes.
+      - name: Render current API channels
+        if: steps.plan.outputs.publish_channels == 'true'
+        shell: bash
+        env:
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
+        run: |
+          test -n "$API_REFERENCE_CURRENT_DATASET"
+          vp -C apps/web exec astro build --root api-renderer
+
+      - name: Publish current API channels
+        if: steps.plan.outputs.publish_channels == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          API_REFERENCE_BUCKET: ${{ vars.API_REFERENCE_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          vp exec api-reference publish-render --data apps/web/dist-api --version v3
+          vp exec api-reference publish-render --data apps/web/dist-api --version v4
+
+      # Consumers read a set but empty dataset as an ID, so the steps below
+      # unset it when the plan skipped compilation.
+      - name: Write public build inputs
+        if: steps.plan.outputs.deploy == 'true'
+        shell: bash
+        env:
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
+        run: |
+          [[ -n "$API_REFERENCE_CURRENT_DATASET" ]] || unset API_REFERENCE_CURRENT_DATASET
+          node apps/web/scripts/write-alchemy-build-input.mjs
+
+      # The build fails here when generated API reference links are broken.
+      - name: Deploy website to Cloudflare
+        id: deploy
+        if: steps.plan.outputs.deploy == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MXBAI_API_KEY: ${{ secrets.MXBAI_SEARCH_API_KEY }}
+          MXBAI_VECTOR_STORE_ID: ${{ secrets.MXBAI_VECTOR_STORE_ID }}
+          KV_REST_API_URL: ${{ secrets.KV_REST_API_URL }}
+          KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FORCE_FULL_BUILD: ${{ steps.plan.outputs.force }}
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
+        run: |
+          [[ -n "$API_REFERENCE_CURRENT_DATASET" ]] || unset API_REFERENCE_CURRENT_DATASET
+          args=(deploy --stage prod --yes)
+          if [[ "$FORCE_FULL_BUILD" == "true" ]]; then
+            args+=(--force)
+          fi
+          vp exec alchemy "${args[@]}"
+
+      # Only decides whether the Astro cache below holds this build. Alchemy
+      # skips the build when nothing changed, leaving no output.
+      - name: Detect website build output
+        id: build-output
+        if: steps.deploy.outcome == 'success'
+        shell: bash
+        run: |
+          if [[ -d apps/web/dist/client/docs ]]; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Alchemy reused the unchanged deployment; no local build output."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only after a successful deploy, whose build verified its links, and
+      # before search indexes it, so search never runs ahead of the marker. A
+      # failure while posting or validating the POST response may come after
+      # the write landed, so the marker can name either snapshot. Rerunning the
+      # failed job redeploys and records the same tag, which is idempotent; a
+      # paired rerun that finds its own tag active passes the base check.
+      - name: Record active API reference snapshot
+        if: steps.plan.outputs.record_active == 'true' && steps.deploy.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          RESTORED_TAG: ${{ steps.api.outputs.tag }}
+        run: |
+          if [[ -z "$TAG" || "$RESTORED_TAG" != "$TAG" ]]; then
+            echo "::error::Deployed API reference snapshot ${RESTORED_TAG:-none} does not match the planned snapshot ${TAG:-none}."
+            exit 1
+          fi
+          vp exec api-reference snapshot record-active --repository "$GITHUB_REPOSITORY" --tag "$TAG" --website-revision "$WEBSITE_REVISION"
+
+      # Without a build, the cache directory is still the one restored above.
+      # Skip saving when a non-forced deploy already restored this revision's
+      # cache. Unique keys let forced rebuilds publish a newer entry.
+      - name: Save Astro incremental build cache
+        if: >-
+          success() &&
+          steps.deploy.outcome == 'success' &&
+          steps.build-output.outputs.built == 'true' &&
+          (steps.plan.outputs.force == 'true' ||
+          !startsWith(steps.astro-cache.outputs.cache-matched-key, format('astro-incremental-v2-{0}-{1}-main-{2}-', runner.os, steps.api.outputs.tag, env.WEBSITE_REVISION))) &&
+          hashFiles('apps/web/.astro-cache/incremental-build.json') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: apps/web/.astro-cache
+          key: astro-incremental-v2-${{ runner.os }}-${{ steps.api.outputs.tag }}-main-${{ env.WEBSITE_REVISION }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A failure leaves production serving the deployed site with stale
+      # search. The retry it prints only re-synchronizes, for this website
+      # revision and the recorded active snapshot, and fails if main moved.
+      - name: Synchronize Mixedbread production store
+        id: search
+        shell: bash
+        env:
+          MXBAI_ADMIN_API_KEY: ${{ secrets.MXBAI_ADMIN_API_KEY }}
+          MXBAI_VECTOR_STORE_ID: ${{ secrets.MXBAI_VECTOR_STORE_ID }}
+          SEARCH_SCOPE: ${{ steps.plan.outputs.search_scope }}
+          API_REFERENCE_CURRENT_DATASET: ${{ steps.api.outputs.dataset }}
+        run: |
+          if [[ -z "$API_REFERENCE_CURRENT_DATASET" ]]; then
+            if [[ "$SEARCH_SCOPE" != markdown ]]; then
+              echo "::error::Indexing API pages needs a compiled API reference dataset."
+              exit 1
+            fi
+            unset API_REFERENCE_CURRENT_DATASET
+          fi
+          if ! vp exec mixedbread sync --scope "$SEARCH_SCOPE" --sha "$WEBSITE_REVISION"; then
+            echo "::error::Mixedbread $SEARCH_SCOPE sync failed for $WEBSITE_REVISION. Production serves this deployment, but search is out of date. Retry search alone, without redeploying:"
+            echo "  gh workflow run production.yml --ref main -f search_only_revision=$WEBSITE_REVISION -f mixedbread_scope=$SEARCH_SCOPE"
+            exit 1
+          fi
+
+      # Only validated values and step outcomes, never secrets or free text.
+      - name: Summarize deployment
+        if: always() && steps.plan.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          DEPLOY: ${{ steps.plan.outputs.deploy }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          SEARCH_SCOPE: ${{ steps.plan.outputs.search_scope }}
+          SEARCH_OUTCOME: ${{ steps.search.outcome }}
+        run: |
+          mode="search-only retry"
+          if [[ "$DEPLOY" == true ]]; then mode=deploy; fi
+          tag=invalid
+          if [[ "$TAG" =~ ^api-reference-[0-9a-f]{64}$ ]]; then tag="\`$TAG\`"; fi
+          echo "- Production $mode: snapshot $tag" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SEARCH_OUTCOME" == failure && "$WEBSITE_REVISION" =~ ^[0-9a-f]{40}$ && "$SEARCH_SCOPE" =~ ^(markdown|api-reference|all)$ ]]; then
+            echo "- Search (\`$SEARCH_SCOPE\`) failed; retry without redeploying: \`gh workflow run production.yml --ref main -f search_only_revision=$WEBSITE_REVISION -f mixedbread_scope=$SEARCH_SCOPE\`" >> "$GITHUB_STEP_SUMMARY"
+          fi

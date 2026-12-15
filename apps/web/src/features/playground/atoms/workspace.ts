@@ -12,31 +12,34 @@ import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
 import * as Atom from "effect/reactivity/Atom"
 import {
-  Directory,
-  File,
+  type Directory,
+  type File,
   makeDefaultWorkspace,
   Workspace,
-  WorkspaceTerminal,
+  type WorkspaceTerminal,
 } from "../domain/workspace"
 import { DevToolsLayer } from "../services/devtools"
-import { Loader } from "../services/loader"
-import { Terminal } from "../services/terminal"
+import { Loader, layer as layerLoader } from "../services/loader"
+import { Terminal, layer as layerTerminal } from "../services/terminal"
 import { Dracula, NightOwlishLight } from "../services/terminal/themes"
-import { Toaster } from "../services/toaster"
+import { Toaster, layer as layerToaster } from "../services/toaster"
 import {
   ExtraLibRegistry,
   type ExtraLibRegistry as ExtraLibRegistryType,
 } from "../services/typescript-project"
-import { WebContainer } from "../services/webcontainer"
+import {
+  WebContainer,
+  layer as layerWebContainer,
+} from "../services/webcontainer"
 import { themeAtom } from "./theme"
 
 const runtime = Atom.runtime(
   Layer.mergeAll(
-    Loader.layer,
-    Terminal.layer,
-    Toaster.layer,
+    layerLoader,
+    layerTerminal,
+    layerToaster,
     DevToolsLayer,
-    WebContainer.layer,
+    layerWebContainer,
   ),
 )
 

@@ -1,7 +1,11 @@
 import * as Data from "effect/Data"
 import * as Atom from "effect/reactivity/Atom"
 import type { YouTubeVideo } from "./domain"
-import { EmbedManager, type EmbedManagerOptions } from "./service"
+import {
+  EmbedManager,
+  type EmbedManagerOptions,
+  layer as layerEmbedManager,
+} from "./service"
 
 export class EmbedManagerAtomParams extends Data.Class<{
   readonly video: YouTubeVideo
@@ -10,7 +14,7 @@ export class EmbedManagerAtomParams extends Data.Class<{
 
 export const embedManagerAtom = Atom.family(
   ({ video, options }: EmbedManagerAtomParams) => {
-    const runtime = Atom.runtime(EmbedManager.layer(video, options))
+    const runtime = Atom.runtime(layerEmbedManager(video, options))
     return runtime.atom(EmbedManager)
   },
 )

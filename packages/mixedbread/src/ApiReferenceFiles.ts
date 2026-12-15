@@ -1,17 +1,18 @@
 import { toFile } from "@mixedbread/sdk"
+import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
 import {
   MAX_API_CHUNKS_PER_FILE,
   MAX_MIXEDBREAD_TEXT_LENGTH,
 } from "./Config.ts"
 import { UnknownError } from "./Error.ts"
-import {
-  ApiReference,
-  type ApiDeclaration,
-} from "@website/api-reference/ApiReference"
-import { loadApiReferenceDataset } from "@website/api-reference/ApiReferenceDataset"
-import { loadReflection } from "@website/api-reference/Reflection"
-import { createReflectionSymbolResolver } from "@website/api-reference/ReflectionSymbolResolver"
+import * as Artifacts from "@website/api-reference/Artifacts"
+import type { ApiDeclaration } from "@website/api-reference/Dataset"
+import * as Compiler from "@website/api-reference/Compiler"
+import * as Dataset from "@website/api-reference/Dataset"
 
 export interface LocalFile {
   readonly externalId: string
@@ -24,14 +25,42 @@ export interface LocalFile {
 
 export const generateApiReferenceFiles = Effect.fn(
   "ApiReferenceFiles.generate",
-)(function* (
+)(
+  function* (
+    apiReferenceDir: string,
+    hash: (bytes: Uint8Array) => Effect.Effect<string, UnknownError>,
+  ) {
+    const path = yield* Path.Path
+    const directory = yield* Config.String("API_REFERENCE_STORE").pipe(
+      Config.withDefault(
+        path.join(path.dirname(apiReferenceDir), "api-compiled"),
+      ),
+    )
+    return yield* generate(apiReferenceDir, hash).pipe(
+      Effect.provide(
+        Dataset.layer.pipe(Layer.provideMerge(Artifacts.layerLocal(directory))),
+      ),
+    )
+  },
+  Effect.mapError((cause) =>
+    cause instanceof UnknownError ? cause : new UnknownError({ cause }),
+  ),
+)
+
+const generate = Effect.fn("ApiReferenceFiles.chunks")(function* (
   apiReferenceDir: string,
   hash: (bytes: Uint8Array) => Effect.Effect<string, UnknownError>,
 ) {
-  const entries = yield* Effect.tryPromise({
-    try: () => loadApiReferenceDataset(apiReferenceDir),
-    catch: (cause) => new UnknownError({ cause }),
-  })
+  const current = yield* Config.option(
+    Config.String("API_REFERENCE_CURRENT_DATASET"),
+  )
+  const dataset = yield* Dataset.Dataset
+  const { channels } = Option.isSome(current)
+    ? yield* dataset.load(current.value)
+    : (yield* Compiler.Compiler.use((service) =>
+        service.compile({ data: apiReferenceDir }),
+      ).pipe(Effect.provide(Compiler.layer))).manifest
+  const entries = Dataset.moduleEntries(channels)
   if (entries.length === 0) {
     return yield* new UnknownError({
       cause: new Error(`No API reference dataset found in ${apiReferenceDir}`),
@@ -49,52 +78,13 @@ export const generateApiReferenceFiles = Effect.fn(
           cause: new Error("Empty API package group"),
         })
       }
-      const resolveSymbolHref = createReflectionSymbolResolver(
-        entries
-          .filter(
-            (candidate) => candidate.data.version === packageEntry.data.version,
-          )
-          .map((candidate) => candidate.data),
-      )
       const nestedChunks = yield* Effect.forEach(
         packageEntries,
         Effect.fnUntraced(function* (entry) {
-          const reflection = yield* Effect.tryPromise({
-            try: () =>
-              loadReflection(entry.data, {
-                baseDirectory: apiReferenceDir,
-              }),
-            catch: (cause) => new UnknownError({ cause }),
-          })
-          const moduleView = yield* Effect.try({
-            try: () =>
-              ApiReference.moduleView(reflection, {
-                moduleHref: (modulePath) => {
-                  const target = packageEntries.find(
-                    (candidate) => candidate.data.modulePath === modulePath,
-                  )
-                  return target === undefined
-                    ? undefined
-                    : `/docs/${target.data.version}/api/${target.data.packageSlug}/${target.data.modulePath}`
-                },
-                modulePath: entry.data.modulePath,
-                resolveSymbolHref,
-              }),
-            catch: (cause) => new UnknownError({ cause }),
-          })
+          const moduleView = yield* dataset.readDocument(entry)
           const declarations = moduleView.groups.flatMap(
             (group) => group.declarations,
           )
-          if (
-            new Set(declarations.map((declaration) => declaration.anchor))
-              .size !== declarations.length
-          ) {
-            return yield* new UnknownError({
-              cause: new Error(
-                `Duplicate API declaration anchors in ${entry.id}`,
-              ),
-            })
-          }
           const moduleName =
             entry.data.modulePath.split("/").at(-1) ?? entry.data.modulePath
           const moduleHref = `/docs/${entry.data.version}/api/${entry.data.packageSlug}/${entry.data.modulePath}`
@@ -212,7 +202,9 @@ function metadataLines(options: DeclarationMarkdownOptions): Array<string> {
     `Category: ${declaration.category}`,
     `API reference: ${options.declarationHref}`,
   ]
-  if (declaration.since !== undefined) lines.push(`Since: ${declaration.since}`)
+  if (declaration.since !== undefined) {
+    lines.push(`Since: ${declaration.since}`)
+  }
   return lines
 }
 
@@ -246,7 +238,9 @@ export function declarationMarkdown(
   const lines = [`# ${options.declaration.name}`]
   const sections = bodySections(options.declaration)
   const prose = sections.filter((section) => section._tag === "Prose")
-  for (const section of prose) lines.push("", section.text)
+  for (const section of prose) {
+    lines.push("", section.text)
+  }
   lines.push("", ...metadataLines(options))
   for (const section of sections) {
     if (section._tag === "Code") {
@@ -275,7 +269,9 @@ export function declarationChunkTexts(
   maxLength: number = MAX_MIXEDBREAD_TEXT_LENGTH,
 ): ReadonlyArray<string> {
   const whole = declarationMarkdown(options)
-  if (whole.length <= maxLength) return [whole]
+  if (whole.length <= maxLength) {
+    return [whole]
+  }
 
   const meta = metadataLines(options).join("\n")
   const header = (part: number | string, count: number | string) =>
@@ -315,7 +311,9 @@ export function declarationChunkTexts(
     current.push(block)
     currentLength += length
   }
-  if (current.length > 0) groups.push(current)
+  if (current.length > 0) {
+    groups.push(current)
+  }
 
   return groups.map(
     (group, index) =>
@@ -338,7 +336,9 @@ export function splitText(text: string, budget: number): Array<string> {
     const newline = text.lastIndexOf("\n", position + budget - 1)
     let cut = newline >= position ? newline + 1 : position + budget
     const code = text.charCodeAt(cut - 1)
-    if (newline < position && code >= 0xd800 && code <= 0xdbff) cut -= 1
+    if (newline < position && code >= 0xd800 && code <= 0xdbff) {
+      cut -= 1
+    }
     fragments.push(text.slice(position, cut))
     position = cut
   }

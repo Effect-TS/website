@@ -4,11 +4,11 @@ import { pipe } from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
-import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
+import type * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import { Span } from "../domain/devtools"
-import { WebContainer } from "./webcontainer"
+import { WebContainer, layer as layerWebContainer } from "./webcontainer"
 
 export const rootSpansAtom = Atom.make<ReadonlyArray<Span>>([])
 
@@ -70,4 +70,4 @@ export const DevToolsLayer = Layer.effectDiscard(
       Effect.forkDetach,
     )
   }),
-).pipe(Layer.provide(WebContainer.layer))
+).pipe(Layer.provide(layerWebContainer))

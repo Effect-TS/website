@@ -134,9 +134,7 @@ const copies = [0, 1, 2] as const
     <div class="relative mx-auto w-full max-w-295 px-4">
       <div class="mb-8 md:mb-12 flex flex-wrap items-end justify-between gap-6">
         <div>
-          <p
-            class="mb-3 font-mono text-sm font-medium uppercase tracking-wider text-muted-foreground"
-          >
+          <p class="mb-3 font-mono text-sm font-medium uppercase tracking-wider text-muted-foreground">
             // Community
           </p>
           <h2 class="max-w-2xl text-2xl font-semibold leading-tighter text-foreground md:text-3xl">
@@ -174,48 +172,44 @@ const copies = [0, 1, 2] as const
         aria-label="Developer quotes"
         class="quotes-rail flex gap-4 overflow-x-auto px-4 select-none [scrollbar-width:none] [-ms-overflow-style:none] [touch-action:pan-y] [-webkit-overflow-scrolling:touch]"
       >
-        {
-          copies.map((copyIndex) =>
-            quotes.map((quote) => {
-              const definition = QUOTE_BY_LOGO_ID[quote.logo]
-              return (
-                <article
-                  data-role="card"
-                  data-copy={copyIndex}
-                  class="quotes-card min-h-54 md:min-h-56 w-65 md:w-80 p-4 md:p-6 flex flex-col shrink-0 border border-border-strong bg-background"
-                >
-                  <p class="text-sm md:text-base text-muted-foreground leading-relaxed">
-                    "{quote.text}"
-                  </p>
+        {copies.map((copyIndex) =>
+          quotes.map((quote) => {
+            const definition = QUOTE_BY_LOGO_ID[quote.logo]
+            return (
+              <article
+                data-role="card"
+                data-copy={copyIndex}
+                class="quotes-card min-h-54 md:min-h-56 w-65 md:w-80 p-4 md:p-6 flex flex-col shrink-0 border border-border-strong bg-background"
+              >
+                <p class="text-sm md:text-base text-muted-foreground leading-relaxed">
+                  "{quote.text}"
+                </p>
 
-                  <div class="mt-auto flex items-center gap-2.5 pt-3 md:gap-3 md:pt-8">
-                    <span class="shrink-0 font-mono text-sm font-medium text-foreground">
-                      {quote.author}
-                    </span>
+                <div class="mt-auto flex items-center gap-2.5 pt-3 md:gap-3 md:pt-8">
+                  <span class="shrink-0 font-mono text-sm font-medium text-foreground">
+                    {quote.author}
+                  </span>
 
-                    <div class="h-px flex-1 bg-[linear-gradient(to_right,transparent,var(--border-strong))]" />
+                  <div class="h-px flex-1 bg-[linear-gradient(to_right,transparent,var(--border-strong))]" />
 
-                    <div class="flex shrink-0 items-center text-foreground">
-                      <ThemedLogo logo={definition} name={quote.company} />
-                    </div>
+                  <div class="flex shrink-0 items-center text-foreground">
+                    <ThemedLogo logo={definition} name={quote.company} />
                   </div>
-                </article>
-              )
-            }),
-          )
-        }
+                </div>
+              </article>
+            )
+          }),
+        )}
       </div>
 
       <div
         aria-hidden="true"
         class="quotes-fade-left pointer-events-none absolute inset-y-0 left-0 hidden w-16 md:block bg-[linear-gradient(to_right,var(--background),transparent)]"
-      >
-      </div>
+      ></div>
       <div
         aria-hidden="true"
         class="quotes-fade-right pointer-events-none absolute inset-y-0 right-0 w-16 md:w-20 bg-[linear-gradient(to_left,var(--background),transparent)]"
-      >
-      </div>
+      ></div>
     </div>
   </section>
 </effect-quotes>

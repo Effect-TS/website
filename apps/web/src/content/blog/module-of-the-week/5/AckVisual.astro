@@ -49,15 +49,21 @@ const steps =
   data-to={receiver}
   data-y={wireY}
   style={`--av-message: ${people.Sebastian.avatar}`}
-  aria-label={delivery === "at-most-once"
-    ? "Step-by-step diagram: The sender sends Dad a message and forgets about it. The network loses the message, the sender never sends it again, and Dad's joke is never told."
-    : "Step-by-step diagram: The sender sends Dad a message and waits for an ack. Dad tells his joke, but the network loses his ack, so the sender sends the message again and Dad tells the joke a second time."}
+  aria-label={
+    delivery === "at-most-once"
+      ? "Step-by-step diagram: The sender sends Dad a message and forgets about it. The network loses the message, the sender never sends it again, and Dad's joke is never told."
+      : "Step-by-step diagram: The sender sends Dad a message and waits for an ack. Dad tells his joke, but the network loses his ack, so the sender sends the message again and Dad tells the joke a second time."
+  }
 >
   <StepPills steps={steps} />
 
   <svg class="av-svg" viewBox="0 0 420 87" aria-hidden="true">
-    <text class="av-head" x={sender} y="18">Sender</text>
-    <text class="av-head" x={receiver} y="18">Dad</text>
+    <text class="av-head" x={sender} y="18">
+      Sender
+    </text>
+    <text class="av-head" x={receiver} y="18">
+      Dad
+    </text>
 
     <line class="av-wire" x1={sender} y1={wireY} x2={receiver} y2={wireY}></line>
     <circle
@@ -66,7 +72,8 @@ const steps =
       cx={sender}
       cy={wireY}
       r="13"
-      transform={`rotate(-90 ${sender} ${wireY})`}></circle>
+      transform={`rotate(-90 ${sender} ${wireY})`}
+    ></circle>
     <circle class="av-node" data-sender cx={sender} cy={wireY} r="8"></circle>
     <circle class="av-node" cx={receiver} cy={wireY} r="8"></circle>
 

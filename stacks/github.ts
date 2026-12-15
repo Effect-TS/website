@@ -62,6 +62,7 @@ export default Alchemy.Stack(
             "D1 Write",
             "Secrets Store Write",
             "Turnstile Sites Write",
+            "Workers R2 Storage Write",
             "Workers Scripts Write",
           ],
           resources: {

@@ -1,4 +1,4 @@
-import type { ApiDeclaration } from "@website/api-reference/ApiReference"
+import type { ApiDeclaration } from "@website/api-reference/Dataset"
 import { assert, test } from "vite-plus/test"
 import {
   declarationChunkTexts,
@@ -16,7 +16,6 @@ test("includes resolved comment links and examples in API search Markdown", () =
     examples: [
       {
         language: "typescript",
-        ownerId: 1,
         ownerName: "run",
         since: undefined,
         source: "Effect.runSync(program)",
@@ -24,7 +23,6 @@ test("includes resolved comment links and examples in API search Markdown", () =
         title: "Run synchronously",
       },
     ],
-    id: 1,
     kind: "function",
     name: "run",
     signature: undefined,
@@ -55,7 +53,6 @@ const baseDeclaration: ApiDeclaration = {
   commentHtml: undefined,
   commentMarkdown: "The OpenRouter client.",
   examples: [],
-  id: 1,
   kind: "interface",
   name: "OpenRouterClient",
   signature: undefined,
@@ -74,7 +71,7 @@ const chunkOptions = (declaration: ApiDeclaration) => ({
 })
 
 const fencedContents = (text: string): Array<string> =>
-  Array.from(text.matchAll(/```typescript\n([\s\S]*?)\n```/g), (m) => m[1]!)
+  Array.from(text.matchAll(/```typescript\n([\s\S]*?)\n```/g), (m) => m[1])
 
 test("splitText fragments are bounded and rejoin to the original text", () => {
   const text = [
@@ -119,7 +116,6 @@ test("oversized multi-line signatures are split without losing any line", () => 
     examples: [
       {
         language: "typescript",
-        ownerId: 1,
         ownerName: "OpenRouterClient",
         since: undefined,
         source: "const client = yield* OpenRouterClient",

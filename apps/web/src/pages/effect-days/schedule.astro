@@ -40,151 +40,141 @@ const PLACEHOLDER_BARS = [["w-28"], ["w-56", "w-36"], ["w-24"], ["w-64", "w-28"]
   </section>
 
   <effect-days-schedule class="block">
-    {
-      /* Without the script these are links to all three visible days; the
-         script turns them into tabs. */
-    }
-    <div
-      class="sticky top-[var(--sticky-header-height)] z-40 border-y border-border bg-background/90 backdrop-blur-sm"
-    >
+    {/* Without the script these are links to all three visible days; the
+         script turns them into tabs. */}
+    <div class="sticky top-[var(--sticky-header-height)] z-40 border-y border-border bg-background/90 backdrop-blur-sm">
       <div class="mx-auto w-full max-w-295 px-4">
         <div data-tablist aria-label="Event day" class="flex gap-4 sm:gap-10">
-          {
-            DAYS.map((day) => (
-              <a
-                href={`#${day.id}`}
-                id={`tab-${day.id}`}
-                data-tab
-                aria-controls={day.id}
-                class="group relative flex flex-1 cursor-pointer flex-col items-start gap-0.5 py-3.5 text-left font-mono text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:text-foreground sm:flex-none sm:flex-row sm:items-baseline sm:gap-2"
-              >
-                {/* Phones break before "Day" so all three tabs stack the same way. */}
-                <span class="font-medium">
-                  {day.label.replace(/ Day$/, "")}
-                  <br class="sm:hidden" />
-                  <span class="hidden sm:inline"> </span>
-                  Day
-                </span>
-                <span class="text-sm text-muted-foreground">
-                  {day.weekday.slice(0, 3)} {day.date.split(" ")[1]}
-                </span>
-                <span
-                  aria-hidden="true"
-                  class="absolute right-0 -bottom-px left-0 hidden h-0.5 bg-foreground group-aria-selected:block"
-                />
-              </a>
-            ))
-          }
+          {DAYS.map((day) => (
+            <a
+              href={`#${day.id}`}
+              id={`tab-${day.id}`}
+              data-tab
+              aria-controls={day.id}
+              class="group relative flex flex-1 cursor-pointer flex-col items-start gap-0.5 py-3.5 text-left font-mono text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:text-foreground sm:flex-none sm:flex-row sm:items-baseline sm:gap-2"
+            >
+              {/* Phones break before "Day" so all three tabs stack the same way. */}
+              <span class="font-medium">
+                {day.label.replace(/ Day$/, "")}
+                <br class="sm:hidden" />
+                <span class="hidden sm:inline"> </span>
+                Day
+              </span>
+              <span class="text-sm text-muted-foreground">
+                {day.weekday.slice(0, 3)} {day.date.split(" ")[1]}
+              </span>
+              <span
+                aria-hidden="true"
+                class="absolute right-0 -bottom-px left-0 hidden h-0.5 bg-foreground group-aria-selected:block"
+              />
+            </a>
+          ))}
         </div>
       </div>
     </div>
 
-    {
-      DAYS.map((day) => {
-        const hasPeople = day.slots.some((slot) => slot.person)
-        const columns = hasPeople ? COLUMNS.people : COLUMNS.plain
-        return (
-          <section
-            id={day.id}
-            aria-labelledby={`tab-${day.id}`}
-            data-panel
-            data-iso={day.iso}
-            class="scroll-mt-[calc(var(--sticky-header-height)+3rem)] pt-12 pb-16 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground md:pt-16 md:pb-24"
-          >
-            <div class="mx-auto w-full max-w-295 px-4">
-              <div class="mb-8 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-                <h2 class="leading-tighter text-2xl font-bold text-foreground md:text-3xl">
-                  {day.label}
-                </h2>
-                <Eyebrow class="text-xs">
-                  {day.weekday}, {day.date}, 2026
-                  <span data-today hidden>
-                    {" "}
-                    · Today
-                  </span>
-                </Eyebrow>
-              </div>
-
-              <div class="relative border-t border-border lg:border-x">
-                <ol aria-hidden={day.comingSoon ? "true" : undefined}>
-                  <li
-                    aria-hidden="true"
-                    class:list={[
-                      "hidden items-center gap-4 border-b border-border bg-card px-4 py-3 sm:px-6 md:grid md:gap-x-8 lg:gap-x-12",
-                      columns,
-                    ]}
-                  >
-                    <span class={columnLabel}>Time</span>
-                    <span class={columnLabel}>Session</span>
-                    {hasPeople && <span class={columnLabel}>Speaker</span>}
-                    {hasPeople && <span class={columnLabel}>Company</span>}
-                  </li>
-                  {day.comingSoon
-                    ? day.comingSoon.map((time, row) => (
-                        <li
-                          class:list={[
-                            "grid items-center gap-y-2.5 border-b border-border px-4 py-6 sm:px-6 md:gap-x-8 md:py-8 lg:gap-x-12",
-                            columns,
-                          ]}
-                        >
-                          <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 md:flex-col md:items-start md:gap-y-1">
-                            <span class="font-mono text-sm whitespace-nowrap text-subtle-foreground tabular-nums">
-                              {time}
-                            </span>
-                            <span class="font-mono text-xs whitespace-nowrap text-subtle-foreground tabular-nums">
-                              {formatTime12(time)}
-                            </span>
-                          </div>
-                          <span class="flex min-w-0 flex-col gap-2.5">
-                            {PLACEHOLDER_BARS[row % PLACEHOLDER_BARS.length]!.map((width, line) => (
-                              <span
-                                class:list={[
-                                  "max-w-full",
-                                  line === 0 ? "h-2.5 bg-border" : "h-2 bg-border/60",
-                                  width,
-                                ]}
-                              />
-                            ))}
-                          </span>
-                        </li>
-                      ))
-                    : day.slots.map((_, slotIndex) => (
-                        <ScheduleRow
-                          day={day}
-                          index={slotIndex}
-                          columns={columns}
-                          hasPeople={hasPeople}
-                        />
-                      ))}
-                </ol>
-
-                {day.comingSoon && (
-                  <>
-                    <div class="absolute inset-0 bg-linear-to-b from-background/30 via-background/70 to-background" />
-                    <div class="absolute inset-0 flex items-center justify-center px-4">
-                      <div class="flex max-w-sm flex-col items-center border border-border bg-background px-6 py-7 text-center sm:px-8">
-                        <span class="flex size-10 items-center justify-center border border-border bg-card text-muted-foreground">
-                          <CalendarClock size={18} aria-hidden="true" />
-                        </span>
-                        <p class="mt-4 text-lg font-semibold text-foreground">
-                          Schedule coming soon
-                        </p>
-                        <a
-                          href="#conference"
-                          class="mt-5 font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground"
-                        >
-                          See Conference Day →
-                        </a>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
+    {DAYS.map((day) => {
+      const hasPeople = day.slots.some((slot) => slot.person)
+      const columns = hasPeople ? COLUMNS.people : COLUMNS.plain
+      return (
+        <section
+          id={day.id}
+          aria-labelledby={`tab-${day.id}`}
+          data-panel
+          data-iso={day.iso}
+          class="scroll-mt-[calc(var(--sticky-header-height)+3rem)] pt-12 pb-16 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground md:pt-16 md:pb-24"
+        >
+          <div class="mx-auto w-full max-w-295 px-4">
+            <div class="mb-8 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+              <h2 class="leading-tighter text-2xl font-bold text-foreground md:text-3xl">
+                {day.label}
+              </h2>
+              <Eyebrow class="text-xs">
+                {day.weekday}, {day.date}, 2026
+                <span data-today hidden>
+                  {" "}
+                  · Today
+                </span>
+              </Eyebrow>
             </div>
-          </section>
-        )
-      })
-    }
+
+            <div class="relative border-t border-border lg:border-x">
+              <ol aria-hidden={day.comingSoon ? "true" : undefined}>
+                <li
+                  aria-hidden="true"
+                  class:list={[
+                    "hidden items-center gap-4 border-b border-border bg-card px-4 py-3 sm:px-6 md:grid md:gap-x-8 lg:gap-x-12",
+                    columns,
+                  ]}
+                >
+                  <span class={columnLabel}>Time</span>
+                  <span class={columnLabel}>Session</span>
+                  {hasPeople && <span class={columnLabel}>Speaker</span>}
+                  {hasPeople && <span class={columnLabel}>Company</span>}
+                </li>
+                {day.comingSoon
+                  ? day.comingSoon.map((time, row) => (
+                      <li
+                        class:list={[
+                          "grid items-center gap-y-2.5 border-b border-border px-4 py-6 sm:px-6 md:gap-x-8 md:py-8 lg:gap-x-12",
+                          columns,
+                        ]}
+                      >
+                        <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 md:flex-col md:items-start md:gap-y-1">
+                          <span class="font-mono text-sm whitespace-nowrap text-subtle-foreground tabular-nums">
+                            {time}
+                          </span>
+                          <span class="font-mono text-xs whitespace-nowrap text-subtle-foreground tabular-nums">
+                            {formatTime12(time)}
+                          </span>
+                        </div>
+                        <span class="flex min-w-0 flex-col gap-2.5">
+                          {PLACEHOLDER_BARS[row % PLACEHOLDER_BARS.length]!.map((width, line) => (
+                            <span
+                              class:list={[
+                                "max-w-full",
+                                line === 0 ? "h-2.5 bg-border" : "h-2 bg-border/60",
+                                width,
+                              ]}
+                            />
+                          ))}
+                        </span>
+                      </li>
+                    ))
+                  : day.slots.map((_, slotIndex) => (
+                      <ScheduleRow
+                        day={day}
+                        index={slotIndex}
+                        columns={columns}
+                        hasPeople={hasPeople}
+                      />
+                    ))}
+              </ol>
+
+              {day.comingSoon && (
+                <>
+                  <div class="absolute inset-0 bg-linear-to-b from-background/30 via-background/70 to-background" />
+                  <div class="absolute inset-0 flex items-center justify-center px-4">
+                    <div class="flex max-w-sm flex-col items-center border border-border bg-background px-6 py-7 text-center sm:px-8">
+                      <span class="flex size-10 items-center justify-center border border-border bg-card text-muted-foreground">
+                        <CalendarClock size={18} aria-hidden="true" />
+                      </span>
+                      <p class="mt-4 text-lg font-semibold text-foreground">Schedule coming soon</p>
+                      <a
+                        href="#conference"
+                        class="mt-5 font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground"
+                      >
+                        See Conference Day →
+                      </a>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+      )
+    })}
   </effect-days-schedule>
 
   <SectionDivider />

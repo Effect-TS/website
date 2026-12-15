@@ -5,7 +5,7 @@ import { ChevronRightIcon } from "lucide-react"
 import { useMemo, useState } from "react"
 import { cn } from "@/lib/utils"
 import { selectedSpanAtom } from "../../atoms/devtools"
-import { Event, Span } from "../../domain/devtools"
+import type { Event, Span } from "../../domain/devtools"
 import { formatDuration } from "./utils"
 
 export function TraceDetails({ span }: { readonly span: Span }) {

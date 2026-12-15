@@ -3,8 +3,14 @@ import * as Layer from "effect/Layer"
 import * as Atom from "effect/reactivity/Atom"
 import type { ExampleDefinition } from "@/features/visual-effect/model/example-definition"
 import type { SoundSettings } from "@/features/visual-effect/model/sound"
-import { SoundManager } from "@/features/visual-effect/runtime/SoundManager"
-import { VisualEffectManager } from "@/features/visual-effect/runtime/VisualEffectManager"
+import {
+  SoundManager,
+  layer as layerSoundManager,
+} from "@/features/visual-effect/runtime/SoundManager"
+import {
+  VisualEffectManager,
+  layer as layerVisualEffectManager,
+} from "@/features/visual-effect/runtime/VisualEffectManager"
 import { isSoundEnabled } from "@/lib/sound-preference"
 import {
   prefersReducedMotionAtom,
@@ -20,8 +26,8 @@ export {
 // Visual Effect Atom Runtime
 // =============================================================================
 
-const VisualEffectsLayer = VisualEffectManager.layer.pipe(
-  Layer.provideMerge(SoundManager.layer),
+const VisualEffectsLayer = layerVisualEffectManager.pipe(
+  Layer.provideMerge(layerSoundManager),
 )
 
 export const visualEffectsRuntime = Atom.runtime(VisualEffectsLayer)

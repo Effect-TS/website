@@ -97,8 +97,8 @@ interface FenceMarker {
  */
 export function splitFenceSegments(source: string): Array<Segment> {
   const segments: Array<Segment> = []
-  let prose: string[] = []
-  let fence: { marker: FenceMarker; lines: string[] } | undefined
+  let prose: Array<string> = []
+  let fence: { marker: FenceMarker; lines: Array<string> } | undefined
 
   const flushProse = () => {
     if (prose.length > 0) {

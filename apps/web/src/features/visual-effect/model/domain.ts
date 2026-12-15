@@ -1,9 +1,9 @@
 import type * as React from "react"
 import * as Data from "effect/Data"
-import * as DateTime from "effect/DateTime"
-import * as Duration from "effect/Duration"
+import type * as DateTime from "effect/DateTime"
+import type * as Duration from "effect/Duration"
 import { constFalse, constTrue } from "effect/Function"
-import * as Option from "effect/Option"
+import type * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 
 const RenderableResultSymbol = Symbol.for("renderable-result")

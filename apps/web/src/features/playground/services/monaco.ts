@@ -7,7 +7,7 @@ import * as Stream from "effect/Stream"
 import type { ModelSnapshot } from "./file-sync"
 import { ChromeDevTools, Dracula } from "./monaco/themes"
 
-type MonacoApi = typeof import("@effect/monaco-editor")
+type MonacoApi = typeof monaco
 
 // Monaco embeds TypeScript 5.6, whose worker protocol is independent of the
 // TypeScript version used to compile this application.
@@ -71,7 +71,7 @@ export class Monaco extends Context.Service<Monaco>()("app/Monaco", {
       module: 199 as any, // ModuleKind.NodeNext
       moduleResolution: 99 as any, // ModuleResolutionKind.NodeNext
       strict: true,
-      target: 99, // ScriptTarget.ESNext
+      target: monaco.languages.typescript.ScriptTarget.ESNext,
     })
 
     monaco.editor.defineTheme("chrome-devtools", ChromeDevTools)
@@ -196,9 +196,9 @@ export class Monaco extends Context.Service<Monaco>()("app/Monaco", {
       createEditor,
     } as const
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(Monaco, Monaco.make)
 
 function setupCompletionItemProviders(monaco: MonacoApi) {
   const previousRegistrationProvider =

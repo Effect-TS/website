@@ -20,7 +20,7 @@ export interface TrainingOutcome {
 export interface PartnerTraining {
   title: string
   description: string
-  topics: TrainingOutcome[]
+  topics: Array<TrainingOutcome>
   cta: { label: string; href: string }
 }
 
@@ -63,15 +63,15 @@ export interface Partner {
   tagline?: string
   ctaPrimary?: PartnerCTA
   ctaSecondary?: PartnerCTA
-  stats?: PartnerStat[]
-  testimonials?: PartnerTestimonial[]
-  services?: PartnerService[]
+  stats?: Array<PartnerStat>
+  testimonials?: Array<PartnerTestimonial>
+  services?: Array<PartnerService>
   training?: PartnerTraining
-  differentiators?: PartnerDifferentiator[]
-  faqs?: PartnerFAQ[]
+  differentiators?: Array<PartnerDifferentiator>
+  faqs?: Array<PartnerFAQ>
 }
 
-export const PARTNERS: Partner[] = [
+export const PARTNERS: Array<Partner> = [
   {
     id: "ziverge",
     name: "Ziverge",

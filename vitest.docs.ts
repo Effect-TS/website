@@ -34,6 +34,8 @@ const stripDoctestSnippetTypes: Plugin = {
 export default defineConfig({
   plugins: [stripDoctestSnippetTypes, Doctest.plugin()],
   test: {
+    // DateTime examples construct local dates in Italy and assert their UTC values.
+    env: { TZ: "Europe/Rome" },
     passWithNoTests: false,
     testTimeout: 30_000,
     include: [],

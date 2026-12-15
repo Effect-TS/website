@@ -61,7 +61,7 @@ const makeClient = () => {
       Effect.gen(function* () {
         const store = stores.get(id)
         if (store === undefined) {
-          return yield* Effect.fail(notFound("update store"))
+          return yield* notFound("update store")
         }
         const updated: Store = {
           ...store,

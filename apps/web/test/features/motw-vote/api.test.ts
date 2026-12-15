@@ -11,10 +11,10 @@ import {
 } from "../../../src/features/motw-vote/catalog.ts"
 import { MotwVoteLive } from "../../../src/features/motw-vote/server.ts"
 import {
-  ClientRateLimit,
   Turnstile,
+  layerClientRateLimit,
 } from "../../../src/features/motw-vote/guards.ts"
-import { VoteStore } from "../../../src/features/motw-vote/vote-store.ts"
+import { layerMemory } from "../../../src/features/motw-vote/vote-store.ts"
 
 const decodeRefusal = Schema.decodeUnknownSync(
   Schema.Struct({ reason: Schema.String }),
@@ -31,7 +31,7 @@ let statuses: Record<string, ModuleStatus> = {
 // Cloudflare counts per key. This double allows 20 calls for each.
 const rateLimit = (limit: number) => {
   const counts = new Map<string, number>()
-  return ClientRateLimit.layer({
+  return layerClientRateLimit({
     limit: async ({ key }) => {
       const count = (counts.get(key) ?? 0) + 1
       counts.set(key, count)
@@ -43,7 +43,7 @@ const rateLimit = (limit: number) => {
 const dependencies = () =>
   Layer.mergeAll(
     rateLimit(20),
-    VoteStore.layerMemory,
+    layerMemory,
     Layer.succeed(ModuleCatalog, {
       status: (id) => Effect.succeed(statuses[id] ?? "unknown"),
     }),

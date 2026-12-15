@@ -1,0 +1,57 @@
+name: Publish historical API reference
+run-name: Archive API reference ${{ inputs.release }} from ${{ inputs.snapshot }}
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: Published API snapshot tag
+        type: string
+        required: true
+      release:
+        description: Exact Effect version in the snapshot
+        type: string
+        required: true
+permissions:
+  contents: read
+# Shares publish.yml's group, so archives and snapshots publish one at a time.
+# queue: max lets up to 100 runs wait, in the order they joined the queue;
+# see .github/actionlint.yaml.
+concurrency:
+  group: publish-api-reference
+  cancel-in-progress: false
+  queue: max
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      # Restores the exact snapshot and compiles it. The dataset feeds only the
+      # historical render, never the current website or search index.
+      - name: Prepare API reference
+        id: api
+        uses: ./.github/actions/prepare-api
+        with:
+          mode: archive
+          snapshot: ${{ inputs.snapshot }}
+      - name: Render and verify archive
+        env:
+          API_REFERENCE_RELEASE: ${{ inputs.release }}
+          API_REFERENCE_DATASET: ${{ steps.api.outputs.dataset }}
+          PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
+          PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
+        run: |
+          test -n "$API_REFERENCE_RELEASE"
+          test -n "$API_REFERENCE_DATASET"
+          vp -C apps/web exec astro build --root api-renderer
+      - name: Publish verified archive
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          API_REFERENCE_BUCKET: ${{ vars.API_REFERENCE_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          API_REFERENCE_RELEASE: ${{ inputs.release }}
+        run: vp exec api-reference publish-render --data apps/web/dist-api --version "v${API_REFERENCE_RELEASE%%.*}"

@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { Directory, File, FileTree as Tree } from "../../domain/workspace"
+import type { Directory, File, FileTree as Tree } from "../../domain/workspace"
 import { DirectoryNode } from "./directory-node"
 import { FileNode } from "./file-node"
 

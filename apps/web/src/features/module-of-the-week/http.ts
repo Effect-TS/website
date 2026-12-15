@@ -4,10 +4,10 @@ import * as ManagedRuntime from "effect/ManagedRuntime"
 import * as Option from "effect/Option"
 import * as AstroContent from "./astro-content"
 import type { ModuleContentError } from "./domain"
-import { Modules } from "./service"
+import { Modules, layer as layerModules } from "./service"
 
 const runtime = ManagedRuntime.make(
-  Modules.layer.pipe(Layer.provide(AstroContent.layer)),
+  layerModules.pipe(Layer.provide(AstroContent.layer)),
 )
 
 const run = <A>(

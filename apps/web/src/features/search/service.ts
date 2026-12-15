@@ -244,16 +244,16 @@ export class Search extends Context.Service<Search>()("app/Search", {
       search,
     } as const
   }),
-}) {
-  static layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          MXBAI_API_KEY: getSecret("MXBAI_API_KEY"),
-          MXBAI_VECTOR_STORE_ID: getSecret("MXBAI_VECTOR_STORE_ID"),
-          MXBAI_OVERLAY_STORE_ID: getSecret("MXBAI_OVERLAY_STORE_ID"),
-        }),
-      ),
+}) {}
+
+export const layer = Layer.effect(Search, Search.make).pipe(
+  Layer.provide(
+    ConfigProvider.layer(
+      ConfigProvider.fromUnknown({
+        MXBAI_API_KEY: getSecret("MXBAI_API_KEY"),
+        MXBAI_VECTOR_STORE_ID: getSecret("MXBAI_VECTOR_STORE_ID"),
+        MXBAI_OVERLAY_STORE_ID: getSecret("MXBAI_OVERLAY_STORE_ID"),
+      }),
     ),
-  )
-}
+  ),
+)

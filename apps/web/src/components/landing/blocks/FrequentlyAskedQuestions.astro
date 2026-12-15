@@ -4,7 +4,7 @@ interface FaqItem {
   answer: string
 }
 
-const FAQS: FaqItem[] = [
+const FAQS: Array<FaqItem> = [
   {
     question: "Why is the syntax different from typical TypeScript?",
     answer: `<p>Effect's syntax may feel unfamiliar at first: <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-sm text-foreground">yield*</code>, <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-sm text-foreground">Effect.gen</code>, <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-sm text-foreground">TaggedError</code> … But that's because it's doing something TypeScript can't do on its own.</p><p class="mt-4">That "weirdness" unlocks:</p><ul class="my-0 mt-2 list-disc space-y-1 pl-5"><li>Typed, composable errors.</li><li>Dependency injection with no globals.</li><li>Interruptible workflows.</li><li>Business logic you can reason about, reuse, and test in isolation.</li></ul>`,
@@ -33,39 +33,37 @@ const FAQS: FaqItem[] = [
 ---
 
 <div class="space-y-4">
-  {
-    FAQS.map(({ question, answer }) => (
-      <details class="faq-item group rounded-md border border-border-strong hover:border-subtle-foreground hover:bg-card">
-        <summary class="flex cursor-pointer list-none items-center justify-between bg-transparent px-5 py-4 text-base leading-snug font-medium text-prose-foreground hover:bg-transparent hover:text-foreground">
-          {question}
-          <span class="ml-2 flex h-6 w-6 shrink-0 items-center justify-center bg-muted text-muted-foreground transition-all duration-200 group-hover:bg-border-strong">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="transition-transform duration-200 group-open:rotate-180"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </span>
-        </summary>
-        <div class="faq-panel grid transition-[grid-template-rows] duration-200 ease-out [grid-template-rows:0fr] group-open:[grid-template-rows:1fr]">
-          <div class="overflow-hidden">
-            <div
-              class="px-5 pt-0 pb-5 text-[15px] leading-relaxed text-muted-foreground [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4"
-              set:html={answer}
-            />
-          </div>
+  {FAQS.map(({ question, answer }) => (
+    <details class="faq-item group rounded-md border border-border-strong hover:border-subtle-foreground hover:bg-card">
+      <summary class="flex cursor-pointer list-none items-center justify-between bg-transparent px-5 py-4 text-base leading-snug font-medium text-prose-foreground hover:bg-transparent hover:text-foreground">
+        {question}
+        <span class="ml-2 flex h-6 w-6 shrink-0 items-center justify-center bg-muted text-muted-foreground transition-all duration-200 group-hover:bg-border-strong">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="transition-transform duration-200 group-open:rotate-180"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </span>
+      </summary>
+      <div class="faq-panel grid transition-[grid-template-rows] duration-200 ease-out [grid-template-rows:0fr] group-open:[grid-template-rows:1fr]">
+        <div class="overflow-hidden">
+          <div
+            class="px-5 pt-0 pb-5 text-[15px] leading-relaxed text-muted-foreground [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4"
+            set:html={answer}
+          />
         </div>
-      </details>
-    ))
-  }
+      </div>
+    </details>
+  ))}
 </div>
 
 <style>

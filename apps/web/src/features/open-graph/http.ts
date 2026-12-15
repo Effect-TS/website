@@ -47,10 +47,10 @@ export const layer = Effect.gen(function* () {
           },
         })
       },
-      Effect.catchTag("MetadataNotFound", () =>
-        Effect.succeed(notFoundResponse),
-      ),
-      Effect.catchTag("OpenGraphError", reportInternalError),
+      Effect.catchTags({
+        MetadataNotFound: () => Effect.succeed(notFoundResponse),
+        OpenGraphError: reportInternalError,
+      }),
     ),
   )
 }).pipe(Layer.unwrap, Layer.provide(OpenGraphGenerator.layer))

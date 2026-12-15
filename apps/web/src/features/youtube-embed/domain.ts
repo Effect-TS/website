@@ -19,30 +19,33 @@ export interface YouTubeVideoChapter {
 // Embed Command
 //==============================================================================
 
-export class PlayVideoCommand extends Schema.Class<PlayVideoCommand>(
-  "PlayVideoCommand",
-)({
+export class PlayVideoCommand extends Schema.Class<
+  PlayVideoCommand,
+  { readonly brand: unique symbol }
+>("PlayVideoCommand")({
   event: Schema.tag("command"),
   func: Schema.tag("playVideo"),
   id: Schema.tag(1),
 }) {}
 
-export class PauseVideoCommand extends Schema.Class<PauseVideoCommand>(
-  "PauseVideoCommand",
-)({
+export class PauseVideoCommand extends Schema.Class<
+  PauseVideoCommand,
+  { readonly brand: unique symbol }
+>("PauseVideoCommand")({
   event: Schema.tag("command"),
   func: Schema.tag("pauseVideo"),
   id: Schema.tag(1),
 }) {}
 
-export class SeekToCommand extends Schema.Class<SeekToCommand>("SeekToCommand")(
-  {
-    event: Schema.tag("command"),
-    func: Schema.tag("seekTo"),
-    args: Schema.Tuple([Schema.Number, Schema.Boolean]),
-    id: Schema.tag(1),
-  },
-) {}
+export class SeekToCommand extends Schema.Class<
+  SeekToCommand,
+  { readonly brand: unique symbol }
+>("SeekToCommand")({
+  event: Schema.tag("command"),
+  func: Schema.tag("seekTo"),
+  args: Schema.Tuple([Schema.Finite, Schema.Boolean]),
+  id: Schema.tag(1),
+}) {}
 
 export const EmbedCommand = Schema.Union([
   PlayVideoCommand,
@@ -137,37 +140,39 @@ export const VideoDataPatch = Schema.Struct({
 export const PlayerInfoPatch = Schema.Struct({
   apiInterface: Schema.optional(Schema.Array(Schema.String)),
   availableQualityLevels: Schema.optional(Schema.Array(Schema.String)),
-  currentTime: Schema.optional(Schema.Number),
-  currentTimeLastUpdated_: Schema.optional(Schema.Number),
-  duration: Schema.optional(Schema.Number),
+  currentTime: Schema.optional(Schema.Finite),
+  currentTimeLastUpdated_: Schema.optional(Schema.Finite),
+  duration: Schema.optional(Schema.Finite),
   muted: Schema.optional(Schema.Boolean),
   playbackQuality: Schema.optional(Schema.String),
-  playbackRate: Schema.optional(Schema.Number),
+  playbackRate: Schema.optional(Schema.Finite),
   playerState: Schema.optional(PlayerStateCode),
   translationLanguages: Schema.optional(Schema.Array(Schema.String)),
   videoData: Schema.optional(VideoDataPatch),
-  videoLoadedFraction: Schema.optional(Schema.NullOr(Schema.Number)),
+  videoLoadedFraction: Schema.optional(Schema.NullOr(Schema.Finite)),
   videoUrl: Schema.optional(Schema.String),
-  volume: Schema.optional(Schema.Number),
+  volume: Schema.optional(Schema.Finite),
 })
 export type PlayerInfoPatch = typeof PlayerInfoPatch.Type
 
 export const EventEnvelope = {
   channel: Schema.optional(Schema.Literal("widget")),
-  id: Schema.optional(Schema.Number),
+  id: Schema.optional(Schema.Finite),
 } as const
 
-export class YouTubeInitialDeliveryEvent extends Schema.Class<YouTubeInitialDeliveryEvent>(
-  "YouTubeInitialDeliveryEvent",
-)({
+export class YouTubeInitialDeliveryEvent extends Schema.Class<
+  YouTubeInitialDeliveryEvent,
+  { readonly brand: unique symbol }
+>("YouTubeInitialDeliveryEvent")({
   ...EventEnvelope,
   event: Schema.Literal("initialDelivery"),
   info: PlayerInfoPatch,
 }) {}
 
-export class YouTubeInfoDeliveryEvent extends Schema.Class<YouTubeInfoDeliveryEvent>(
-  "YouTubeInfoDeliveryEvent",
-)({
+export class YouTubeInfoDeliveryEvent extends Schema.Class<
+  YouTubeInfoDeliveryEvent,
+  { readonly brand: unique symbol }
+>("YouTubeInfoDeliveryEvent")({
   ...EventEnvelope,
   event: Schema.Literal("infoDelivery"),
   info: PlayerInfoPatch,
@@ -179,9 +184,10 @@ export const VideoReceiver = Schema.Struct({
 })
 export type VideoReceiver = typeof VideoReceiver.Type
 
-export class YouTubeApiInfoDeliveryEvent extends Schema.Class<YouTubeApiInfoDeliveryEvent>(
-  "YouTubeApiInfoDeliveryEvent",
-)({
+export class YouTubeApiInfoDeliveryEvent extends Schema.Class<
+  YouTubeApiInfoDeliveryEvent,
+  { readonly brand: unique symbol }
+>("YouTubeApiInfoDeliveryEvent")({
   ...EventEnvelope,
   event: Schema.Literal("apiInfoDelivery"),
   info: Schema.Struct({
@@ -204,24 +210,27 @@ export class YouTubeApiInfoDeliveryEvent extends Schema.Class<YouTubeApiInfoDeli
   }),
 }) {}
 
-export class YouTubeReadyEvent extends Schema.Class<YouTubeReadyEvent>(
-  "YouTubeReadyEvent",
-)({
+export class YouTubeReadyEvent extends Schema.Class<
+  YouTubeReadyEvent,
+  { readonly brand: unique symbol }
+>("YouTubeReadyEvent")({
   ...EventEnvelope,
   event: Schema.Literal("onReady"),
 }) {}
 
-export class YouTubeStateChangeEvent extends Schema.Class<YouTubeStateChangeEvent>(
-  "YouTubeStateChangeEvent",
-)({
+export class YouTubeStateChangeEvent extends Schema.Class<
+  YouTubeStateChangeEvent,
+  { readonly brand: unique symbol }
+>("YouTubeStateChangeEvent")({
   ...EventEnvelope,
   event: Schema.Literal("onStateChange"),
   info: PlayerStateCode,
 }) {}
 
-export class YouTubeErrorEvent extends Schema.Class<YouTubeErrorEvent>(
-  "YouTubeErrorEvent",
-)({
+export class YouTubeErrorEvent extends Schema.Class<
+  YouTubeErrorEvent,
+  { readonly brand: unique symbol }
+>("YouTubeErrorEvent")({
   ...EventEnvelope,
   event: Schema.Literal("onError"),
   info: ErrorCode,

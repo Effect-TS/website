@@ -36,25 +36,23 @@ const sections = [
     horizontal ? "scrollbar-hide overflow-x-auto px-4 py-2" : "flex-col",
   ]}
 >
-  {
-    sections.map(({ key, label, href, Icon }) => (
-      <li class="shrink-0">
-        <SidebarLink
-          href={href}
-          active={key === section}
-          class={cn(
-            "flex items-center gap-2.5 text-sm font-medium",
-            horizontal ? "px-2.5 py-1.5" : "-mx-2 px-2 py-2",
-          )}
-        >
-          {/* Labels alone fit a phone-width tab row; the icons do not. */}
-          <Icon
-            class:list={["size-4 shrink-0", horizontal && "hidden sm:block"]}
-            aria-hidden="true"
-          />
-          {label}
-        </SidebarLink>
-      </li>
-    ))
-  }
+  {sections.map(({ key, label, href, Icon }) => (
+    <li class="shrink-0">
+      <SidebarLink
+        href={href}
+        active={key === section}
+        class={cn(
+          "flex items-center gap-2.5 text-sm font-medium",
+          horizontal ? "px-2.5 py-1.5" : "-mx-2 px-2 py-2",
+        )}
+      >
+        {/* Labels alone fit a phone-width tab row; the icons do not. */}
+        <Icon
+          class:list={["size-4 shrink-0", horizontal && "hidden sm:block"]}
+          aria-hidden="true"
+        />
+        {label}
+      </SidebarLink>
+    </li>
+  ))}
 </ul>

@@ -14,7 +14,7 @@ import {
 
 export const SearchMetadata = DocumentationStagedSearchMetadata
 export { SearchSection }
-export type SearchMetadata = typeof DocumentationStagedSearchMetadata.Type
+export type SearchMetadata = DocumentationStagedSearchMetadata
 
 const Frontmatter = Schema.Struct({
   title: Schema.String,

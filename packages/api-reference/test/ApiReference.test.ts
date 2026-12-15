@@ -1,11 +1,11 @@
-import { TypeDocProjectReflection } from "@website/domain/ApiReference"
+import * as TypeDoc from "../src/TypeDoc.ts"
 import * as Schema from "effect/Schema"
 import { assert, test } from "vite-plus/test"
 import { ReflectionKind } from "typedoc"
-import { ApiReference } from "../src/ApiReference.ts"
+import * as ApiReference from "../src/ApiReference.ts"
 
 test("renders GFM module comments without empty table rows", () => {
-  const reflection = Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     id: 1,
     name: "effect/Number",
@@ -113,7 +113,7 @@ test("renders GFM module comments without empty table rows", () => {
 })
 
 test("surfaces @stability from module and declaration comments", () => {
-  const reflection = Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     id: 1,
     name: "effect/http/HttpClient",
@@ -181,7 +181,7 @@ test("surfaces @stability from module and declaration comments", () => {
 })
 
 test("extracts module, declaration, and signature examples without losing prose", () => {
-  const reflection = Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     id: 1,
     name: "effect/Example",
@@ -292,7 +292,7 @@ test("extracts module, declaration, and signature examples without losing prose"
   const fromSignature = declarations.find(
     (declaration) => declaration.name === "fromSignature",
   )
-  assert.equal(fromSignature?.examples[0]?.ownerId, 4)
+  assert.equal(fromSignature?.examples[0]?.ownerName, "fromSignature")
   assert.equal(fromSignature?.examples[0]?.title, "Signature")
 
   const unsupported = declarations.find(
@@ -304,7 +304,7 @@ test("extracts module, declaration, and signature examples without losing prose"
 })
 
 test("renders TypeDoc inline links with their intended semantics", () => {
-  const reflection = Schema.decodeUnknownSync(TypeDocProjectReflection)({
+  const reflection = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
     schemaVersion: "2.0",
     id: 1,
     name: "effect/Links",
@@ -390,14 +390,19 @@ test("renders TypeDoc inline links with their intended semantics", () => {
     ],
   })
 
+  let lookups = 0
   const view = ApiReference.moduleView(reflection, {
     moduleHref: (modulePath) => `/docs/v4/api/effect/${modulePath}`,
     modulePath: "Links",
-    resolveSymbolHref: (target) =>
-      target.packageName === "effect" && target.packagePath === "src/Effect.ts"
+    resolveSymbolHref: (target) => {
+      lookups++
+      return target.packageName === "effect" &&
+        target.packagePath === "src/Effect.ts"
         ? "/docs/v4/api/effect/Effect"
-        : undefined,
+        : undefined
+    },
   })
+  assert.equal(lookups, 1)
   const source = view.groups
     .flatMap((group) => group.declarations)
     .find((declaration) => declaration.name === "source")
@@ -421,4 +426,42 @@ test("renders TypeDoc inline links with their intended semantics", () => {
   )
   assert.match(source?.commentMarkdown ?? "", /\[target\]/)
   assert.match(source?.commentMarkdown ?? "", /#### See/)
+})
+
+test("shares one ID namespace across categories and same-name declarations", () => {
+  const node = { flags: {}, variant: "declaration", name: "Example" }
+  const children = ["api interface", "API interface", "a b", "a-b"].map(
+    (category, i) => ({
+      ...node,
+      id: i + 3,
+      kind: i === 0 ? ReflectionKind.TypeAlias : ReflectionKind.Variable,
+      name: ["x", "x", "category-a-b", "x-type"][i],
+      comment: {
+        summary: [],
+        blockTags: [
+          { tag: "@category", content: [{ kind: "text", text: category }] },
+        ],
+      },
+    }),
+  )
+  const project = Schema.decodeUnknownSync(TypeDoc.ProjectReflection)({
+    ...node,
+    id: 1,
+    schemaVersion: "2.0",
+    variant: "project",
+    kind: ReflectionKind.Project,
+    children: [{ ...node, id: 2, kind: ReflectionKind.Module, children }],
+  })
+  const { groups } = ApiReference.moduleView(project)
+  assert.equal(groups.length, 3)
+  assert.equal(
+    groups.find((g) => g.name === "API Interface")?.declarations.length,
+    2,
+  )
+  const ids = groups.flatMap((g) => [
+    g.slug,
+    ...g.declarations.map((d) => d.anchor),
+  ])
+  assert.equal(new Set(ids).size, 7)
+  assert.include(ids, "x-type-2")
 })

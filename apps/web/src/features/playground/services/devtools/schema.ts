@@ -181,7 +181,7 @@ const metric = <Type extends string, State extends Schema.Top>(
 export const Counter = metric(
   "Counter",
   Schema.Struct({
-    count: Schema.Union([Schema.Number, Schema.BigInt]),
+    count: Schema.Union([Schema.Finite, Schema.BigInt]),
     incremental: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(true)),
     ),
@@ -192,7 +192,7 @@ export type Counter = Schema.Schema.Type<typeof Counter>
 export const Frequency = metric(
   "Frequency",
   Schema.Struct({
-    occurrences: Schema.ReadonlyMap(Schema.String, Schema.Number),
+    occurrences: Schema.ReadonlyMap(Schema.String, Schema.Finite),
   }),
 )
 export type Frequency = Schema.Schema.Type<typeof Frequency>
@@ -200,13 +200,14 @@ export type Frequency = Schema.Schema.Type<typeof Frequency>
 export const Gauge = metric(
   "Gauge",
   Schema.Struct({
-    value: Schema.Union([Schema.Number, Schema.BigInt]),
+    value: Schema.Union([Schema.Finite, Schema.BigInt]),
   }),
 )
 export type Gauge = Schema.Schema.Type<typeof Gauge>
 
-const NumberOrInfinity = Schema.NullOr(Schema.Number).pipe(
+const NumberOrInfinity = Schema.NullOr(Schema.Finite).pipe(
   Schema.decodeTo(
+    // oxlint-disable-next-line effecttsgo/schema-number -- The last histogram bucket has an infinite upper bound.
     Schema.Number,
     SchemaTransformation.transform({
       decode: (i) => (i === null ? Number.POSITIVE_INFINITY : i),
@@ -218,11 +219,11 @@ const NumberOrInfinity = Schema.NullOr(Schema.Number).pipe(
 export const Histogram = metric(
   "Histogram",
   Schema.Struct({
-    buckets: Schema.Array(Schema.Tuple([NumberOrInfinity, Schema.Number])),
-    count: Schema.Number,
-    min: Schema.Number,
-    max: Schema.Number,
-    sum: Schema.Number,
+    buckets: Schema.Array(Schema.Tuple([NumberOrInfinity, Schema.Finite])),
+    count: Schema.Finite,
+    min: Schema.Finite,
+    max: Schema.Finite,
+    sum: Schema.Finite,
   }),
 )
 export type Histogram = Schema.Schema.Type<typeof Histogram>
@@ -231,12 +232,12 @@ export const Summary = metric(
   "Summary",
   Schema.Struct({
     quantiles: Schema.Array(
-      Schema.Tuple([Schema.Number, Schema.UndefinedOr(Schema.Number)]),
+      Schema.Tuple([Schema.Finite, Schema.UndefinedOr(Schema.Finite)]),
     ),
-    count: Schema.Number,
-    min: Schema.Number,
-    max: Schema.Number,
-    sum: Schema.Number,
+    count: Schema.Finite,
+    min: Schema.Finite,
+    max: Schema.Finite,
+    sum: Schema.Finite,
   }),
 )
 export type Summary = Schema.Schema.Type<typeof Summary>

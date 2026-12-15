@@ -1,15 +1,28 @@
 name: Check
+run-name: >-
+  Check ${{ github.event_name == 'pull_request'
+  && format('#{0}: {1}', github.event.pull_request.number, github.event.pull_request.title)
+  || format('{0} at {1}', github.ref_name, github.sha) }}
 
+# Runs on pull requests and on demand. Pushes to main run it through
+# production.yml, which calls it with the exact revision it is about to deploy
+# and deploys only when both jobs pass.
 on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      website_ref:
+        description: Full commit SHA to check out and check
+        required: true
+        type: string
 
+# A new push cancels a pull request's run. Every other run, including a call
+# from a deployment, gets its own group so nothing cancels or displaces it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
@@ -22,9 +35,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.website_ref }}
       - name: Install dependencies
         uses: ./.github/actions/setup
       - run: vp run check
+      - name: Lint workflows
+        run: vp run lint:workflows
 
   test:
     name: Test
@@ -34,6 +51,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.website_ref }}
       - name: Install dependencies
         uses: ./.github/actions/setup
       - run: vp test

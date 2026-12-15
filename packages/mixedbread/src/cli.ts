@@ -13,9 +13,8 @@ import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as GlobalFlag from "effect/cli/GlobalFlag"
 import { InvalidStoreError } from "./Error.ts"
-import { Mixedbread } from "./Mixedbread.ts"
-import * as Preview from "./Preview.ts"
-import { SearchChanges } from "./SearchChanges.ts"
+import { Mixedbread, layer as layerMixedbread } from "./Mixedbread.ts"
+import { SearchChanges, layer as layerSearchChanges } from "./SearchChanges.ts"
 
 const pullRequest = Flag.Int("pr").pipe(
   Flag.withDescription("Pull request number that identifies the preview store"),
@@ -70,7 +69,7 @@ const syncCommand = Command.make("sync", {
       }),
     }),
   ),
-  Command.provide(Mixedbread.layer),
+  Command.provide(layerMixedbread),
 )
 
 const deleteCommand = Command.make("delete-preview", {
@@ -80,7 +79,7 @@ const deleteCommand = Command.make("delete-preview", {
   Command.withHandler(({ pullRequest }) =>
     Mixedbread.use((mixedbread) => mixedbread.deleteStore({ pullRequest })),
   ),
-  Command.provide(Mixedbread.layer),
+  Command.provide(layerMixedbread),
 )
 
 const searchChangesCommand = Command.make("search-changes", {
@@ -95,15 +94,17 @@ const searchChangesCommand = Command.make("search-changes", {
       searchChanges.between(base, head),
     ).pipe(Effect.flatMap((changed) => Console.log(String(changed)))),
   ),
-  Command.provide(SearchChanges.layer),
+  Command.provide(layerSearchChanges),
 )
 
-const previewStageCommand = Command.make("preview-stage", {
-  pullRequest,
-}).pipe(
-  Command.withDescription("Compute a validated Alchemy preview stage"),
+// main's pull_request_target workflow still asks Mixedbread for the stage.
+const previewStageCommand = Command.make("preview-stage", { pullRequest }).pipe(
   Command.withHandler(({ pullRequest }) =>
-    Preview.stage(pullRequest).pipe(Effect.flatMap(Console.log)),
+    Number.isSafeInteger(pullRequest) && pullRequest > 0
+      ? Console.log(`pr-${pullRequest}`)
+      : Effect.fail(
+          new InvalidStoreError({ message: "Invalid pull request number" }),
+        ),
   ),
 )
 

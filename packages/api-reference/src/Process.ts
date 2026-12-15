@@ -133,6 +133,6 @@ export class CommandRunner extends Context.Service<
 
     return { execute, inherit, run }
   }),
-}) {
-  static readonly layer = Layer.effect(this, this.make)
-}
+}) {}
+
+export const layer = Layer.effect(CommandRunner, CommandRunner.make)

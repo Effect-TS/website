@@ -1,4 +1,5 @@
-import MixedbreadClient, { ConflictError } from "@mixedbread/sdk"
+import type MixedbreadClient from "@mixedbread/sdk"
+import { ConflictError } from "@mixedbread/sdk"
 import * as Data from "effect/Data"
 
 export class FailedToDeleteError extends Data.TaggedError(

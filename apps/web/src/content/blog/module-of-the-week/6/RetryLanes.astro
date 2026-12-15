@@ -105,9 +105,11 @@ const at = (t: number, lane: number, end = t) =>
   class="rl6 st"
   data-rl6-visual
   data-keys={keys || undefined}
-  aria-label={keys
-    ? "Step-by-step timeline with lanes for Slack, our webhook, and the database. Sebastian posts in Slack, and Slack sends his message to the webhook, then waits up to three seconds for a reply. The webhook starts saving the message, and the save is slow. After three seconds with no reply, Slack sends the same message again. It has the same key as the first, so it's a duplicate and isn't saved. When the first save finishes, the webhook replies to both. The first reply is too late, but the reply to the copy reaches Slack in time, and the database has one row."
-    : "Step-by-step timeline with lanes for Slack, our webhook, and two rows in the database. Sebastian posts in Slack, and Slack sends his message to the webhook, then waits up to three seconds for a reply. The webhook starts saving the message, and only replies once it's saved. The save is slow, so after three seconds with no reply, Slack sends the same message again. The first save finishes, and the reply reaches Slack too late. Then the copy is saved and its reply reaches Slack in time, so the database has the message twice."}
+  aria-label={
+    keys
+      ? "Step-by-step timeline with lanes for Slack, our webhook, and the database. Sebastian posts in Slack, and Slack sends his message to the webhook, then waits up to three seconds for a reply. The webhook starts saving the message, and the save is slow. After three seconds with no reply, Slack sends the same message again. It has the same key as the first, so it's a duplicate and isn't saved. When the first save finishes, the webhook replies to both. The first reply is too late, but the reply to the copy reaches Slack in time, and the database has one row."
+      : "Step-by-step timeline with lanes for Slack, our webhook, and two rows in the database. Sebastian posts in Slack, and Slack sends his message to the webhook, then waits up to three seconds for a reply. The webhook starts saving the message, and only replies once it's saved. The save is slow, so after three seconds with no reply, Slack sends the same message again. The first save finishes, and the reply reaches Slack too late. Then the copy is saved and its reply reaches Slack in time, so the database has the message twice."
+  }
   style={[
     `--rl6-msg-light: ${people.Sebastian.light}`,
     `--rl6-msg-dark: ${people.Sebastian.dark}`,
@@ -121,30 +123,34 @@ const at = (t: number, lane: number, end = t) =>
     <div class="rl6-card">
       <div class="rl6-grid">
         {/* One track per step, behind everything. It draws what travels. */}
-        {
-          steps.map((_, t) => (
-            <div
-              class:list={["rl6-step", links[t]?.also && "is-split"]}
-              data-rl6-step={t}
-              data-link={links[t]?.kind}
-              data-dir={dir(t)}
-              style={`--t0: ${t + 2}; ${line(t)}`}
-            />
-          ))
-        }
+        {steps.map((_, t) => (
+          <div
+            class:list={["rl6-step", links[t]?.also && "is-split"]}
+            data-rl6-step={t}
+            data-link={links[t]?.kind}
+            data-dir={dir(t)}
+            style={`--t0: ${t + 2}; ${line(t)}`}
+          />
+        ))}
 
-        <p class="rl6-label" style={`--lane: ${SLACK}`}>Slack</p>
-        <p class="rl6-label" style={`--lane: ${WEBHOOK}`}>Webhook</p>
-        <p class="rl6-label is-table" style={`--lane: ${ROW}`}>Database</p>
+        <p class="rl6-label" style={`--lane: ${SLACK}`}>
+          Slack
+        </p>
+        <p class="rl6-label" style={`--lane: ${WEBHOOK}`}>
+          Webhook
+        </p>
+        <p class="rl6-label is-table" style={`--lane: ${ROW}`}>
+          Database
+        </p>
         {/* The middle of each lane, for the envelopes */}
-        {
-          [SLACK, WEBHOOK, ROW, COPY_ROW].map((lane) => (
-            <span class="rl6-anchor" data-rl6-lane={lane} style={`--lane: ${lane}`} />
-          ))
-        }
+        {[SLACK, WEBHOOK, ROW, COPY_ROW].map((lane) => (
+          <span class="rl6-anchor" data-rl6-lane={lane} style={`--lane: ${lane}`} />
+        ))}
 
         <span class="rl6-item rl6-cell" data-rl6-at={0} style={at(0, SLACK)}>
-          <span class="rl6-chip" data-rl6-head>Sebastian</span>
+          <span class="rl6-chip" data-rl6-head>
+            Sebastian
+          </span>
         </span>
         {/* His message heads out from his box, then down to the webhook */}
         <span class="rl6-feed" data-rl6-feed style={at(0, SLACK, SEND)}></span>
@@ -160,89 +166,80 @@ const at = (t: number, lane: number, end = t) =>
           <span class="rl6-line-label">waits 3s</span>
         </span>
         <span class="rl6-item rl6-cell" data-rl6-at={RETRY} data-rl6-sends style={at(RETRY, SLACK)}>
-          <span class="rl6-chip is-red" data-rl6-tail>No reply</span>
+          <span class="rl6-chip is-red" data-rl6-tail>
+            No reply
+          </span>
         </span>
-        {
-          keys ? (
-            <span class="rl6-item rl6-cell is-split" data-rl6-at={LATE} style={at(LATE, SLACK)}>
+        {keys ? (
+          <span class="rl6-item rl6-cell is-split" data-rl6-at={LATE} style={at(LATE, SLACK)}>
+            <span class="rl6-chip is-red is-late">Too late</span>
+            <span class="rl6-chip is-ok">On time</span>
+          </span>
+        ) : (
+          <>
+            <span class="rl6-item rl6-cell" data-rl6-at={LATE} style={at(LATE, SLACK)}>
               <span class="rl6-chip is-red is-late">Too late</span>
+            </span>
+            <span class="rl6-item rl6-cell" data-rl6-at={COPY} style={at(COPY, SLACK)}>
               <span class="rl6-chip is-ok">On time</span>
             </span>
-          ) : (
-            <>
-              <span class="rl6-item rl6-cell" data-rl6-at={LATE} style={at(LATE, SLACK)}>
-                <span class="rl6-chip is-red is-late">Too late</span>
-              </span>
-              <span class="rl6-item rl6-cell" data-rl6-at={COPY} style={at(COPY, SLACK)}>
-                <span class="rl6-chip is-ok">On time</span>
-              </span>
-            </>
-          )
-        }
+          </>
+        )}
 
         {/* The webhook passes each message on, and each reply back */}
-        {
-          steps.slice(SEND).map((_, i) => {
-            const t = i + SEND
-            const split = Boolean(links[t]?.also)
-            return (
-              <span
-                class:list={["rl6-item rl6-cell", split && "is-split"]}
-                data-rl6-at={t}
-                data-rl6-sends
-                style={at(t, WEBHOOK)}
-              >
-                {(split ? [0, 1] : [0]).map(() => (
-                  <span class="rl6-hook" aria-hidden="true">
-                    <span class="rl6-face" />
-                  </span>
-                ))}
-              </span>
-            )
-          })
-        }
+        {steps.slice(SEND).map((_, i) => {
+          const t = i + SEND
+          const split = Boolean(links[t]?.also)
+          return (
+            <span
+              class:list={["rl6-item rl6-cell", split && "is-split"]}
+              data-rl6-at={t}
+              data-rl6-sends
+              style={at(t, WEBHOOK)}
+            >
+              {(split ? [0, 1] : [0]).map(() => (
+                <span class="rl6-hook" aria-hidden="true">
+                  <span class="rl6-face" />
+                </span>
+              ))}
+            </span>
+          )
+        })}
 
         {/* The two saves. They start when the message arrives, and run long. */}
         <span class="rl6-save" data-rl6-save={SEND} data-done={LATE} style={at(SEND, ROW)}>
-          <span class="rl6-saving">saving <span class="rl6-spin" aria-hidden="true"></span></span>
+          <span class="rl6-saving">
+            saving <span class="rl6-spin" aria-hidden="true"></span>
+          </span>
           <span class="rl6-saved">saved</span>
           {keys && <span class="rl6-key">key 1337</span>}
         </span>
-        {
-          /* With keys, the copy has the same key as the first message, so it's
+        {/* With keys, the copy has the same key as the first message, so it's
             a duplicate from the moment it arrives. It stays until the webhook
-            replies to it, along with the first. */
-        }
-        {
-          keys ? (
-            <span
-              class="rl6-save is-dupe"
-              data-rl6-save={RETRY}
-              data-done={RETRY}
-              data-until={LATE}
-              style={at(RETRY, COPY_ROW)}
-            >
-              <span class="rl6-dupe">Duplicate</span>
-              <span class="rl6-more">
-                not saved <span class="rl6-key">key 1337</span>
-              </span>
+            replies to it, along with the first. */}
+        {keys ? (
+          <span
+            class="rl6-save is-dupe"
+            data-rl6-save={RETRY}
+            data-done={RETRY}
+            data-until={LATE}
+            style={at(RETRY, COPY_ROW)}
+          >
+            <span class="rl6-dupe">Duplicate</span>
+            <span class="rl6-more">
+              not saved <span class="rl6-key">key 1337</span>
             </span>
-          ) : (
-            <span
-              class="rl6-save"
-              data-rl6-save={RETRY}
-              data-done={COPY}
-              style={at(RETRY, COPY_ROW)}
-            >
-              <span class="rl6-saving">
-                saving <span class="rl6-spin" aria-hidden="true" />
-              </span>
-              <span class="rl6-saved">
-                saved <span class="rl6-copy">Copy</span>
-              </span>
+          </span>
+        ) : (
+          <span class="rl6-save" data-rl6-save={RETRY} data-done={COPY} style={at(RETRY, COPY_ROW)}>
+            <span class="rl6-saving">
+              saving <span class="rl6-spin" aria-hidden="true" />
             </span>
-          )
-        }
+            <span class="rl6-saved">
+              saved <span class="rl6-copy">Copy</span>
+            </span>
+          </span>
+        )}
       </div>
     </div>
 
