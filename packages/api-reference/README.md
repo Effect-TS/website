@@ -75,7 +75,8 @@ The marker is a GitHub deployment in the `Production` environment with task `api
 ### Configure production storage
 
 1. Deploy with `API_REFERENCE_REMOTE` unset to provision the R2 bucket. The website serves current pages.
-2. Deploy the [GitHub stack](../../stacks/github.ts) to set the repository variable `API_REFERENCE_BUCKET` from the [shared bucket name](../../stacks/config.ts). Configure bucket-scoped secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` alongside `CLOUDFLARE_ACCOUNT_ID`.
-3. To serve current pages from R2 too, set `API_REFERENCE_REMOTE=true` and run [Production Deployment](../../.github/workflows/production.yml) with `force_full_build` enabled. Repeat the full build after changing shared templates or styles.
+2. Create an R2 token with Object Read & Write access limited to the [API reference bucket](../../stacks/config.ts). Save its S3 credentials as `access_key_id` and `secret_access_key` in the `Cloudflare - API Reference` item in the `Effect Website` vault.
+3. Deploy the [GitHub stack](../../stacks/github.ts) to set the repository variable `API_REFERENCE_BUCKET` and the `Production` environment secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+4. To serve current pages from R2 too, set `API_REFERENCE_REMOTE=true` and run [Production Deployment](../../.github/workflows/production.yml) with `force_full_build` enabled. Repeat the full build after changing shared templates or styles.
 
 To switch current pages back to the website, unset `API_REFERENCE_REMOTE` and force another full build. Archives stay on R2.
