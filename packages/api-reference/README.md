@@ -21,6 +21,8 @@ flowchart TD
 
 ## Build locally
 
+For the opt-in experiment with dynamic historical pages, see [JSON archives](./JSON-ARCHIVES.md). The regular build below still publishes static HTML.
+
 Run commands from the website repository root. If you already have a snapshot in `apps/web/.data/api-reference`, skip generation. Otherwise point the generator at a local Effect checkout on the branch or tag you want to document.
 
 ```sh

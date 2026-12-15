@@ -5,6 +5,13 @@ import * as GitHub from "@alchemy.run/github"
 import * as Output from "alchemy/Output"
 import * as Mixedbread from "@website/alchemy-mixedbread"
 import { TURNSTILE_TEST_KEYS } from "./apps/web/src/features/motw-vote/turnstile-test-keys.ts"
+import {
+  isPreviewJsonArchiveDeployment,
+  isValidWebsiteRevision,
+  PREVIEW_JSON_ARCHIVE_PATH,
+  PREVIEW_JSON_ARCHIVE_RELEASE,
+  previewApiReferenceBucketName,
+} from "./apps/web/src/features/api-reference/preview-json-archive.ts"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -27,6 +34,10 @@ const Website = (
   // whose search content changed.
   overlayStoreId: Option.Option<Output.Output<string>>,
   searchApiKey: Config.Config<Redacted.Redacted>,
+  previewArchive: Option.Option<{
+    readonly bucket: Cloudflare.R2.Bucket
+    readonly websiteRevision: string
+  }>,
 ) =>
   Cloudflare.Website.Astro(
     "WebsiteWorker",
@@ -45,7 +56,10 @@ const Website = (
           ? yield* Cloudflare.R2.Bucket("ApiReference", {
               name: apiReferenceBucketName,
             }).pipe(Alchemy.RemovalPolicy.retain(true))
-          : undefined
+          : Option.match(previewArchive, {
+              onNone: () => undefined,
+              onSome: ({ bucket }) => bucket,
+            })
 
       // Signs the cookie that tells voters apart. It is made once per stage and
       // kept in the deploy state.
@@ -109,6 +123,13 @@ const Website = (
           KV_REST_API_URL: Config.Redacted("KV_REST_API_URL"),
           KV_REST_API_TOKEN: Config.Redacted("KV_REST_API_TOKEN"),
           ...(apiReference ? { API_REFERENCE: apiReference } : {}),
+          ...Option.match(previewArchive, {
+            onNone: () => ({}),
+            onSome: ({ websiteRevision }) => ({
+              API_REFERENCE_JSON_ARCHIVES: "true",
+              WEBSITE_REVISION: websiteRevision,
+            }),
+          }),
           DB: motwVote,
           MOTW_VOTE_SECRET: votesSecret.text,
           TURNSTILE_SITE_KEY: turnstile?.sitekey ?? TURNSTILE_TEST_KEYS.siteKey,
@@ -137,7 +158,12 @@ export default Alchemy.Stack(
     state: Cloudflare.state(),
   },
   Effect.gen(function* () {
+    const stage = yield* Alchemy.Stage
     const pullRequest = yield* Config.option(Config.Int("PULL_REQUEST"))
+    const githubEventName = yield* Config.option(
+      Config.String("GITHUB_EVENT_NAME"),
+    )
+    const githubHeadRef = yield* Config.option(Config.String("GITHUB_HEAD_REF"))
     const previewStoreEnabled = yield* Config.Boolean(
       "MXBAI_PREVIEW_STORE_ENABLED",
     ).pipe(Config.withDefault(false))
@@ -147,6 +173,13 @@ export default Alchemy.Stack(
     // Set when the preview has its own search store, to the synchronization
     // the preview comment waits for.
     let searchSynchronized: Output.Output<unknown> | undefined
+    let previewArchive = Option.none<{
+      readonly bucket: Cloudflare.R2.Bucket
+      readonly websiteRevision: string
+    }>()
+    // Set when the prototype preview seeds its isolated JSON archive bucket,
+    // to the seed command output the preview comment waits for.
+    let previewArchiveSeeded: Output.Output<unknown> | undefined
 
     if (previewStoreEnabled && Option.isSome(pullRequest)) {
       const store = yield* Mixedbread.VectorStore("PreviewSearchStore", {
@@ -200,33 +233,92 @@ export default Alchemy.Stack(
       searchApiKey = Config.Redacted("MXBAI_PREVIEW_SEARCH_API_KEY")
     }
 
-    const website = yield* Website(overlayStoreId, searchApiKey)
+    const previewJsonArchiveEnabled =
+      Option.isSome(pullRequest) &&
+      isPreviewJsonArchiveDeployment({
+        eventName: Option.getOrUndefined(githubEventName),
+        headRef: Option.getOrUndefined(githubHeadRef),
+        pullRequest: pullRequest.value,
+        stage,
+      }) &&
+      isValidWebsiteRevision(sha)
+
+    if (previewJsonArchiveEnabled && Option.isSome(pullRequest)) {
+      const bucket = yield* Cloudflare.R2.Bucket("ApiReference", {
+        name: previewApiReferenceBucketName(pullRequest.value),
+        forceDestroy: true,
+      })
+      const seed = yield* Command.Exec("SeedPreviewArchive", {
+        command: "node apps/web/scripts/seed-preview-archive.ts",
+        env: {
+          PREVIEW_ARCHIVE_BUCKET: bucket.bucketName,
+        },
+        memo: {
+          include: [
+            "apps/web/ec.config.mjs",
+            "apps/web/scripts/export-api-archive-lib.ts",
+            "apps/web/scripts/export-api-archive.ts",
+            "apps/web/scripts/seed-preview-archive.ts",
+            "apps/web/src/features/api-reference/archive-data.ts",
+            "packages/api-reference/**",
+            "packages/domain/**",
+            "pnpm-lock.yaml",
+          ],
+        },
+        timeout: "30 minutes",
+      })
+      previewArchive = Option.some({ bucket, websiteRevision: sha })
+      previewArchiveSeeded = seed.hash.input
+    }
+
+    const website = yield* Website(overlayStoreId, searchApiKey, previewArchive)
 
     yield* Option.match(pullRequest, {
       onNone: () => Effect.void,
       onSome: (issueNumber) =>
         Effect.gen(function* () {
-          // Only announce the preview once its search reflects the pull request.
+          // Only announce the preview once its search and preview archive reflect
+          // the pull request.
+          const waitFor = [
+            ...(searchSynchronized === undefined ? [] : [searchSynchronized]),
+            ...(previewArchiveSeeded === undefined
+              ? []
+              : [previewArchiveSeeded]),
+          ]
           const url =
-            searchSynchronized === undefined
+            waitFor.length === 0
               ? website.url
-              : Output.all(website.url, searchSynchronized).pipe(
-                  Output.map(([url]) => url),
+              : Output.all(website.url, Output.all(...waitFor)).pipe(
+                  Output.map(([previewUrl]) => previewUrl),
                 )
+          const body = url.pipe(
+            Output.map((previewUrl) => {
+              const lines = [
+                "## Cloudflare Preview",
+                "",
+                `**URL:** ${previewUrl}`,
+              ]
+              if (previewArchiveSeeded !== undefined && previewUrl) {
+                lines.push(
+                  "",
+                  `**API JSON Archive (${PREVIEW_JSON_ARCHIVE_RELEASE}):** ${previewUrl.replace(/\/$/, "")}${PREVIEW_JSON_ARCHIVE_PATH}`,
+                )
+              }
+              lines.push(
+                "",
+                `Built from commit [${sha.slice(0, 7)}](https://github.com/Effect-TS/website/commit/${sha}).`,
+                "",
+                "---",
+                "_This comment updates automatically with each deployment._",
+              )
+              return lines.join("\n")
+            }),
+          )
           yield* GitHub.Comment("preview-comment", {
             owner: "Effect-TS",
             repository: "website",
             issueNumber,
-            body: Output.interpolate`
-              ## Cloudflare Preview
-
-              **URL:** ${url}
-
-              Built from commit [${sha.slice(0, 7)}](https://github.com/Effect-TS/website/commit/${sha}).
-
-              ---
-              _This comment updates automatically with each deployment._
-            `,
+            body,
           })
         }),
     })

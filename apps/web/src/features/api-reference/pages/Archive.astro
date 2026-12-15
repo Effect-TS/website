@@ -1,0 +1,92 @@
+---
+import type { ArchivePage } from "../archive"
+import ApiIndexView from "@/features/api-reference/ApiIndexView.astro"
+import ApiModuleView from "@/features/api-reference/ApiModuleView.astro"
+import ApiPackageView, {
+  type ApiPackageSummary,
+} from "@/features/api-reference/ApiPackageView.astro"
+import { navigationIndex } from "@/features/api-reference/navigation"
+
+export const prerender = false
+
+const locals: { readonly apiArchive?: ArchivePage | undefined } = Astro.locals
+const page = locals.apiArchive
+
+if (page === undefined) {
+  return new Response(null, { status: 404 })
+}
+
+const moduleView = (() => {
+  if (page.entry === undefined) {
+    return undefined
+  }
+  if (page.document === undefined) {
+    throw new Error(`Missing module document for archive entry ${page.entry.id}`)
+  }
+  if (page.snippets === undefined) {
+    throw new Error(`Missing precompiled snippets for archive entry ${page.entry.id}`)
+  }
+  const { navigation } = navigationIndex(page.entries, page.release)
+  return {
+    entry: page.entry,
+    apiModule: page.document,
+    navigation: navigation(page.entry.data.version, page.entry.data.packageSlug, page.entry),
+    snippets: page.snippets,
+  }
+})()
+
+const packageView = (() => {
+  if (moduleView !== undefined || page.packageSlug === undefined) {
+    return undefined
+  }
+  const { packages, navigation } = navigationIndex(page.entries, page.release)
+  const modules = packages.get(`${page.channel}/${page.packageSlug}`)
+  if (modules === undefined) {
+    return undefined
+  }
+  const first = modules[0].data
+  const pkg: ApiPackageSummary = {
+    name: first.packageName,
+    slug: first.packageSlug,
+    version: first.packageVersion,
+    description: first.packageDescription,
+    npmUrl: first.packageNpmUrl,
+    sourceUrl: first.packageSourceUrl,
+  }
+  return {
+    modules,
+    pkg,
+    navigation: navigation(page.channel, page.packageSlug),
+  }
+})()
+
+if (moduleView === undefined && page.packageSlug !== undefined && packageView === undefined) {
+  return new Response(null, { status: 404 })
+}
+---
+
+{moduleView !== undefined ? (
+  <ApiModuleView
+    entry={moduleView.entry}
+    apiModule={moduleView.apiModule}
+    release={page.release}
+    navigation={moduleView.navigation}
+    snippets={moduleView.snippets}
+  />
+) : packageView !== undefined ? (
+  <ApiPackageView
+    version={page.channel}
+    release={page.release}
+    modules={packageView.modules}
+    pkg={packageView.pkg}
+    navigation={packageView.navigation}
+    ogImageVersion={page.release}
+  />
+) : (
+  <ApiIndexView
+    entries={page.entries}
+    version={page.channel}
+    release={page.release}
+    ogImageVersion={page.release}
+  />
+)}
