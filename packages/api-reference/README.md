@@ -75,7 +75,7 @@ The marker is a GitHub deployment in the `Production` environment with task `api
 ### Configure production storage
 
 1. Deploy with `API_REFERENCE_REMOTE` unset to provision the R2 bucket. The website serves current pages.
-2. Set the Production variable `API_REFERENCE_BUCKET` to the bucket name. Configure bucket-scoped secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` alongside `CLOUDFLARE_ACCOUNT_ID`.
+2. Deploy the [GitHub stack](../../stacks/github.ts) to set the repository variable `API_REFERENCE_BUCKET` from the [shared bucket name](../../stacks/config.ts). Configure bucket-scoped secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` alongside `CLOUDFLARE_ACCOUNT_ID`.
 3. To serve current pages from R2 too, set `API_REFERENCE_REMOTE=true` and run [Production Deployment](../../.github/workflows/production.yml) with `force_full_build` enabled. Repeat the full build after changing shared templates or styles.
 
 To switch current pages back to the website, unset `API_REFERENCE_REMOTE` and force another full build. Archives stay on R2.

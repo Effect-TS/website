@@ -15,12 +15,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import EffectWebsite from "../../../../alchemy.run.ts"
 
-// Each resource of a preview whose search content changed, with the resources
-// its props reference. Apply runs a resource only after these.
-const previewGraph = async () => {
+const stackGraph = async (stage: "prod" | "pr-1638") => {
   for (const [name, value] of Object.entries({
-    PULL_REQUEST: "1638",
-    MXBAI_PREVIEW_STORE_ENABLED: "true",
+    PULL_REQUEST: stage === "prod" ? undefined : "1638",
+    MXBAI_PREVIEW_STORE_ENABLED: String(stage !== "prod"),
     WEBSITE_REVISION: "0123456789abcdef0123456789abcdef01234567",
     MXBAI_API_KEY: "search-key",
     MXBAI_PREVIEW_SEARCH_API_KEY: "preview-search-key",
@@ -35,8 +33,11 @@ const previewGraph = async () => {
     evalStack(
       EffectWebsite,
       (stack) =>
-        Effect.succeed(
-          new Map(
+        Effect.succeed({
+          bucket: Object.values(stack.resources).find(
+            (resource) => resource.LogicalId === "ApiReference",
+          )?.Props,
+          graph: new Map(
             Object.values(stack.resources).map((resource) => [
               resource.LogicalId,
               Object.values(
@@ -47,8 +48,8 @@ const previewGraph = async () => {
               ).map((upstream) => upstream.LogicalId),
             ]),
           ),
-        ),
-      { stage: "pr-1638" },
+        }),
+      { stage },
     ).pipe(
       provideFreshArtifactStore,
       Effect.provideService(AlchemyContext, {
@@ -57,7 +58,7 @@ const previewGraph = async () => {
         dev: false,
         adopt: false,
       }),
-      Effect.provideService(Stage, "pr-1638"),
+      Effect.provideService(Stage, stage),
       Effect.provide(
         Layer.mergeAll(
           NodeServices.layer,
@@ -94,10 +95,17 @@ const dependsOn = (
 }
 
 test("a preview builds the website while its search index syncs, and comments only after both", async () => {
-  const graph = await previewGraph()
+  const { graph } = await stackGraph("pr-1638")
 
+  assert.isFalse(graph.has("ApiReference"))
   assert.isTrue(dependsOn(graph, "WebsiteWorker", "PreviewSearchStore"))
   assert.isFalse(dependsOn(graph, "WebsiteWorker", "SynchronizePreviewSearch"))
   assert.isTrue(dependsOn(graph, "preview-comment", "WebsiteWorker"))
   assert.isTrue(dependsOn(graph, "preview-comment", "SynchronizePreviewSearch"))
+}, 60_000)
+
+test("production binds the stable API reference bucket to the website", async () => {
+  const { bucket, graph } = await stackGraph("prod")
+  assert.include(bucket, { name: "effect-website-api-reference" })
+  assert.isTrue(dependsOn(graph, "WebsiteWorker", "ApiReference"))
 }, 60_000)

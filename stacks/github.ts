@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
+import { apiReferenceBucketName } from "./config.ts"
 
 const applicationSecrets = {
   MXBAI_ADMIN_API_KEY:
@@ -113,6 +114,11 @@ export default Alchemy.Stack(
       ),
     ])
 
+    yield* GitHub.Variable("api-reference-bucket", {
+      ...repository,
+      name: "API_REFERENCE_BUCKET",
+      value: apiReferenceBucketName,
+    })
     yield* GitHub.Variable("public-posthog-api-host", {
       ...repository,
       name: "PUBLIC_POSTHOG_API_HOST",
