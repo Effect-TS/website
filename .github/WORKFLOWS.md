@@ -42,6 +42,30 @@ snapshot.
 Production and archive runs use the `Production` environment. Groups
 `production` and `publish-api-reference` queue up to 100 runs in order.
 
+## Configure GitHub from a Mac
+
+Run [the GitHub stack](../stacks/github.ts) manually from the repository root.
+Enable SDK integration in the 1Password desktop app under Developer settings.
+Use the Alchemy profile with Cloudflare and GitHub administration access.
+Add 1Password once, choosing desktop authentication and the account containing
+the `Effect Website` vault.
+
+```sh
+pnpm install --frozen-lockfile
+vp exec alchemy profile list
+vp exec alchemy profile edit --profile admin --config stacks/github.ts --add 1Password
+vp exec alchemy plan stacks/github.ts --profile admin --stage prod
+```
+
+If Alchemy prompts to upgrade the shared Cloudflare state store, decline until
+the website and preview deployments are ready for the same version. Even a
+plan can prompt for this change. Review the plan for `EffectWebsiteGitHub/prod`
+before running `vp exec alchemy deploy stacks/github.ts --profile admin --stage prod`.
+
+This updates the CI token, repository secrets and public PostHog variables.
+The website's production deployment creates the R2 bucket. Provision the
+bucket-specific publishing credentials separately once it exists.
+
 ## Permissions and trust
 
 Every workflow sets top-level `permissions`. The invariant checker allows only

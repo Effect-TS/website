@@ -58,7 +58,13 @@ export default Alchemy.Stack(
       policies: [
         {
           effect: "allow",
-          permissionGroups: ["Secrets Store Write", "Workers Scripts Write"],
+          permissionGroups: [
+            "D1 Write",
+            "Secrets Store Write",
+            "Turnstile Sites Write",
+            "Workers R2 Storage Write",
+            "Workers Scripts Write",
+          ],
           resources: {
             [`com.cloudflare.api.account.${accountId}`]: "*",
           },
