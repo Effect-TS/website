@@ -123,6 +123,20 @@ export default Alchemy.Stack(
       value: yield* Config.NonEmptyString("PUBLIC_POSTHOG_KEY"),
     })
 
+    const publicReoClientId = yield* Config.option(
+      Config.String("PUBLIC_REO_CLIENT_ID"),
+    )
+
+    yield* Option.match(publicReoClientId, {
+      onNone: () => Effect.void,
+      onSome: (value) =>
+        GitHub.Variable("public-reo-client-id", {
+          ...repository,
+          name: "PUBLIC_REO_CLIENT_ID",
+          value,
+        }),
+    })
+
     return {
       apiTokenName: apiToken.name,
       repository: `${repository.owner}/${repository.repository}`,
