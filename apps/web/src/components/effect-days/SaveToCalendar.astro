@@ -88,7 +88,8 @@ const itemClass =
 
   <div
     data-role="menu"
-    class="absolute top-full left-0 z-20 mt-2 hidden w-full overflow-hidden rounded-md border border-border bg-card shadow-xl"
+    popover="manual"
+    class="fixed inset-auto m-0 overflow-y-auto rounded-md border border-border bg-card shadow-xl"
   >
     {
       MENU.map((item) => (
@@ -122,6 +123,7 @@ const itemClass =
     #chevron: SVGElement | null = null
     #menu: HTMLDivElement | null = null
     #open = false
+    #positionListeners: AbortController | undefined
 
     connectedCallback() {
       this.#button = this.querySelector("[data-role='menu-button']")
@@ -141,6 +143,7 @@ const itemClass =
     }
 
     disconnectedCallback() {
+      this.#setOpen(false)
       this.#button?.removeEventListener("click", this.#onToggle)
       this.#menu?.querySelectorAll("[data-role='menu-link']").forEach((link) => {
         link.removeEventListener("click", this.#onLinkClick)
@@ -154,7 +157,39 @@ const itemClass =
       this.#open = open
       this.#button.setAttribute("aria-expanded", String(open))
       this.#chevron.classList.toggle("rotate-180", open)
-      this.#menu.classList.toggle("hidden", !open)
+      this.#positionListeners?.abort()
+      if (!open) {
+        if (this.#menu.matches(":popover-open")) this.#menu.hidePopover()
+        return
+      }
+
+      this.#menu.showPopover()
+      this.#positionMenu()
+      this.#positionListeners = new AbortController()
+      const { signal } = this.#positionListeners
+      window.addEventListener("scroll", this.#positionMenu, { capture: true, passive: true, signal })
+      window.addEventListener("resize", this.#positionMenu, { signal })
+      window.visualViewport?.addEventListener("resize", this.#positionMenu, { signal })
+      window.visualViewport?.addEventListener("scroll", this.#positionMenu, { signal })
+    }
+
+    #positionMenu = () => {
+      if (!this.#menu || !this.#button) return
+      const menu = this.#menu
+      const trigger = this.#button.getBoundingClientRect()
+      const viewport = window.visualViewport
+      const top = viewport?.offsetTop ?? 0
+      const bottom = top + (viewport?.height ?? window.innerHeight)
+      const gap = 8
+      const above = trigger.top - top - gap
+      const below = bottom - trigger.bottom - gap
+
+      menu.style.width = `${trigger.width}px`
+      const border = menu.offsetHeight - menu.clientHeight
+      const flip = below < menu.scrollHeight + border && above > below
+      menu.style.maxHeight = `${Math.max(0, flip ? above : below)}px`
+      menu.style.left = `${trigger.left}px`
+      menu.style.top = `${flip ? trigger.top - gap - menu.offsetHeight : trigger.bottom + gap}px`
     }
 
     #onToggle = () => this.#setOpen(!this.#open)
