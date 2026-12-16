@@ -19,6 +19,12 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import { gzipSync } from "node:zlib"
+import {
+  ARCHIVE_PREFIX,
+  decodeReleasePointer,
+  encodeReleasePointer,
+} from "../src/features/api-reference/archive-data.ts"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -36,6 +42,7 @@ const CF_API = "https://api.cloudflare.com/client/v4"
 const CONCURRENCY = 8
 const ACCOUNT_ID_RE = /^[A-Za-z0-9_-]+$/
 const CONTENT_TYPES: Record<string, string> = {
+  gz: "application/gzip",
   json: "application/json; charset=utf-8",
   css: "text/css; charset=utf-8",
   js: "text/javascript; charset=utf-8",
@@ -143,10 +150,26 @@ export const uploadArchive = Effect.fn("seedPreviewArchive.uploadArchive")(
     const base = `${CF_API}/accounts/${encodeURIComponent(config.cloudflareAccountId)}/r2/buckets/${encodeURIComponent(config.bucket)}/objects/`
     const auth = `Bearer ${Redacted.value(config.cloudflareApiToken)}`
     const upload = Effect.fnUntraced(function* (key: string) {
-      const bytes = yield* fs.readFile(path.join(outputDir, key))
+      const source = yield* fs.readFile(path.join(outputDir, key))
+      // Keep the discovery pointer readable and switch it only after the compressed objects exist.
+      const compress =
+        key === datasetKey || key.startsWith(ARCHIVE_PREFIX + "/objects/")
+      const remoteKey = compress ? key + ".gz" : key
+      let bytes: Uint8Array = source
+      if (compress) {
+        bytes = gzipSync(source, { level: 4 })
+      } else if (key === pointerKey) {
+        const pointer = yield* decodeReleasePointer(
+          new TextDecoder().decode(source),
+        )
+        bytes = new TextEncoder().encode(
+          yield* encodeReleasePointer({ ...pointer, encoding: "gzip" }),
+        )
+      }
       const type =
-        CONTENT_TYPES[key.split(".").at(-1) ?? ""] ?? "application/octet-stream"
-      const url = base + key.split("/").map(encodeURIComponent).join("/")
+        CONTENT_TYPES[remoteKey.split(".").at(-1) ?? ""] ??
+        "application/octet-stream"
+      const url = base + remoteKey.split("/").map(encodeURIComponent).join("/")
       const req = HttpClientRequest.put(url, {
         headers: { Authorization: auth, "Content-Type": type },
         body: HttpBody.uint8Array(bytes, type),

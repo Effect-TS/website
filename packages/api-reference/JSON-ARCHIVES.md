@@ -175,3 +175,22 @@ With no rendered HTML in R2, storage stays at the exported JSON and assets.
 The earlier R2 cache would have added about 390 MB per website build at full
 coverage. The cost moves to Worker CPU on edge misses instead, so measure it
 with real traffic before rollout.
+
+## Compressed preview trial
+
+The local exporter still writes plain JSON. The preview seed compresses the
+index and module objects with gzip level 4. It uploads them under separate
+`.json.gz` keys before publishing a plain release pointer with
+`encoding: "gzip"`. The Worker verifies the digest of the decompressed
+JSON. A pointer without an encoding continues to select plain JSON.
+
+The simulated 4.2.0 upload totaled 8.96 MB for 832 compressed modules, one
+compressed index, two shared assets and one pointer. Older objects remain
+in the disposable preview bucket. This measures one upload, not total bucket
+occupancy or the size of the HTML sent to visitors.
+
+On a fresh Worker response, look for `module;desc=gzip` (with a duration)
+in `Server-Timing`. Compare the module duration and end-to-end timings
+with the plain JSON preview at `742f453d`. The module duration includes
+reading, decompressing, verifying and preparing that document. The Worker
+clock can stay fixed during CPU work, so these durations cannot measure CPU.

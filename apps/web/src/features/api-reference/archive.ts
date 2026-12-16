@@ -90,7 +90,13 @@ function readObjectText(key: string, object: ArchiveBucketObject) {
 }
 
 const readVerifiedText = Effect.fn("ApiReference.Archive.readVerifiedText")(
-  function* (bucket: ArchiveBucket, key: string, expectedSha256: string) {
+  function* (
+    bucket: ArchiveBucket,
+    rawKey: string,
+    expectedSha256: string,
+    gzip: boolean,
+  ) {
+    const key = gzip ? rawKey + ".gz" : rawKey
     const object = yield* getBucketObject(bucket, key)
     if (!object) {
       return yield* new IntegrityError({
@@ -100,6 +106,18 @@ const readVerifiedText = Effect.fn("ApiReference.Archive.readVerifiedText")(
     }
     const { bytes, text } = yield* Effect.tryPromise({
       try: async () => {
+        if (gzip) {
+          const body = new Response(object.body).body
+          if (!body) {
+            throw new Error("Missing gzip stream")
+          }
+          const stream = body.pipeThrough(new DecompressionStream("gzip"))
+          const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
+          return {
+            bytes,
+            text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+          }
+        }
         if (typeof object.arrayBuffer === "function") {
           const bytes = new Uint8Array(await object.arrayBuffer())
           const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
@@ -183,6 +201,7 @@ const loadVerifiedDataset = Effect.fn(
   bucket: ArchiveBucket,
   route: ArchiveRoute,
   datasetDigest: string,
+  gzip: boolean,
 ) {
   const dKey = datasetKey(datasetDigest)
   const last = indexes.get(bucket)
@@ -190,7 +209,7 @@ const loadVerifiedDataset = Effect.fn(
   const dataset = reused
     ? last.dataset
     : yield* decodeArchiveDataset(
-        yield* readVerifiedText(bucket, dKey, datasetDigest),
+        yield* readVerifiedText(bucket, dKey, datasetDigest, gzip),
       )
   if (dataset.channel !== route.channel || dataset.release !== route.release) {
     return yield* new IntegrityError({
@@ -234,6 +253,7 @@ const buildArchivePage = Effect.fn("ApiReference.Archive.buildArchivePage")(
     dataset: ArchiveDataset,
     dKey: string,
     matched: RouteMatch,
+    gzip: boolean,
   ) {
     const base = {
       channel: route.channel,
@@ -263,6 +283,7 @@ const buildArchivePage = Effect.fn("ApiReference.Archive.buildArchivePage")(
       bucket,
       objectKey(digest),
       digest,
+      gzip,
     )
     const archiveObject = yield* decodeArchiveObject(objectText)
     return {
@@ -316,11 +337,13 @@ const serveArchiveEffect = Effect.fn("ApiReference.Archive.serve")(function* (
   const pointerText = yield* readObjectText(pointerKey, pointerObject)
   const pointer = yield* decodeReleasePointer(pointerText)
 
+  const gzip = pointer.encoding === "gzip"
   const pointerDone = performance.now()
   const { dataset, dKey, reused } = yield* loadVerifiedDataset(
     bucket,
     route,
     pointer.dataset,
+    gzip,
   )
   const matched = matchArchiveRoute(dataset, route)
   if (matched === undefined) {
@@ -345,10 +368,21 @@ const serveArchiveEffect = Effect.fn("ApiReference.Archive.serve")(function* (
     })
   }
 
-  const page = yield* buildArchivePage(bucket, route, dataset, dKey, matched)
+  const page = yield* buildArchivePage(
+    bucket,
+    route,
+    dataset,
+    dKey,
+    matched,
+    gzip,
+  )
   const pageDone = performance.now()
   if (matched._tag === "Module") {
-    timing.push("module;dur=" + (pageDone - indexDone).toFixed(1))
+    timing.push(
+      "module;dur=" +
+        (pageDone - indexDone).toFixed(1) +
+        (gzip ? ";desc=gzip" : ";desc=json"),
+    )
   }
   const rendered = yield* Effect.tryPromise({
     try: () => render(page),

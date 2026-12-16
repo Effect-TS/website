@@ -13,6 +13,10 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as TestClock from "effect/testing/TestClock"
+import { seedArchiveRelease } from "../features/api-reference/archive-test-helpers.ts"
+import { serveArchive } from "../../src/features/api-reference/archive.ts"
+import { datasetKey } from "../../src/features/api-reference/archive-data.ts"
+import { gzipSync } from "node:zlib"
 import { dirname } from "node:path"
 import { assert, describe, test } from "vite-plus/test"
 import {
@@ -37,7 +41,11 @@ const CFG = {
   cloudflareAccountId: ACCOUNT_ID,
   bucket: BUCKET,
 }
-const MIN_FILES = { "a.json": "{}", [DATASET_KEY]: "{}", [POINTER_KEY]: "{}" }
+const MIN_FILES = {
+  "a.json": "{}",
+  [DATASET_KEY]: "{}",
+  [POINTER_KEY]: JSON.stringify({ format: 1, dataset: "b".repeat(64) }),
+}
 
 const env = (overrides: Record<string, string | undefined> = {}) =>
   Object.fromEntries(
@@ -74,6 +82,7 @@ const runUpload = (
   files: Readonly<Record<string, string>>,
   http: HttpClient.HttpClient,
   drive?: () => Effect.Effect<void>,
+  indexKey = DATASET_KEY,
 ) =>
   Effect.runPromiseExit(
     Effect.scoped(
@@ -86,7 +95,7 @@ const runUpload = (
           yield* fs.makeDirectory(path.dirname(full), { recursive: true })
           yield* fs.writeFileString(full, content)
         }
-        const op = uploadArchive(CFG, dir, DATASET_KEY, POINTER_KEY)
+        const op = uploadArchive(CFG, dir, indexKey, POINTER_KEY)
         if (!drive) return yield* op
         const fiber = yield* Effect.forkChild(op)
         yield* drive()
@@ -147,7 +156,7 @@ describe("seed-preview-archive", () => {
         ]),
       ),
       [DATASET_KEY]: "{}",
-      [POINTER_KEY]: "{}",
+      [POINTER_KEY]: JSON.stringify({ format: 1, dataset: "b".repeat(64) }),
     }
     const exit = await runUpload(
       files,
@@ -166,8 +175,51 @@ describe("seed-preview-archive", () => {
 
     assert.isTrue(Exit.isSuccess(exit))
     assert.isAtMost(maxInFlight, 8)
-    assert.strictEqual(uploaded.at(-2), DATASET_KEY)
+    assert.strictEqual(uploaded.at(-2), DATASET_KEY + ".gz")
     assert.strictEqual(uploaded.at(-1), POINTER_KEY)
+  })
+
+  test("serves a compressed upload and verifies the digest after decompression", async () => {
+    const files = new Map<string, string>()
+    const { datasetDigest } = await seedArchiveRelease(files)
+    const uploaded = new Map<string, Uint8Array<ArrayBuffer>>()
+    const result = await runUpload(
+      Object.fromEntries(files),
+      HttpClient.make((req, url) => {
+        if (req.body._tag !== "Uint8Array") {
+          throw new Error("Expected binary upload")
+        }
+        uploaded.set(keyOf(url), new Uint8Array(req.body.body))
+        return Effect.succeed(res(req))
+      }),
+      undefined,
+      datasetKey(datasetDigest),
+    )
+    assert.isTrue(Exit.isSuccess(result))
+    const bucket = {
+      async get(key: string) {
+        const bytes = uploaded.get(key)
+        return bytes ? new Response(bytes) : null
+      },
+    }
+    const read = () =>
+      serveArchive(
+        bucket,
+        new Request(
+          "https://example.org/docs/v4/api/releases/4.2.0/effect/Array",
+        ),
+        async (page) => new Response(page.snippets?.["sig:make"]),
+      )
+    const response = await read()
+    assert.equal(response?.status, 200)
+    assert.include(response?.headers.get("server-timing") ?? "", "desc=gzip")
+    assert.equal(await response?.text(), "<pre><code>highlighted</code></pre>")
+    for (const key of uploaded.keys()) {
+      if (key.includes("/objects/")) {
+        uploaded.set(key, new Uint8Array(gzipSync("{}")))
+      }
+    }
+    assert.equal((await read())?.status, 503)
   })
 
   test("respects bounded 429 Retry-After, retries 5xx/transport, and fails fast on 403 before pointer", async () => {
@@ -178,7 +230,7 @@ describe("seed-preview-archive", () => {
         "o/0.json": "{}",
         "o/1.json": "{}",
         [DATASET_KEY]: "{}",
-        [POINTER_KEY]: "{}",
+        [POINTER_KEY]: JSON.stringify({ format: 1, dataset: "b".repeat(64) }),
       },
       HttpClient.make((req, url) => {
         const key = keyOf(url)
@@ -234,7 +286,9 @@ describe("seed-preview-archive", () => {
     assert.strictEqual(n403, 1)
     assert.isFalse(String(exit403).includes(CF_TOKEN))
     assert.isFalse(
-      seen.some((u) => u.endsWith(DATASET_KEY) || u.endsWith(POINTER_KEY)),
+      seen.some(
+        (u) => u.endsWith(DATASET_KEY + ".gz") || u.endsWith(POINTER_KEY),
+      ),
     )
 
     let nErr = 0

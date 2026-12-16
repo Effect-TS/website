@@ -111,6 +111,7 @@ export const ModuleEntrySchema = Schema.Struct({
 export const ReleasePointerSchema = Schema.Struct({
   format: Schema.Literal(ARCHIVE_FORMAT),
   dataset: HexSha256,
+  encoding: Schema.optional(Schema.Literal("gzip")),
 })
 export type ReleasePointer = typeof ReleasePointerSchema.Type
 
