@@ -156,3 +156,23 @@ export function navigationIndex(
   }
   return { packages, navigation }
 }
+
+// A verified archive index reuses the same entries until the release pointer changes.
+// Keep the derived navigation only as long as that index is reachable.
+const archiveModels = new WeakMap<
+  ReadonlyArray<ModuleEntry>,
+  { release: string; index: ReturnType<typeof navigationIndex> }
+>()
+
+export function archiveNavigation(
+  entries: ReadonlyArray<ModuleEntry>,
+  release: string,
+) {
+  const cached = archiveModels.get(entries)
+  if (cached?.release === release) {
+    return cached.index
+  }
+  const index = navigationIndex(entries, release)
+  archiveModels.set(entries, { release, index })
+  return index
+}

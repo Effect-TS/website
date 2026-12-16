@@ -23,7 +23,6 @@ await writeFile(
     ...(explicitJsonArchives
       ? {
           API_REFERENCE_JSON_ARCHIVES: "true",
-          WEBSITE_REVISION: process.env.WEBSITE_REVISION ?? "",
         }
       : previewJsonArchivesBranch
         ? {

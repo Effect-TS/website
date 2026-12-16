@@ -10,6 +10,8 @@ import * as Url from "node:url"
 import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 
 const repoRoot = Url.fileURLToPath(new URL("../../..", import.meta.url))
+// Short browser TTL, five-minute edge trial. Rendered HTML is never stored in R2.
+const PUBLIC_ARCHIVE_CACHE = "public, max-age=60, s-maxage=300"
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const exists = (filePath: string) =>
@@ -121,13 +123,43 @@ function assertReleasePickerHtml(
   }
 }
 
+interface TimingMetric {
+  readonly dur?: number | undefined
+  readonly desc?: string | undefined
+}
+
+/** Parse `Server-Timing` into metrics with their `dur` (ms) and `desc`. */
+function serverTiming(response: Response): ReadonlyMap<string, TimingMetric> {
+  const metrics = new Map<string, TimingMetric>()
+  for (const metric of (response.headers.get("server-timing") ?? "").split(
+    ",",
+  )) {
+    const [rawName, ...params] = metric.split(";")
+    const name = rawName?.trim() ?? ""
+    if (name.length === 0) {
+      continue
+    }
+    const values = new Map(
+      params.map((param) => {
+        const [key = "", value = ""] = param.trim().split("=")
+        return [key, value.replace(/^"(.*)"$/, "$1")] as const
+      }),
+    )
+    const dur = values.get("dur")
+    metrics.set(name, {
+      dur: dur === undefined ? undefined : Number(dur),
+      desc: values.get("desc"),
+    })
+  }
+  return metrics
+}
+
 async function fetchChecked(
   baseUrl: string,
   pathname: string,
   options: {
     readonly method?: "GET" | "HEAD"
     readonly status: number
-    readonly archiveCache?: string | null | undefined
     readonly body?: "empty" | "non-empty" | undefined
   },
 ): Promise<{ readonly response: Response; readonly text: string }> {
@@ -135,13 +167,12 @@ async function fetchChecked(
   const label = `${method} ${pathname}`
   const response = await fetch(`${baseUrl}${pathname}`, { method })
   assert.equal(response.status, options.status, `${label} status`)
-  if (options.archiveCache !== undefined) {
-    assert.equal(
-      response.headers.get("x-archive-cache"),
-      options.archiveCache,
-      `${label} x-archive-cache`,
-    )
-  }
+  // The R2 HTML cache and its diagnostic header are gone.
+  assert.equal(
+    response.headers.get("x-archive-cache"),
+    null,
+    `${label} unexpected x-archive-cache`,
+  )
   const text = await response.text()
   if (options.body === "empty") {
     assert.equal(text.length, 0, `${label} expected empty body`)
@@ -180,31 +211,107 @@ async function findFirstAsset(bucketDir: string): Promise<string | undefined> {
   }
 }
 
-async function checkMissThenHit(
+async function listBucketEntries(
+  bucketDir: string,
+): Promise<ReadonlyArray<string>> {
+  const entries = await Fs.readdir(bucketDir, { recursive: true })
+  return entries.map((entry) => entry.split(Path.sep).join("/")).sort()
+}
+
+/** A streamed public render: edge-cacheable headers and per-phase Server-Timing. */
+async function getArchivePage(
+  baseUrl: string,
+  pathname: string,
+  isModule: boolean,
+) {
+  const label = `GET ${pathname}`
+  const page = await fetchChecked(baseUrl, pathname, {
+    status: 200,
+    body: "non-empty",
+  })
+  const headers = page.response.headers
+  assert.equal(
+    headers.get("cache-control"),
+    PUBLIC_ARCHIVE_CACHE,
+    `${label} cache-control`,
+  )
+  assert.ok(
+    (headers.get("content-type") ?? "").includes("text/html"),
+    `${label} expected text/html content-type`,
+  )
+  const timing = serverTiming(page.response)
+  const required = [
+    "pointer",
+    "index",
+    ...(isModule ? ["module"] : []),
+    "astro",
+  ]
+  for (const name of required) {
+    assert.ok(
+      timing.has(name),
+      `${label} Server-Timing missing ${name}: ${headers.get("server-timing")}`,
+    )
+  }
+  if (!isModule) {
+    assert.ok(!timing.has("module"), `${label} read a module document`)
+  }
+  return { text: page.text, timing }
+}
+
+/**
+ * Two GETs render twice (nothing is cached in R2) and must produce the same
+ * HTML. The dev server is one isolate, so the second reuses its memoized
+ * verified dataset.
+ */
+async function checkRepeatRender(
   baseUrl: string,
   pathname: string,
   channel: string,
   release: string,
+  isModule: boolean,
 ) {
-  const cold = await fetchChecked(baseUrl, pathname, {
-    status: 200,
-    archiveCache: "MISS",
-    body: "non-empty",
-  })
-  assertReleasePickerHtml(cold.text, channel, release, pathname)
+  const first = await getArchivePage(baseUrl, pathname, isModule)
+  assertReleasePickerHtml(first.text, channel, release, pathname)
+  const second = await getArchivePage(baseUrl, pathname, isModule)
+  // Astro dev adds per-render timings to hydrated islands.
+  const stableHtml = (html: string) =>
+    html.replace(/ server-render-time="[\d.]+"(?=[ >])/g, "")
+  assert.ok(
+    stableHtml(second.text) === stableHtml(first.text),
+    `GET ${pathname} repeat render parity`,
+  )
+  assert.equal(
+    second.timing.get("index")?.desc,
+    "memory",
+    `GET ${pathname} did not reuse the memoized dataset`,
+  )
 
-  const warm = await fetchChecked(baseUrl, pathname, {
+  const head = await fetchChecked(baseUrl, pathname, {
+    method: "HEAD",
     status: 200,
-    archiveCache: "HIT",
-    body: "non-empty",
+    body: "empty",
   })
-  assert.equal(warm.text, cold.text, `GET ${pathname} cached HTML parity`)
+  assert.equal(
+    head.response.headers.get("cache-control"),
+    PUBLIC_ARCHIVE_CACHE,
+    `HEAD ${pathname} cache-control`,
+  )
+  const headTiming = serverTiming(head.response)
+  assert.ok(
+    headTiming.has("pointer") && headTiming.has("index"),
+    `HEAD ${pathname} Server-Timing missing pointer or index`,
+  )
+  assert.ok(
+    !headTiming.has("astro") && !headTiming.has("module"),
+    `HEAD ${pathname} read the module or rendered with Astro`,
+  )
 
   return {
     pathname,
-    bytes: new TextEncoder().encode(cold.text).byteLength,
-    firstCache: cold.response.headers.get("x-archive-cache"),
-    secondCache: warm.response.headers.get("x-archive-cache"),
+    bytes: new TextEncoder().encode(first.text).byteLength,
+    serverTiming: [first.timing, second.timing].map((timing) =>
+      Object.fromEntries(timing),
+    ),
   }
 }
 
@@ -217,7 +324,6 @@ async function main(): Promise<void> {
   const release = process.env.API_REFERENCE_RELEASE ?? "4.2.0"
   const pkg = process.env.API_REFERENCE_SMOKE_PACKAGE ?? "effect"
   const mod = process.env.API_REFERENCE_SMOKE_MODULE ?? "Array"
-  const revision = process.env.WEBSITE_REVISION ?? `smoke-${Date.now()}`
   const port = process.env.PORT
     ? Number.parseInt(process.env.PORT, 10)
     : await findFreePort()
@@ -233,6 +339,8 @@ async function main(): Promise<void> {
     await exists(pointerFile),
     `Missing exported JSON archive pointer at ${pointerFile}. Export a release into ${bucketDir} first.`,
   )
+
+  const bucketBefore = await listBucketEntries(bucketDir)
 
   const baseUrl = `http://127.0.0.1:${port}`
   const logs: Array<string> = []
@@ -258,7 +366,6 @@ async function main(): Promise<void> {
         TMPDIR: tmpDir,
         API_REFERENCE_REMOTE: "true",
         API_REFERENCE_JSON_ARCHIVES: "true",
-        WEBSITE_REVISION: revision,
         API_REFERENCE_LOCAL_BUCKET: bucketDir,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -359,27 +466,23 @@ async function main(): Promise<void> {
 
     const baseArchive = `/docs/${channel}/api/releases/${release}`
     const pages = [
-      await checkMissThenHit(baseUrl, baseArchive, channel, release),
-      await checkMissThenHit(
+      await checkRepeatRender(baseUrl, baseArchive, channel, release, false),
+      await checkRepeatRender(
         baseUrl,
         `${baseArchive}/${pkg}`,
         channel,
         release,
+        false,
       ),
-      await checkMissThenHit(
+      await checkRepeatRender(
         baseUrl,
         `${baseArchive}/${pkg}/${mod}`,
         channel,
         release,
+        true,
       ),
     ]
 
-    await fetchChecked(baseUrl, `${baseArchive}/${pkg}/${mod}`, {
-      method: "HEAD",
-      status: 200,
-      archiveCache: "HIT",
-      body: "empty",
-    })
     await fetchChecked(baseUrl, `${baseArchive}/${pkg}/DoesNotExistInSmoke`, {
       method: "HEAD",
       status: 404,
@@ -390,12 +493,11 @@ async function main(): Promise<void> {
     const { response: fallbackRes } = await fetchChecked(
       baseUrl,
       fallbackPath,
-      { status: 404, archiveCache: null },
+      { status: 404 },
     )
     await fetchChecked(baseUrl, fallbackPath, {
       method: "HEAD",
       status: 404,
-      archiveCache: null,
       body: "empty",
     })
 
@@ -428,13 +530,11 @@ async function main(): Promise<void> {
       const legacyPath = `/docs/${channel}/api/releases/${legacyRelease}`
       await fetchChecked(baseUrl, legacyPath, {
         status: 200,
-        archiveCache: null,
         body: "non-empty",
       })
       await fetchChecked(baseUrl, legacyPath, {
         method: "HEAD",
         status: 200,
-        archiveCache: null,
         body: "empty",
       })
       legacyFallbackChecked = legacyRelease
@@ -446,11 +546,17 @@ async function main(): Promise<void> {
     if (asset) {
       await fetchChecked(baseUrl, `/api-assets/${asset}`, {
         status: 200,
-        archiveCache: null,
         body: "non-empty",
       })
       assetChecked = asset
     }
+
+    // The Worker only reads R2; serving pages must not add or remove objects.
+    assert.deepEqual(
+      await listBucketEntries(bucketDir),
+      bucketBefore,
+      `Serving changed the local bucket at ${bucketDir}`,
+    )
 
     console.log(
       JSON.stringify(
@@ -458,7 +564,7 @@ async function main(): Promise<void> {
           ok: true,
           baseUrl,
           bucketDir,
-          websiteRevision: revision,
+          bucketEntries: bucketBefore.length,
           releases,
           pages,
           fallbackStatus: fallbackRes.status,

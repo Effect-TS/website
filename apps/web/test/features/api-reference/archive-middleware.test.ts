@@ -4,7 +4,6 @@ import * as Path from "node:path"
 import * as Effect from "effect/Effect"
 import { assert, test, vi } from "vite-plus/test"
 import {
-  ARCHIVE_CACHE_HEADER,
   serveArchive,
   type ArchivePage,
 } from "../../../src/features/api-reference/archive"
@@ -56,7 +55,6 @@ test("passes non-archive and prerendered routes straight through to next()", asy
   const fallbackSpy = vi.fn()
   const middleware = createArchiveMiddleware({
     getBucket: () => undefined,
-    getWebsiteRevision: () => "rev-1",
     serveArchive: serveArchiveSpy,
     serveFallback: fallbackSpy,
   })
@@ -95,7 +93,6 @@ test("rejects non-GET/HEAD requests on archive route with 405", async () => {
   const nextSpy = vi.fn(async () => new Response("rendered"))
   const middleware = createArchiveMiddleware({
     getBucket: () => undefined,
-    getWebsiteRevision: () => "rev-1",
     serveArchive: serveArchiveSpy,
     serveFallback: fallbackSpy,
   })
@@ -111,29 +108,6 @@ test("rejects non-GET/HEAD requests on archive route with 405", async () => {
   assert.equal(nextSpy.mock.calls.length, 0)
 })
 
-test("returns 503 when build-time website revision is missing", async () => {
-  const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
-  try {
-    const serveArchiveSpy = vi.fn()
-    const nextSpy = vi.fn(async () => new Response("rendered"))
-    const middleware = createArchiveMiddleware({
-      getBucket: () => undefined,
-      getWebsiteRevision: () => undefined,
-      serveArchive: serveArchiveSpy,
-    })
-
-    const response = await middleware(
-      makeContext("/docs/v4/api/releases/4.2.0/effect/Array"),
-      nextSpy,
-    )
-    assert.equal(response.status, 503)
-    assert.equal(serveArchiveSpy.mock.calls.length, 0)
-    assert.equal(nextSpy.mock.calls.length, 0)
-  } finally {
-    errorSpy.mockRestore()
-  }
-})
-
 test("sets locals.apiArchive before calling next() in render callback and skips fallback", async () => {
   const page = { channel: "v4", release: "4.2.0", entries: [] }
   const fallbackSpy = vi.fn()
@@ -141,9 +115,7 @@ test("sets locals.apiArchive before calling next() in render callback and skips 
 
   const middleware = createArchiveMiddleware({
     getBucket: () => undefined,
-    getWebsiteRevision: () => "rev-abc",
-    serveArchive: async (_bucket, _request, revision, render) => {
-      assert.equal(revision, "rev-abc")
+    serveArchive: async (_bucket, _request, render) => {
       const rendered = await render(page)
       const body = await rendered.text()
       return new Response(`wrapped:${body}`, {
@@ -166,17 +138,12 @@ test("sets locals.apiArchive before calling next() in render callback and skips 
   assert.equal(fallbackSpy.mock.calls.length, 0)
 })
 
-test("returns cached archive response directly without invoking next() or fallback", async () => {
+test("returns a serveArchive response directly without invoking next() or fallback", async () => {
   const nextSpy = vi.fn(async () => new Response("should-not-render"))
   const fallbackSpy = vi.fn()
   const middleware = createArchiveMiddleware({
     getBucket: () => undefined,
-    getWebsiteRevision: () => "rev-abc",
-    serveArchive: async () =>
-      new Response("cached-html", {
-        status: 200,
-        headers: { [ARCHIVE_CACHE_HEADER]: "HIT" },
-      }),
+    serveArchive: async () => new Response("archive-html", { status: 200 }),
     serveFallback: fallbackSpy,
   })
 
@@ -185,7 +152,7 @@ test("returns cached archive response directly without invoking next() or fallba
     nextSpy,
   )
   assert.equal(response.status, 200)
-  assert.equal(await response.text(), "cached-html")
+  assert.equal(await response.text(), "archive-html")
   assert.equal(nextSpy.mock.calls.length, 0)
   assert.equal(fallbackSpy.mock.calls.length, 0)
 })
@@ -214,7 +181,6 @@ test("falls back to existing serve when serveArchive returns undefined", async (
   const nextSpy = vi.fn(async () => new Response("should-not-render"))
   const middleware = createArchiveMiddleware({
     getBucket: () => bucket,
-    getWebsiteRevision: () => "rev-abc",
     serveArchive: async () => undefined,
     serveFallback: serveLegacyFallback,
   })
@@ -235,31 +201,55 @@ test("falls back to existing serve when serveArchive returns undefined", async (
   assert.equal(nextSpy.mock.calls.length, 0)
 })
 
-test("end-to-end middleware + real serveArchive + filesystem R2 substitute caches HTML and falls back for legacy releases", async () => {
-  await withTempDir("archive-mw-e2e-", async (dir) => {
-    const bucket = createFilesystemBucket(dir)
-    const legacyRenderId = "d".repeat(64)
+async function writeFiles(
+  dir: string,
+  files: Iterable<readonly [string, string]>,
+): Promise<void> {
+  for (const [key, value] of files) {
+    const path = Path.join(dir, key)
+    await Fs.mkdir(Path.dirname(path), { recursive: true })
+    await Fs.writeFile(path, value)
+  }
+}
 
-    await seedArchiveRelease(bucket, {
+async function listFiles(dir: string): Promise<Array<string>> {
+  const entries = await Fs.readdir(dir, {
+    recursive: true,
+    withFileTypes: true,
+  })
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => Path.relative(dir, Path.join(entry.parentPath, entry.name)))
+    .sort()
+}
+
+test("end-to-end middleware + real serveArchive + filesystem R2 substitute renders on demand without writes and falls back for legacy releases", async () => {
+  await withTempDir("archive-mw-e2e-", async (dir) => {
+    const legacyRenderId = "d".repeat(64)
+    const seed = new Map<string, string>([
+      [
+        "catalog/v4.json",
+        JSON.stringify({ releases: { "4.1.0": legacyRenderId } }),
+      ],
+      [
+        `renders/${legacyRenderId}/docs/v4/api/releases/4.1.0/effect/Array/index.html`,
+        "<html>legacy-4.1.0</html>",
+      ],
+    ])
+    await seedArchiveRelease(seed, {
       entries: [makeEntry({ modulePath: "Array", packageModuleCount: 1 })],
     })
-    await bucket.put(
-      "catalog/v4.json",
-      JSON.stringify({ releases: { "4.1.0": legacyRenderId } }),
-    )
-    await bucket.put(
-      `renders/${legacyRenderId}/docs/v4/api/releases/4.1.0/effect/Array/index.html`,
-      "<html>legacy-4.1.0</html>",
-    )
+    await writeFiles(dir, seed)
+    const seededFiles = await listFiles(dir)
 
     let renderCount = 0
-    const run = (revision: string, pathname: string, method = "GET") => {
+    const middleware = createArchiveMiddleware({
+      getBucket: () => createFilesystemBucket(dir),
+      serveArchive,
+    })
+    const run = (pathname: string, method = "GET") => {
       const ctx = makeContext(pathname, { method })
-      return createArchiveMiddleware({
-        getBucket: () => createFilesystemBucket(dir),
-        getWebsiteRevision: () => revision,
-        serveArchive,
-      })(ctx, async () => {
+      return middleware(ctx, async () => {
         renderCount += 1
         const page = (ctx.locals as { apiArchive?: ArchivePage }).apiArchive
         assert.isDefined(page)
@@ -273,69 +263,56 @@ test("end-to-end middleware + real serveArchive + filesystem R2 substitute cache
       })
     }
 
-    // 1. Cold MISS renders via Archive.astro (next) and caches HTML to disk.
-    const res1 = await run(
-      "rev-build-1",
-      "/docs/v4/api/releases/4.2.0/effect/Array",
-    )
-    assert.equal(res1.status, 200)
-    assert.equal(res1.headers.get(ARCHIVE_CACHE_HEADER), "MISS")
-    assert.equal(
-      await res1.text(),
-      "<html><body>4.2.0:v4/effect/Array</body></html>",
-    )
-    assert.equal(renderCount, 1)
+    // 1. Every GET renders via Archive.astro (next) with public cache headers.
+    for (const expectedRenders of [1, 2]) {
+      const res = await run("/docs/v4/api/releases/4.2.0/effect/Array")
+      assert.equal(res.status, 200)
+      assert.equal(
+        await res.text(),
+        "<html><body>4.2.0:v4/effect/Array</body></html>",
+      )
+      assert.equal(
+        res.headers.get("cache-control"),
+        "public, max-age=60, s-maxage=300",
+      )
+      assert.isNull(res.headers.get("x-archive-cache"))
+      assert.match(res.headers.get("server-timing") ?? "", /\bastro\b/)
+      assert.equal(renderCount, expectedRenders)
+    }
 
-    // 2. Warm HIT from a fresh bucket instance skips next().
-    const res2 = await run(
-      "rev-build-1",
-      "/docs/v4/api/releases/4.2.0/effect/Array",
-    )
-    assert.equal(res2.status, 200)
-    assert.equal(res2.headers.get(ARCHIVE_CACHE_HEADER), "HIT")
-    assert.equal(
-      await res2.text(),
-      "<html><body>4.2.0:v4/effect/Array</body></html>",
-    )
-    assert.equal(renderCount, 1)
-
-    // 3. HEAD hits cached HTML with null body.
+    // 2. Cold HEAD answers from route membership without rendering.
     const resHead = await run(
-      "rev-build-1",
       "/docs/v4/api/releases/4.2.0/effect/Array",
       "HEAD",
     )
     assert.equal(resHead.status, 200)
-    assert.equal(resHead.headers.get(ARCHIVE_CACHE_HEADER), "HIT")
     assert.isNull(resHead.body)
-    assert.equal(renderCount, 1)
-
-    // 4. Different WEBSITE_REVISION misses cache and re-renders.
-    const res3 = await run(
-      "rev-build-2",
-      "/docs/v4/api/releases/4.2.0/effect/Array",
-    )
-    assert.equal(res3.status, 200)
-    assert.equal(res3.headers.get(ARCHIVE_CACHE_HEADER), "MISS")
     assert.equal(renderCount, 2)
 
-    // 5. Release without JSON pointer falls back to legacy HTML archive.
-    const resLegacy = await run(
-      "rev-build-1",
-      "/docs/v4/api/releases/4.1.0/effect/Array",
-    )
+    // 3. Release without JSON pointer falls back to legacy HTML archive.
+    const resLegacy = await run("/docs/v4/api/releases/4.1.0/effect/Array")
     assert.equal(resLegacy.status, 200)
-    assert.isNull(resLegacy.headers.get(ARCHIVE_CACHE_HEADER))
     assert.equal(await resLegacy.text(), "<html>legacy-4.1.0</html>")
+    const resLegacyHead = await run(
+      "/docs/v4/api/releases/4.1.0/effect/Array",
+      "HEAD",
+    )
+    assert.equal(resLegacyHead.status, 200)
+    assert.isNull(resLegacyHead.body)
     assert.equal(renderCount, 2)
 
-    // 6. Mixed + duplicate releases.json dedupes 4.2.0 and merges legacy 4.1.0.
-    await bucket.put(
-      "catalog/v4.json",
-      JSON.stringify({
-        releases: { "4.1.0": legacyRenderId, "4.2.0": legacyRenderId },
-      }),
-    )
+    // 4. Nothing rendered was written back to the bucket.
+    assert.deepEqual(await listFiles(dir), seededFiles)
+
+    // 5. Mixed + duplicate releases.json dedupes 4.2.0 and merges legacy 4.1.0.
+    await writeFiles(dir, [
+      [
+        "catalog/v4.json",
+        JSON.stringify({
+          releases: { "4.1.0": legacyRenderId, "4.2.0": legacyRenderId },
+        }),
+      ],
+    ])
     const mixedRes = await Effect.runPromise(
       serve(createFilesystemBucket(dir), "/docs/v4/api/releases.json", false, {
         jsonArchives: true,
@@ -353,25 +330,16 @@ test("end-to-end middleware + real serveArchive + filesystem R2 substitute cache
     )
     assert.equal(mixedHead.status, 200)
     assert.isNull(mixedHead.body)
-
-    // 7. Legacy fallback HEAD succeeds with null body and no X-Archive-Cache.
-    const resLegacyHead = await run(
-      "rev-build-1",
-      "/docs/v4/api/releases/4.1.0/effect/Array",
-      "HEAD",
-    )
-    assert.equal(resLegacyHead.status, 200)
-    assert.isNull(resLegacyHead.headers.get(ARCHIVE_CACHE_HEADER))
-    assert.isNull(resLegacyHead.body)
   })
 })
 
-test("JSON-only archive bucket populates release picker list and supports cold/warm HEAD", async () => {
+test("JSON-only archive bucket populates release picker list and supports cold HEAD", async () => {
   await withTempDir("archive-mw-json-only-", async (dir) => {
-    const bucket = createFilesystemBucket(dir)
-    await seedArchiveRelease(bucket, {
+    const seed = new Map<string, string>()
+    await seedArchiveRelease(seed, {
       entries: [makeEntry({ modulePath: "Option", packageModuleCount: 1 })],
     })
+    await writeFiles(dir, seed)
 
     // Release picker list returns ["4.2.0"] only when jsonArchives is enabled.
     const releasesOff = await Effect.runPromise(
@@ -390,7 +358,6 @@ test("JSON-only archive bucket populates release picker list and supports cold/w
 
     const runner = createArchiveMiddleware({
       getBucket: () => createFilesystemBucket(dir),
-      getWebsiteRevision: () => "rev-json-only",
       serveArchive,
     })
     const runHead = (pathname: string) => {
@@ -410,7 +377,10 @@ test("JSON-only archive bucket populates release picker list and supports cold/w
       "/docs/v4/api/releases/4.2.0/effect/Option",
     )
     assert.equal(coldHeadRes.status, 200)
-    assert.equal(coldHeadRes.headers.get(ARCHIVE_CACHE_HEADER), "MISS")
+    assert.equal(
+      coldHeadRes.headers.get("cache-control"),
+      "public, max-age=60, s-maxage=300",
+    )
     assert.isNull(coldHeadRes.body)
 
     const missingHeadRes = await runHead(

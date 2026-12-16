@@ -5,7 +5,7 @@ import ApiModuleView from "@/features/api-reference/ApiModuleView.astro"
 import ApiPackageView, {
   type ApiPackageSummary,
 } from "@/features/api-reference/ApiPackageView.astro"
-import { navigationIndex } from "@/features/api-reference/navigation"
+import { archiveNavigation } from "@/features/api-reference/navigation"
 
 export const prerender = false
 
@@ -26,7 +26,7 @@ const moduleView = (() => {
   if (page.snippets === undefined) {
     throw new Error(`Missing precompiled snippets for archive entry ${page.entry.id}`)
   }
-  const { navigation } = navigationIndex(page.entries, page.release)
+  const { navigation } = archiveNavigation(page.entries, page.release)
   return {
     entry: page.entry,
     apiModule: page.document,
@@ -39,7 +39,7 @@ const packageView = (() => {
   if (moduleView !== undefined || page.packageSlug === undefined) {
     return undefined
   }
-  const { packages, navigation } = navigationIndex(page.entries, page.release)
+  const { packages, navigation } = archiveNavigation(page.entries, page.release)
   const modules = packages.get(`${page.channel}/${page.packageSlug}`)
   if (modules === undefined) {
     return undefined

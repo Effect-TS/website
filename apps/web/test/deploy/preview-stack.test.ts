@@ -217,7 +217,7 @@ test("prototype PR preview creates a disposable R2 bucket, seeds it in parallel,
 
   assert.isTrue(dependsOn(graph, "WebsiteWorker", "ApiReference"))
   assert.equal(website?.env?.API_REFERENCE_JSON_ARCHIVES, "true")
-  assert.equal(website?.env?.WEBSITE_REVISION, DEFAULT_REVISION)
+  assert.isUndefined(website?.env?.WEBSITE_REVISION)
 
   assert.equal(seed?.command, "node apps/web/scripts/seed-preview-archive.ts")
   assert.equal(seedBucketEnv, "effect-website-api-pr-1638")
@@ -419,7 +419,6 @@ test("write-alchemy-build-input preserves default shape and marks prototype prev
       PUBLIC_POSTHOG_API_HOST: "",
       PUBLIC_POSTHOG_KEY: "",
       API_REFERENCE_JSON_ARCHIVES: "true",
-      WEBSITE_REVISION: "local-rev-1",
     })
   } finally {
     if (previous === undefined) {

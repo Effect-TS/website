@@ -5,8 +5,6 @@ import { ARCHIVE_ROUTE_PATTERN } from "./archive-entry"
 import { serveArchive } from "./archive"
 import { serve, type Bucket } from "./serve"
 
-declare const __API_REFERENCE_WEBSITE_REVISION__: string | undefined
-
 export interface ArchiveMiddlewareContext {
   readonly isPrerendered: boolean
   readonly routePattern: string
@@ -18,7 +16,6 @@ export interface ArchiveMiddlewareContext {
 export type ArchiveServeFn<TBucket = Bucket, TPage = unknown> = (
   bucket: TBucket | undefined,
   request: Request,
-  websiteRevision: string,
   render: (page: TPage) => Promise<Response>,
 ) => Promise<Response | undefined>
 
@@ -33,17 +30,8 @@ export interface ArchiveMiddlewareDependencies<
   TPage = unknown,
 > {
   readonly getBucket: () => TBucket | undefined
-  readonly getWebsiteRevision: () => string | undefined
   readonly serveArchive: ArchiveServeFn<TBucket, TPage>
   readonly serveFallback?: ArchiveFallbackFn | undefined
-}
-
-export function readBuildWebsiteRevision(): string | undefined {
-  const value =
-    typeof __API_REFERENCE_WEBSITE_REVISION__ === "string"
-      ? __API_REFERENCE_WEBSITE_REVISION__.trim()
-      : ""
-  return value.length > 0 ? value : undefined
 }
 
 export const serveLegacyFallback: ArchiveFallbackFn = (
@@ -91,19 +79,11 @@ export function createArchiveMiddleware<
         headers: { Allow: "GET, HEAD" },
       })
     }
-    const websiteRevision = deps.getWebsiteRevision()
-    if (!websiteRevision) {
-      console.error(
-        "API_REFERENCE_JSON_ARCHIVES middleware is missing build-time WEBSITE_REVISION",
-      )
-      return unavailable()
-    }
     const bucket = deps.getBucket()
     try {
       const response = await deps.serveArchive(
         bucket,
         context.request,
-        websiteRevision,
         async (page) => {
           Object.assign(context.locals, { apiArchive: page })
           return next()
@@ -122,7 +102,6 @@ export function createArchiveMiddleware<
 
 const defaultMiddleware = createArchiveMiddleware({
   getBucket: () => Workers.env.API_REFERENCE,
-  getWebsiteRevision: readBuildWebsiteRevision,
   serveArchive,
 })
 

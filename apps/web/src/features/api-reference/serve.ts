@@ -30,7 +30,6 @@ export interface BucketListResult {
 
 export interface Bucket {
   readonly get: (key: string) => Promise<BucketObject | null>
-  readonly put?: ((key: string, value: string) => Promise<unknown>) | undefined
   readonly list?:
     | ((options?: BucketListOptions) => Promise<BucketListResult>)
     | undefined

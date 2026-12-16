@@ -13,7 +13,6 @@ import type * as ArchiveMiddlewareModule from "../../../src/features/api-referen
 import {
   apiDelivery,
   apiRoutes,
-  resolveWebsiteRevision,
 } from "../../../src/features/api-reference/routes"
 
 const archiveMiddlewareOnRequest = vi.fn<Astro.MiddlewareHandler>()
@@ -100,12 +99,10 @@ test("default apiDelivery leaves routes unchanged and never injects SSR archive 
   assert.isEmpty(remote.configs)
 })
 
-test("opt-in jsonArchives injects Archive.astro SSR route, middleware, and build-time revision define", () => {
-  const revision = "0123456789abcdef0123456789abcdef01234567"
+test("opt-in jsonArchives injects Archive.astro SSR route, middleware, and release discovery flag", () => {
   const local = runSetup(
     apiDelivery(false, {
       jsonArchives: true,
-      websiteRevision: revision,
     }),
     "build",
   )
@@ -142,16 +139,11 @@ test("opt-in jsonArchives injects Archive.astro SSR route, middleware, and build
     readonly plugins?: ReadonlyArray<Vite.Plugin>
   }
   assert.equal(vite.define?.__API_REFERENCE_JSON_ARCHIVES__, "true")
-  assert.equal(
-    vite.define?.__API_REFERENCE_WEBSITE_REVISION__,
-    JSON.stringify(revision),
-  )
   assert.isUndefined(vite.plugins)
 
   const remote = runSetup(
     apiDelivery(true, {
       jsonArchives: true,
-      websiteRevision: revision,
     }),
     "build",
   )
@@ -166,37 +158,6 @@ test("opt-in jsonArchives injects Archive.astro SSR route, middleware, and build
   assert.equal(remote.middlewares.length, 1)
 })
 
-test("jsonArchives requires a valid non-empty build-specific WEBSITE_REVISION", () => {
-  for (const invalid of [
-    undefined,
-    "",
-    "   ",
-    ".",
-    "..",
-    "a/b",
-    "a\\b",
-    "bad revision",
-  ]) {
-    assert.throws(
-      () =>
-        runSetup(
-          apiDelivery(false, {
-            jsonArchives: true,
-            websiteRevision: invalid,
-          }),
-          "build",
-        ),
-      /WEBSITE_REVISION/,
-    )
-  }
-
-  assert.equal(
-    resolveWebsiteRevision("  0123456789abcdef0123456789abcdef01234567  "),
-    "0123456789abcdef0123456789abcdef01234567",
-  )
-  assert.equal(resolveWebsiteRevision("local-smoke_1.0"), "local-smoke_1.0")
-})
-
 test("localBucketDir is rejected during builds and wired as a dev-only Vite plugin in astro dev", () => {
   const bucketDir = Path.join(Os.tmpdir(), "json420-route-test")
   assert.throws(
@@ -204,7 +165,6 @@ test("localBucketDir is rejected during builds and wired as a dev-only Vite plug
       runSetup(
         apiDelivery(false, {
           jsonArchives: true,
-          websiteRevision: "local-smoke",
           localBucketDir: bucketDir,
         }),
         "build",
@@ -226,7 +186,6 @@ test("localBucketDir is rejected during builds and wired as a dev-only Vite plug
   const dev = runSetup(
     apiDelivery(false, {
       jsonArchives: true,
-      websiteRevision: "local-smoke",
       localBucketDir: bucketDir,
     }),
     "dev",

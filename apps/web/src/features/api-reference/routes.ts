@@ -5,27 +5,9 @@ import { localApiReferenceBucketPlugin } from "./local-bucket"
 
 const prefix = "/docs/[version]/api"
 
-const REVISION_PATTERN = /^[A-Za-z0-9._-]+$/
-
 export interface ApiDeliveryOptions {
   readonly jsonArchives?: boolean | undefined
-  readonly websiteRevision?: string | undefined
   readonly localBucketDir?: string | undefined
-}
-
-export function resolveWebsiteRevision(value: string | undefined): string {
-  const revision = value?.trim() ?? ""
-  if (
-    revision.length === 0 ||
-    revision === "." ||
-    revision === ".." ||
-    !REVISION_PATTERN.test(revision)
-  ) {
-    throw new Error(
-      "API_REFERENCE_JSON_ARCHIVES=true requires WEBSITE_REVISION to be set to a non-empty path-safe build revision",
-    )
-  }
-  return revision
 }
 
 /** Prerender the channel root, package pages and modules under a single release root. */
@@ -86,7 +68,6 @@ export function apiDelivery(
         if (options.jsonArchives !== true) {
           return
         }
-        const websiteRevision = resolveWebsiteRevision(options.websiteRevision)
         const devPlugins =
           localBucketDir && command === "dev"
             ? [localApiReferenceBucketPlugin(localBucketDir)]
@@ -95,8 +76,6 @@ export function apiDelivery(
           vite: {
             define: {
               __API_REFERENCE_JSON_ARCHIVES__: "true",
-              __API_REFERENCE_WEBSITE_REVISION__:
-                JSON.stringify(websiteRevision),
             },
             ...(devPlugins.length > 0 ? { plugins: devPlugins } : {}),
           },

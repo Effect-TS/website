@@ -28,7 +28,6 @@ import { incrementalBuildReport } from "./src/lib/incremental-build-report"
 
 const remote = process.env.API_REFERENCE_REMOTE === "true"
 const jsonArchives = resolveAstroJsonArchivesOptIn(process.env)
-const websiteRevision = process.env.WEBSITE_REVISION
 const localBucketDir = process.env.API_REFERENCE_LOCAL_BUCKET
 const api = apiReferencePlugin(undefined, remote)
 const FontsourceProvider = fontProviders.fontsource()
@@ -143,7 +142,6 @@ const config = defineConfig({
     ...(remote ? [] : [apiRoutes()]),
     apiDelivery(remote, {
       jsonArchives,
-      websiteRevision,
       localBucketDir,
     }),
     expressiveCode(),

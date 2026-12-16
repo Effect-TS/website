@@ -161,17 +161,9 @@ export const ArchiveObjectSchema = Schema.Struct({
 })
 export type ArchiveObject = typeof ArchiveObjectSchema.Type
 
-export const CachedHtmlSchema = Schema.Struct({
-  format: Schema.Literal(ARCHIVE_FORMAT),
-  headers: Schema.Array(Schema.Tuple([Schema.NonEmptyString, Schema.String])),
-  html: Schema.NonEmptyString,
-})
-export type CachedHtml = typeof CachedHtmlSchema.Type
-
 const ReleasePointerJson = Schema.fromJsonString(ReleasePointerSchema)
 const ArchiveDatasetJson = Schema.fromJsonString(ArchiveDatasetSchema)
 const ArchiveObjectJson = Schema.fromJsonString(ArchiveObjectSchema)
-const CachedHtmlJson = Schema.fromJsonString(CachedHtmlSchema)
 
 export const decodeReleasePointer = Schema.decodeEffect(ReleasePointerJson)
 export const encodeReleasePointer = Schema.encodeEffect(ReleasePointerJson)
@@ -179,15 +171,12 @@ export const decodeArchiveDataset = Schema.decodeEffect(ArchiveDatasetJson)
 export const encodeArchiveDataset = Schema.encodeEffect(ArchiveDatasetJson)
 export const decodeArchiveObject = Schema.decodeEffect(ArchiveObjectJson)
 export const encodeArchiveObject = Schema.encodeEffect(ArchiveObjectJson)
-export const decodeCachedHtml = Schema.decodeEffect(CachedHtmlJson)
-export const encodeCachedHtml = Schema.encodeEffect(CachedHtmlJson)
 
 export interface ArchiveRoute {
   readonly channel: string
   readonly release: string
   readonly packageSlug?: string | undefined
   readonly modulePath?: string | undefined
-  readonly canonicalPage: string
 }
 
 export type ParsedArchiveRoute =
@@ -267,7 +256,6 @@ export function parseArchiveRoute(pathname: string): ParsedArchiveRoute {
       route: {
         channel,
         release,
-        canonicalPage: "index.html",
       },
     }
   }
@@ -281,7 +269,6 @@ export function parseArchiveRoute(pathname: string): ParsedArchiveRoute {
         channel,
         release,
         packageSlug,
-        canonicalPage: `${packageSlug}/index.html`,
       },
     }
   }
@@ -296,7 +283,6 @@ export function parseArchiveRoute(pathname: string): ParsedArchiveRoute {
       release,
       packageSlug,
       modulePath,
-      canonicalPage: `${packageSlug}/${modulePath}/index.html`,
     },
   }
 }
@@ -335,24 +321,6 @@ export const sha256Hex = Effect.fnUntraced(function* (
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("")
-})
-
-const safeRevisionSegment = /^[A-Za-z0-9._-]{1,128}$/
-
-/** Build a collision-free R2 HTML cache key scoped by website revision, dataset, release, and canonical page. */
-export const renderedHtmlKey = Effect.fnUntraced(function* (
-  websiteRevision: string,
-  dataset: string,
-  route: ArchiveRoute,
-) {
-  const revisionSegment =
-    safeRevisionSegment.test(websiteRevision) &&
-    websiteRevision !== "." &&
-    websiteRevision !== ".." &&
-    !websiteRevision.startsWith("h-")
-      ? websiteRevision
-      : `h-${yield* sha256Hex(websiteRevision)}`
-  return `${ARCHIVE_PREFIX}/rendered/${revisionSegment}/${dataset}/${route.channel}/${route.release}/${route.canonicalPage}.json`
 })
 
 function escapeRegExp(value: string): string {

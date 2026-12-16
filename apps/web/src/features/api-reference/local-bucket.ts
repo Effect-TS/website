@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto"
+import { createHash } from "node:crypto"
 import * as Fs from "node:fs/promises"
 import * as Path from "node:path"
 import * as Url from "node:url"
@@ -16,7 +16,6 @@ export interface LocalBucketObject extends BucketObject {
 
 export interface LocalBucket extends Bucket {
   readonly get: (key: string) => Promise<LocalBucketObject | null>
-  readonly put: (key: string, value: string) => Promise<void>
   readonly list: (options?: BucketListOptions) => Promise<BucketListResult>
 }
 
@@ -75,7 +74,8 @@ function isMissingFileError(error: unknown): boolean {
 }
 
 /**
- * Minimal local filesystem substitute for an R2 bucket (dev and tests only).
+ * Minimal read-only local filesystem substitute for an R2 bucket (dev and
+ * tests only). The Worker never writes to R2, so neither does this.
  * Never bundled into the Worker: the dev Vite plugin uses `apply: "serve"`.
  */
 export function createFilesystemBucket(rootDir: string): LocalBucket {
@@ -106,22 +106,6 @@ export function createFilesystemBucket(rootDir: string): LocalBucket {
       }),
       text: async () => new TextDecoder().decode(bytes),
       arrayBuffer: async () => bytes.slice().buffer,
-    }
-  }
-
-  const put = async (key: string, value: string): Promise<void> => {
-    const filePath = resolveKeyPath(root, key)
-    if (!filePath) {
-      throw new Error(`Invalid local R2 object key: ${key}`)
-    }
-    await Fs.mkdir(Path.dirname(filePath), { recursive: true })
-    const tempPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
-    try {
-      await Fs.writeFile(tempPath, value, "utf8")
-      await Fs.rename(tempPath, filePath)
-    } catch (error) {
-      await Fs.rm(tempPath, { force: true }).catch(() => {})
-      throw error
     }
   }
 
@@ -184,7 +168,7 @@ export function createFilesystemBucket(rootDir: string): LocalBucket {
       : { objects, truncated: false }
   }
 
-  return { get, put, list }
+  return { get, list }
 }
 
 /**

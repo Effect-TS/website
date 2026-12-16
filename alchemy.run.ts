@@ -34,10 +34,7 @@ const Website = (
   // whose search content changed.
   overlayStoreId: Option.Option<Output.Output<string>>,
   searchApiKey: Config.Config<Redacted.Redacted>,
-  previewArchive: Option.Option<{
-    readonly bucket: Cloudflare.R2.Bucket
-    readonly websiteRevision: string
-  }>,
+  previewArchive: Option.Option<Cloudflare.R2.Bucket>,
 ) =>
   Cloudflare.Website.Astro(
     "WebsiteWorker",
@@ -56,10 +53,7 @@ const Website = (
           ? yield* Cloudflare.R2.Bucket("ApiReference", {
               name: apiReferenceBucketName,
             }).pipe(Alchemy.RemovalPolicy.retain(true))
-          : Option.match(previewArchive, {
-              onNone: () => undefined,
-              onSome: ({ bucket }) => bucket,
-            })
+          : Option.getOrUndefined(previewArchive)
 
       // Signs the cookie that tells voters apart. It is made once per stage and
       // kept in the deploy state.
@@ -123,13 +117,9 @@ const Website = (
           KV_REST_API_URL: Config.Redacted("KV_REST_API_URL"),
           KV_REST_API_TOKEN: Config.Redacted("KV_REST_API_TOKEN"),
           ...(apiReference ? { API_REFERENCE: apiReference } : {}),
-          ...Option.match(previewArchive, {
-            onNone: () => ({}),
-            onSome: ({ websiteRevision }) => ({
-              API_REFERENCE_JSON_ARCHIVES: "true",
-              WEBSITE_REVISION: websiteRevision,
-            }),
-          }),
+          ...(Option.isSome(previewArchive)
+            ? { API_REFERENCE_JSON_ARCHIVES: "true" }
+            : {}),
           DB: motwVote,
           MOTW_VOTE_SECRET: votesSecret.text,
           TURNSTILE_SITE_KEY: turnstile?.sitekey ?? TURNSTILE_TEST_KEYS.siteKey,
@@ -173,10 +163,7 @@ export default Alchemy.Stack(
     // Set when the preview has its own search store, to the synchronization
     // the preview comment waits for.
     let searchSynchronized: Output.Output<unknown> | undefined
-    let previewArchive = Option.none<{
-      readonly bucket: Cloudflare.R2.Bucket
-      readonly websiteRevision: string
-    }>()
+    let previewArchive = Option.none<Cloudflare.R2.Bucket>()
     // Set when the prototype preview seeds its isolated JSON archive bucket,
     // to the seed command output the preview comment waits for.
     let previewArchiveSeeded: Output.Output<unknown> | undefined
@@ -267,7 +254,7 @@ export default Alchemy.Stack(
         },
         timeout: "30 minutes",
       })
-      previewArchive = Option.some({ bucket, websiteRevision: sha })
+      previewArchive = Option.some(bucket)
       previewArchiveSeeded = seed.hash.input
     }
 
