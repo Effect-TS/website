@@ -53,12 +53,11 @@ async function page(pathname: string, timing: ReadonlyArray<string>) {
     "data-api-version-picker",
     `data-version="${channel}"`,
     `data-release="${release}"`,
-    `aria-label="Docs version ${channel}, archived release ${release}. Change version or release"`,
-    // The archive notice links back to the same page in the latest release.
-    `data-release-target="/docs/${channel}/api"`,
+    `aria-label="API release ${release}, archived. Change release"`,
   ]) {
     assert.ok(html.includes(needle), `${pathname} version picker: ${needle}`)
   }
+  assert.ok(!html.includes('aria-label="Version notice"'), pathname)
   return html
 }
 

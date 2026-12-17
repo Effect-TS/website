@@ -182,7 +182,7 @@ export const Font = createComponent(() => render\`\`)
   "\0stub:DocShell": `
 import { createComponent, render, renderSlot } from "astro/runtime/server/index.js"
 export default createComponent((result, props, slots) => render\`<!doctype html>
-<html data-version="\${props.version}" data-title="\${props.title ?? ""}" data-og-version="\${props.ogImageVersion ?? ""}" data-api-release="\${props.apiRelease?.release ?? ""}">
+<html data-version="\${props.version}" data-title="\${props.title ?? ""}" data-og-version="\${props.ogImageVersion ?? ""}">
   <body>
     <div data-slot-mobile-nav>\${renderSlot(result, slots["mobile-nav"])}</div>
     <div data-slot-sidebar>\${renderSlot(result, slots.sidebar)}</div>
@@ -460,7 +460,7 @@ describe("api-reference SSR archive UI", () => {
       entries,
     })
     assert.include(indexHtml, 'data-title="Effect v4 API Reference"')
-    assert.include(indexHtml, 'data-api-release="4.2.0"')
+    assert.include(indexHtml, 'data-release="4.2.0"')
     assert.include(indexHtml, 'href="/docs/v4/api/releases/4.2.0/effect"')
     assert.include(
       indexHtml,
@@ -473,7 +473,7 @@ describe("api-reference SSR archive UI", () => {
       { channel: "v4", release: "4.2.0", entries, packageSlug: "effect" },
     )
     assert.include(packageHtml, 'data-title="effect API Reference | Effect"')
-    assert.include(packageHtml, 'data-api-release="4.2.0"')
+    assert.include(packageHtml, 'data-release="4.2.0"')
     assert.include(
       packageHtml,
       'href="/docs/v4/api/releases/4.2.0/effect/Array"',
@@ -518,13 +518,11 @@ describe("api-reference SSR archive UI", () => {
       },
     )
     assert.include(moduleHtml, 'data-title="Array API Reference | Effect"')
-    assert.include(moduleHtml, 'data-api-release="4.2.0"')
-    // The docs bar carries the picker on phones, naming the archived release.
+    // The mobile navigation carries the picker on phones, naming the archived release.
     assert.include(moduleHtml, "data-api-version-picker")
-    assert.include(moduleHtml, 'data-release="4.2.0"')
     assert.include(
       moduleHtml,
-      'aria-label="Docs version v4, archived release 4.2.0. Change version or release"',
+      'aria-label="API release 4.2.0, archived. Change release"',
     )
     assert.include(moduleHtml, 'href="/docs/v4/api/releases/4.2.0/effect"')
     assert.include(moduleHtml, 'data-snip="module-0"')
@@ -647,73 +645,29 @@ describe("api-reference SSR archive UI", () => {
     assert.include(hugeOnlyHtml, "Show full signature (100,001")
   })
 
-  test("ApiVersionPicker names the release on the chip and the archive notice links back to latest", async () => {
+  test("API release controls distinguish latest and archived releases within one major", async () => {
     const picker = await vite.ssrLoadModule(
       Path.join(apiFeatureDir, "ApiVersionPicker.astro"),
     )
-    const links = [
-      {
-        version: "v4",
-        label: "v4",
-        href: "/docs/v4/api/effect",
-        current: true,
-      },
-      {
-        version: "v3",
-        label: "v3",
-        href: "/docs/v3/api/effect",
-        current: false,
-      },
-    ]
-    const render = (props: object) =>
-      container.renderToString(picker.default, {
-        props: { id: "menu", version: "v4", links, ...props },
-      })
-
-    const latest = await render({
-      context: { release: undefined, current: { v4: "4.2.0", v3: "3.21.4" } },
-    })
-    assert.include(
-      latest,
-      'aria-label="Docs version v4, latest release 4.2.0. Change version or release"',
-    )
-    assert.include(latest, "· 4.2.0")
-    assert.include(latest, "Previous · 3.21.4")
-    assert.include(
-      latest,
-      'data-current="{&quot;v4&quot;:&quot;4.2.0&quot;,&quot;v3&quot;:&quot;3.21.4&quot;}"',
-    )
-    assert.include(
-      latest,
-      'data-major="v4" data-picker-item aria-pressed="true"',
-    )
-    assert.notInclude(latest, "data-release=")
-
-    // Phones keep only the major on the chip, so the section tabs fit.
-    const compact = await render({
-      context: { release: "4.0.0", current: {} },
-      compact: true,
-    })
-    assert.notInclude(compact.split("</button>")[0], "· 4.0.0")
-    assert.include(compact, 'data-release="4.0.0"')
-    assert.include(compact, "· current")
-
-    const notice = await vite.ssrLoadModule(
-      Path.join(webSrc, "components/docs/DocsVersionNotice.astro"),
-    )
-    const archived = await container.renderToString(notice.default, {
-      props: {
-        version: "v4",
-        release: "4.0.0",
-        latest: { label: "latest v4", href: "/docs/v4/api" },
-      },
-    })
-    assert.include(archived, "an archived release")
-    assert.include(archived, 'data-release-target="/docs/v4/api"')
-    const previous = await container.renderToString(notice.default, {
-      props: { version: "v3", latest: { label: "v4", href: "/docs/v4" } },
-    })
-    assert.include(previous, "a previous version of")
-    assert.notInclude(previous, "data-release-target")
+    for (const compact of [true, false]) {
+      for (const release of [undefined, "4.0.0"]) {
+        const html = await container.renderToString(picker.default, {
+          props: {
+            id: "menu",
+            version: "v4",
+            compact,
+            context: { release, current: { v4: "4.2.0", v3: "3.21.4" } },
+          },
+        })
+        assert.include(
+          html,
+          release ? "API release 4.0.0, archived" : "API release 4.2.0, latest",
+        )
+        assert.include(html, 'popovertarget="menu"')
+        assert.include(html, 'aria-label="Filter API releases"')
+        assert.notInclude(html, "3.21.4")
+        assert.notInclude(html, "data-major")
+      }
+    }
   })
 })

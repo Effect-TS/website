@@ -1,6 +1,7 @@
 ---
 import { ChevronDown } from "@lucide/astro"
 
+import ApiVersionPicker from "./ApiVersionPicker.astro"
 import DocsMobileBar from "@/components/docs/DocsMobileBar.astro"
 import DocsSectionSwitch from "@/components/docs/DocsSectionSwitch.astro"
 import type { ReleaseContext } from "@/features/api-reference/release-navigation"
@@ -29,7 +30,7 @@ const selects = [
 ].filter(({ items }) => items.length > 0)
 ---
 
-<DocsMobileBar versionLinks={versionLinks} api={{ version, release: apiRelease }}>
+<DocsMobileBar versionLinks={versionLinks}>
   <DocsSectionSwitch section="api" version={version} orientation="horizontal" />
 </DocsMobileBar>
 
@@ -56,6 +57,7 @@ const selects = [
         />
       </label>
     ))}
+    <ApiVersionPicker id="api-release-mobile" version={version} context={apiRelease} compact />
   </div>
 </nav>
 

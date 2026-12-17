@@ -46,9 +46,9 @@ try {
       const url = "https://archive.test" + archive + suffix
       await page.goto(url)
       assert.deepEqual([...missing], [], "Missing archive assets on " + url)
-      // The navbar and docs bar each carry a picker; one shows per width.
+      // The sidebar and mobile navigation each carry a picker; one shows per width.
       const chip = page.getByRole("button", {
-        name: `Docs version ${channel}, archived release ${release}. Change version or release`,
+        name: `API release ${release}, archived. Change release`,
       })
       assert.equal(await chip.count(), 1, "Version picker on " + url)
       await chip.click()

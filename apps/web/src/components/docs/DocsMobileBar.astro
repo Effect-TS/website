@@ -1,7 +1,5 @@
 ---
 import DocsVersionMenu from "@/components/navigation/DocsVersionMenu.astro"
-import ApiVersionPicker from "@/features/api-reference/ApiVersionPicker.astro"
-import type { ReleaseContext } from "@/features/api-reference/release-navigation"
 import type { DocsVersionLink } from "@/lib/versions"
 
 /**
@@ -11,11 +9,9 @@ import type { DocsVersionLink } from "@/lib/versions"
  */
 interface Props {
   readonly versionLinks: ReadonlyArray<DocsVersionLink>
-  /** API reference pages show the release picker in place of the version menu. */
-  readonly api?: { readonly version: string; readonly release: ReleaseContext } | undefined
 }
 
-const { versionLinks, api } = Astro.props
+const { versionLinks } = Astro.props
 ---
 
 <nav
@@ -25,15 +21,5 @@ const { versionLinks, api } = Astro.props
   <div class="min-w-0 flex-1">
     <slot />
   </div>
-  {api ? (
-    <ApiVersionPicker
-      id="docs-version-menu-mobile"
-      version={api.version}
-      links={versionLinks}
-      context={api.release}
-      compact
-    />
-  ) : (
-    <DocsVersionMenu id="docs-version-menu-mobile" links={versionLinks} />
-  )}
+  <DocsVersionMenu id="docs-version-menu-mobile" links={versionLinks} />
 </nav>

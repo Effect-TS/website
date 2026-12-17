@@ -6,6 +6,7 @@ import { Search } from "@lucide/astro"
 import GitHubLogo from "@/assets/icons/fa7-brands/github.svg"
 import NpmLogo from "@/assets/icons/fa7-brands/npm.svg"
 import Eyebrow from "@/components/ui/Eyebrow.astro"
+import ApiVersionPicker from "./ApiVersionPicker.astro"
 import ApiMobileNavigation from "@/features/api-reference/ApiMobileNavigation.astro"
 import ApiSidebarNav from "@/features/api-reference/ApiSidebarNav.astro"
 import { groupName, moduleName, type navigationIndex } from "@/features/api-reference/navigation"
@@ -54,7 +55,6 @@ const displayName = pkg.name.replace("@effect/", "")
   activeSlug="api"
   version={version}
   versionLinks={versionLinks}
-  apiRelease={apiRelease}
 >
   <ApiMobileNavigation
     slot="mobile-nav"
@@ -77,7 +77,7 @@ const displayName = pkg.name.replace("@effect/", "")
 
       <h2 class="mb-1 font-mono text-lg font-semibold tracking-tight">{displayName}</h2>
 
-      <p class="font-mono text-xs text-muted-foreground">{pkg.version}</p>
+      <ApiVersionPicker id="api-release-sidebar" version={version} context={apiRelease} />
     </header>
 
     <div aria-label={`${pkg.name} modules`}>

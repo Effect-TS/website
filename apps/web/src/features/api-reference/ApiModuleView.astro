@@ -9,6 +9,7 @@ import ApiCodeExample, {
   type ApiCodeComponent,
 } from "@/features/api-reference/ApiCodeExample.astro"
 import ApiDeclaration from "@/features/api-reference/ApiDeclaration.astro"
+import ApiVersionPicker from "./ApiVersionPicker.astro"
 import ApiMobileNavigation from "@/features/api-reference/ApiMobileNavigation.astro"
 import * as ApiReference from "@/features/api-reference/ApiReference"
 import ApiSidebarNav from "@/features/api-reference/ApiSidebarNav.astro"
@@ -110,7 +111,6 @@ const tocItems = apiModule.groups.map((group) => ({
   activeSlug="api"
   version={entry.data.version}
   versionLinks={versionLinks}
-  apiRelease={apiRelease}
 >
   <ApiMobileNavigation
     slot="mobile-nav"
@@ -131,7 +131,11 @@ const tocItems = apiModule.groups.map((group) => ({
       </a>
 
       <h2 class="mb-1 font-mono text-lg font-semibold tracking-tight">{displayName}</h2>
-      <p class="font-mono text-xs text-muted-foreground">{entry.data.packageVersion}</p>
+      <ApiVersionPicker
+        id="api-release-sidebar"
+        version={entry.data.version}
+        context={apiRelease}
+      />
     </header>
 
     <ApiSidebarNav sections={sidebarSections} />

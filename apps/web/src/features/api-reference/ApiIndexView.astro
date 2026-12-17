@@ -4,6 +4,7 @@ import * as ApiReference from "@website/domain/ApiReference"
 import { Search } from "@lucide/astro"
 
 import Eyebrow from "@/components/ui/Eyebrow.astro"
+import ApiVersionPicker from "./ApiVersionPicker.astro"
 import ApiMobileNavigation from "@/features/api-reference/ApiMobileNavigation.astro"
 import ApiSidebarNav from "@/features/api-reference/ApiSidebarNav.astro"
 import { resolveApiReferenceOpenGraph } from "@/features/api-reference/open-graph"
@@ -191,7 +192,6 @@ const mobilePackages = [
   activeSlug="api"
   version={version}
   versionLinks={versionLinks}
-  apiRelease={apiRelease}
 >
   <ApiMobileNavigation
     slot="mobile-nav"
@@ -205,11 +205,14 @@ const mobilePackages = [
     <a
       href={apiRoot}
       aria-current="page"
-      class="mb-6 block font-mono text-sm font-medium tracking-wider text-foreground uppercase hover:underline"
+      class="mb-2 block font-mono text-sm font-medium tracking-wider text-foreground uppercase hover:underline"
     >
       API Reference
     </a>
 
+    <div class="mb-4">
+      <ApiVersionPicker id="api-release-sidebar" version={version} context={apiRelease} />
+    </div>
     <ApiSidebarNav sections={sidebarSections} />
   </nav>
 
