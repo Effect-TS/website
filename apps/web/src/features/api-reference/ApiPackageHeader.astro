@@ -1,0 +1,20 @@
+---
+import ApiVersionPicker from "./ApiVersionPicker.astro"
+import type { ReleaseContext } from "./release-navigation"
+
+interface Props {
+  readonly version: string
+  readonly context: ReleaseContext
+  readonly name: string
+  readonly packageVersion: string
+}
+const { version, context, name, packageVersion } = Astro.props
+const independent = packageVersion !== (context.release ?? context.current[version])
+---
+
+<h2 class="mb-1 flex flex-wrap items-baseline gap-x-2 font-mono text-lg font-semibold tracking-tight">
+  {name}
+  {independent && <span class="text-xs font-normal text-muted-foreground">{packageVersion}</span>}
+</h2>
+{independent && <p class="mt-3 mb-1 text-xs text-muted-foreground">Effect release</p>}
+<ApiVersionPicker id="api-release-sidebar" version={version} context={context} />

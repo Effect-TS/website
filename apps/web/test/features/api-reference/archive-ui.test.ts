@@ -434,6 +434,7 @@ describe("api-reference SSR archive UI", () => {
       makeEntry({
         packageName: "@effect/platform-node",
         packageSlug: "platform-node",
+        packageVersion: "0.37.1",
         modulePath: "NodeFileSystem",
         packageModuleCount: 1,
       }),
@@ -483,6 +484,19 @@ describe("api-reference SSR archive UI", () => {
       'href="/docs/v4/api/releases/4.2.0/effect/unstable/http/HttpClient"',
     )
     assert.include(packageHtml, "2 modules")
+    assert.notInclude(packageHtml, ">Effect release<")
+    const platform = await renderArchive(
+      "/docs/v4/api/releases/4.2.0/platform-node",
+      {
+        channel: "v4",
+        release: "4.2.0",
+        entries,
+        packageSlug: "platform-node",
+      },
+    )
+    assert.include(platform, ">0.37.1</span>")
+    assert.include(platform, ">Effect release</p>")
+    assert.include(platform, "API release 4.2.0, archived")
 
     assert.equal(
       (

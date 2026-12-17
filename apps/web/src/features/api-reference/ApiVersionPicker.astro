@@ -175,10 +175,12 @@ const releaseDot = "size-1.75 shrink-0 rounded-full border border-subtle-foregro
               : ""
     }
 
+    let openedAt = 0
     // Native popovers escape the scrolling sidebar and handle Escape and outside clicks.
     panel.addEventListener("beforetoggle", (event) => {
       if (event.newState !== "open") return
       const rect = trigger.getBoundingClientRect()
+      openedAt = rect.top
       panel.style.left = Math.max(16, Math.min(rect.left, window.innerWidth - 304)) + "px"
       const above = rect.bottom + 370 > window.innerHeight && rect.top > window.innerHeight / 2
       panel.style.top = above ? "auto" : rect.bottom + 6 + "px"
@@ -199,7 +201,11 @@ const releaseDot = "size-1.75 shrink-0 rounded-full border border-subtle-foregro
     }
     window.addEventListener("resize", close)
     const rail = trigger.closest("[data-doc-sidebar-rail]") ?? window
-    rail.addEventListener("scroll", close)
+    rail.addEventListener("scroll", () => {
+      // A queued scroll from bringing the button into view can fire after it opens.
+      if (panel.matches(":popover-open") && trigger.getBoundingClientRect().top !== openedAt)
+        close()
+    })
     filter.addEventListener("input", render)
     panel.addEventListener("keydown", (event) => {
       const items = [...list.querySelectorAll("a")]
