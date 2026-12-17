@@ -3,15 +3,8 @@ import NavigationLogo from "@/components/navigation/NavigationLogo.astro"
 import SocialLink from "@/components/SocialLink.astro"
 import ThemeToggle from "@/components/ui/ThemeToggle"
 import EffectDaysMobileMenu from "@/components/effect-days/EffectDaysMobileMenu.astro"
-import ViewScheduleButton from "@/components/effect-days/ViewScheduleButton.astro"
 import { cn } from "@/lib/utils"
 
-/**
- * Navbar for the Effect Days sub-site. Same chrome as the main site nav (the
- * `Navigation.astro` sticky bar), but with event-scoped links and a single
- * schedule CTA. The bar is a plain static wrapper; the only interactive part —
- * the mobile menu — is its own component.
- */
 interface Props {
   readonly activePath?: string | undefined
 }
@@ -22,11 +15,10 @@ const { activePath } = Astro.props
 const EVENT_HOME = { href: "/effect-days", label: "Effect Days" }
 
 const EVENT_LINKS = [
-  { href: "/effect-days/schedule", label: "Schedule" },
-  { href: "/effect-days#speakers", label: "Speakers" },
-  { href: "/effect-days#venue", label: "Venue" },
-  { href: "/effect-days/about-livorno", label: "About Livorno" },
-  { href: "/effect-days#faq", label: "FAQ" },
+  { href: "/effect-days#program", label: "Program" },
+  { href: "/effect-days#past-editions", label: "Past editions" },
+  { href: "/effect-days/schedule", label: "2026 schedule" },
+  { href: "/effect-days/code-of-conduct", label: "Code of conduct" },
 ]
 
 /* Anchors never mark active; the event home matches exactly so it does not
@@ -78,7 +70,6 @@ const navItemClass = (href: string) =>
         </div>
 
         <div class="ml-auto flex items-center gap-2 sm:gap-4">
-          <ViewScheduleButton size="sm" />
           <div class="hidden h-4.5 w-px bg-border-strong sm:block" aria-hidden="true"></div>
           <div class="hidden items-center gap-4 sm:flex">
             <SocialLink variant="github" />
