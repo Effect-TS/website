@@ -1,9 +1,9 @@
 # Historical API reference as JSON
 
 Archives are now published as compiled JSON instead of rendered HTML. Each
-release gets a permanent dataset in R2 that the Worker can later render on
-demand. Delivery is still disabled in production. Readers keep getting the
-existing HTML archive until a later change opts releases in.
+release gets a permanent dataset in R2 that the Worker renders on demand once
+production is [opted in](#production-opt-in). Until then readers keep getting
+the existing HTML archive.
 
 Publishing a JSON archive never changes the active snapshot, current pages
 or search.
@@ -119,6 +119,9 @@ Run the workflow again with the same snapshot and release, and set
 `publish-archive` printed it when it published. The pointer moves only if it
 still names that ID. The old objects stay in R2.
 
+Moving the pointer does not clear pages production already cached. See
+[Serve a repair](#serve-a-repair).
+
 ## Migrate 4.2.0
 
 4.2.0 has an HTML archive only and no JSON pointer in the production bucket.
@@ -133,13 +136,23 @@ gh workflow run api-archive.yml --ref main \
 
 Leave `replace_dataset` out. That snapshot's v4 revision `b16fde22` is the
 upstream `effect@4.2.0` tag. The HTML archive keeps serving 4.2.0 and stays
-as the fallback after delivery is enabled.
+as the fallback after [delivery is enabled](#production-opt-in).
 
-## Preview delivery
+## Production opt-in
 
-The Worker renders JSON archives only when `API_REFERENCE_JSON_ARCHIVES` is
-set. Today that is the `t3/api-json-archive-prototype` preview, which seeds
-4.2.0 into its own disposable bucket.
+Set the `API_REFERENCE_JSON_ARCHIVES` variable to `true` in the Production
+environment, then deploy. Anything but `true`, including an unset variable,
+leaves it off. It does not depend on `API_REFERENCE_REMOTE` and needs no
+secret.
+
+When on, Production Deployment
+
+- Adds `API_REFERENCE_JSON_ARCHIVES` to the website's Alchemy build inputs,
+  so the build never reuses one without the archive routes
+- Builds the archive route and middleware into the Worker
+
+The production bucket stays bound and retained either way. Previews never get
+the bucket, so their archive routes fall back to the HTML archive.
 
 - A missing JSON pointer falls back to the HTML archive
 - The Worker only reads R2 and never stores rendered HTML
@@ -147,6 +160,51 @@ set. Today that is the `t3/api-json-archive-prototype` preview, which seeds
 - Requests with cookies, authorization or a query string get `no-store`
 - Errors are never cached
 
-On a preview response, read `CF-Cache-Status` before `Server-Timing`. A
-`HIT` can replay timings from an earlier render, so only `MISS`, `EXPIRED`
-and `BYPASS` rows describe the Worker.
+Read `CF-Cache-Status` before `Server-Timing`. A `HIT` can replay timings
+from an earlier render, so only `MISS`, `EXPIRED` and `BYPASS` rows describe
+the Worker.
+
+### Turn it off
+
+Unset the variable and deploy. Only do that while every JSON release still has
+an HTML archive. With the flag off the Worker ignores JSON pointers, so a
+release published only as JSON drops out of the release picker and its pages
+return `404`.
+
+## Edge cache
+
+Public pages carry two cache tags, `api-archive` and a release tag such as
+`api-archive-v4-4.2.0`. Nothing purges them.
+
+Production does not share the edge cache across Worker versions, whether or
+not JSON archives are on. Each new production Worker version starts cold, so
+archived pages render again with the UI of the deploy that serves them. Within
+one version a page stays cached at the edge for up to a day. Browser copies can
+stay fresh for another minute. Legacy HTML archive pages and the
+`releases.json` catalog cache for only a minute, so they catch up on their own.
+
+A new release needs no cache action. Until its pointer exists the route serves
+the existing HTML archive, which caches for a minute.
+
+### Serve a repair
+
+A [repair](#repair-a-release) rewrites the pointer of a release production
+already serves without changing the Worker. A Production Deployment with
+unchanged code reuses the live version: Alchemy compares the website's memo
+inputs and the Worker's metadata hash, finds no change and uploads nothing, so
+the old pages stay cached. Do not count on an ordinary deploy to clear them.
+
+To serve the repair before the day runs out, run Production Deployment with
+`force_full_build`. It needs no new credentials.
+
+```sh
+gh workflow run production.yml --ref main -f force_full_build=true
+```
+
+`alchemy deploy --force` turns every unchanged resource into an update, and the
+Worker update always uploads the script, which Cloudflare records as a new
+version. The run also discards the Astro cache and rebuilds every page, and
+with `API_REFERENCE_REMOTE=true` it re-renders and publishes the current API
+channels. Confirm in the Cloudflare dashboard that the Worker's active version
+changed, then check that a repaired page answers `CF-Cache-Status: MISS` on its
+first request. Otherwise, wait a day.

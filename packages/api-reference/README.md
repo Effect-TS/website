@@ -2,7 +2,7 @@
 
 Each major version has a **current** reference, such as `/docs/v4/api`. An **archive** captures one exact release at a permanent URL, such as `/docs/v4/api/releases/4.2.0`. Search covers only the current release of each major.
 
-New archives are published as JSON. See [JSON archives](./JSON-ARCHIVES.md). Existing HTML archives keep serving until JSON delivery is enabled.
+New archives are published as JSON. See [JSON archives](./JSON-ARCHIVES.md). Existing HTML archives keep serving until production [opts into JSON delivery](./JSON-ARCHIVES.md#production-opt-in).
 
 ```mermaid
 flowchart TD

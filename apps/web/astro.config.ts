@@ -1,5 +1,4 @@
 import { apiRoutes, apiDelivery } from "./src/features/api-reference/routes"
-import { resolveAstroJsonArchivesOptIn } from "./src/features/api-reference/preview-json-archive"
 import { apiReferencePlugin } from "./src/features/api-reference/plugin"
 import { apiReferenceLinkVerification } from "./src/features/api-reference/link-verification"
 import mdx from "@astrojs/mdx"
@@ -27,7 +26,9 @@ import { remarkMermaid } from "./src/features/docs/remark-mermaid"
 import { incrementalBuildReport } from "./src/lib/incremental-build-report"
 
 const remote = process.env.API_REFERENCE_REMOTE === "true"
-const jsonArchives = resolveAstroJsonArchivesOptIn(process.env)
+// Renders archived releases from JSON on demand. Off unless set, and
+// independent of API_REFERENCE_REMOTE.
+const jsonArchives = process.env.API_REFERENCE_JSON_ARCHIVES === "true"
 const localBucketDir = process.env.API_REFERENCE_LOCAL_BUCKET
 const api = apiReferencePlugin(undefined, remote)
 const FontsourceProvider = fontProviders.fontsource()

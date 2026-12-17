@@ -54,6 +54,16 @@ void describe("check-workflow-invariants", () => {
     reject(/PR touches production/, ({ preview }) => {
       preview.jobs.deploy.environment = "Production"
     })
+    // A preview must never opt into production JSON archives.
+    reject(/PR touches production/, ({ preview }) => {
+      preview.jobs.deploy.env = {
+        ...preview.jobs.deploy.env,
+        API_REFERENCE_JSON_ARCHIVES: "${{ vars.API_REFERENCE_JSON_ARCHIVES }}",
+      }
+    })
+    reject(/PR touches production/, ({ check }) => {
+      check.jobs.check.env = { API_REFERENCE_JSON_ARCHIVES: "true" }
+    })
     reject(/runVerify/, ({ preview }) => {
       by(preview.jobs.deploy.steps, "verify").with.script = "runVerify()"
     })

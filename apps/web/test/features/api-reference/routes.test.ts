@@ -113,7 +113,6 @@ test("opt-in jsonArchives injects Archive.astro SSR route, middleware, and relea
       "/docs/[version]/api/releases.json",
       "/docs/[version]/api/releases/[...path]",
       "/api-assets/[...asset]",
-      "/_internal/purge-api-archive",
       "/docs/[version]/api/releases/[release]/[...path]",
     ],
   )
@@ -153,7 +152,6 @@ test("opt-in jsonArchives injects Archive.astro SSR route, middleware, and relea
     [
       "/docs/[version]/api/[...path]",
       "/api-assets/[...asset]",
-      "/_internal/purge-api-archive",
       "/docs/[version]/api/releases/[release]/[...path]",
     ],
   )

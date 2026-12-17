@@ -126,6 +126,9 @@ jobs:
     env:
       WEBSITE_REVISION: ${{ inputs.website_ref || github.sha }}
       API_REFERENCE_REMOTE: ${{ vars.API_REFERENCE_REMOTE }}
+      # "true" renders archived API releases from JSON on demand. Off unless
+      # set, and independent of API_REFERENCE_REMOTE.
+      API_REFERENCE_JSON_ARCHIVES: ${{ vars.API_REFERENCE_JSON_ARCHIVES }}
       PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
       PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
     steps:

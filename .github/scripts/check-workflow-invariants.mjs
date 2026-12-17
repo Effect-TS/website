@@ -29,7 +29,7 @@ const RECORD_RE = /api-reference\s+snapshot\s+record-active\b/
 const SYNC_RE = /mixedbread\s+sync\b/
 const ARCHIVE_PUBLISH_RE = /api-reference\s+publish-archive\b/
 const PROD_VAR_RE =
-  /R2_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)|API_REFERENCE_(REMOTE|BUCKET)/
+  /R2_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)|API_REFERENCE_(REMOTE|BUCKET|JSON_ARCHIVES)/
 
 const expr = (v) =>
   String(v ?? "")

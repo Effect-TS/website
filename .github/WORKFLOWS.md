@@ -206,6 +206,20 @@ unexpected tag as `invalid`.
 Production saves the Astro cache after a build, keyed by snapshot tag and
 commit SHA, so a new snapshot renders cold and `force_full_build` discards it.
 Non-forced deploys skip saving when the current revision's cache already hit.
+
+The production Worker does not share its edge cache across versions, so each
+new version starts cold. Archived API pages rendered from JSON stay cached for
+up to a day within a version, while legacy HTML archive pages and
+`releases.json` cache for a minute. A deploy with unchanged code reuses the
+live version and keeps that cache. After repairing a published JSON release in
+place, run Production Deployment with `force_full_build`, which uploads a new
+version, or wait a day. See
+[JSON archives](../packages/api-reference/JSON-ARCHIVES.md#serve-a-repair).
+
+`API_REFERENCE_JSON_ARCHIVES`, a Production environment variable, turns on
+JSON archive rendering when set to `true`. Turning it off makes releases
+published only as JSON return `404`.
+
 `prepare-api` saves the compiled API cache in production and archives when it
 was not an exact hit. Setup saves the pnpm store outside previews.
 
