@@ -3,13 +3,13 @@ import CentreLine from "@/components/effect-days/CentreLine.astro"
 import DitheredOverlay from "@/components/DitheredOverlay.astro"
 import EffectDaysNavigation from "@/components/effect-days/EffectDaysNavigation.astro"
 import Footer from "@/components/Footer.astro"
+import Navigation from "@/components/navigation/Navigation.astro"
 import BaseLayout from "@/layouts/BaseLayout.astro"
 import { PAGE_TITLE_ID } from "@/lib/constants/skip-link"
 
 /**
- * Page chrome for the Effect Days sub-site: the event navigation (instead of
- * the main site one), the dark stage with its vertical border rails, and the
- * regular footer. Legal pages drop the decorations via `rails`/`dither`.
+ * The conference archive uses the main site navigation. Event subpages keep
+ * their own navigation. Legal pages drop the decorations via `rails`/`dither`.
  */
 
 interface Props {
@@ -38,7 +38,11 @@ const {
   <div class="relative min-h-screen bg-background text-foreground antialiased">
     {dither && <DitheredOverlay />}
 
-    <EffectDaysNavigation activePath={activePath} />
+    {activePath === "/effect-days" ? (
+      <Navigation activeSlug="effect-days" showThemeToggle />
+    ) : (
+      <EffectDaysNavigation activePath={activePath} />
+    )}
 
     {/* Vertical border lines container — behind content, so full-bleed images
         cover them. */}
