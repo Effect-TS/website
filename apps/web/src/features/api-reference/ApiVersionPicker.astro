@@ -32,21 +32,14 @@ const shown = release ?? latest ?? version
   <span
     class:list={[
       "size-1.75 shrink-0 rounded-full",
-      release ? "border border-amber-600 dark:border-amber-400" : "bg-brand",
+      release ? "bg-zinc-500 dark:bg-zinc-400" : "bg-brand",
     ]}
     aria-hidden="true"
   ></span>
   <span class="truncate">{shown}</span>
-  {!compact && (
-    <span
-      class:list={[
-        "rounded px-1.5 py-0.5 font-sans text-[11px]",
-        release
-          ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
-          : "bg-brand/10 text-emerald-700 dark:text-brand",
-      ]}
-    >
-      {release ? "Archived" : "Latest"}
+  {!compact && !release && (
+    <span class="rounded bg-brand/10 px-1.5 py-0.5 font-sans text-[11px] text-emerald-700 dark:text-brand">
+      Latest
     </span>
   )}
   <ChevronDown class="ml-auto size-3.5 shrink-0" aria-hidden="true" />

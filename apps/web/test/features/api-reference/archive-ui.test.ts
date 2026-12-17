@@ -663,6 +663,9 @@ describe("api-reference SSR archive UI", () => {
           html,
           release ? "API release 4.0.0, archived" : "API release 4.2.0, latest",
         )
+        const trigger = html.split("</button>")[0]
+        assert.notInclude(trigger, "Archived")
+        assert.equal(trigger.includes("Latest"), !compact && !release)
         assert.include(html, 'popovertarget="menu"')
         assert.include(html, 'aria-label="Filter API releases"')
         assert.notInclude(html, "3.21.4")
