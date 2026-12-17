@@ -112,5 +112,25 @@ void describe("check-workflow-invariants", () => {
       by(arch.jobs.archive.steps, "prepare-api").with.mode = "production"
     })
     reject(/archive needs main/, ({ arch }) => delete arch.jobs.archive.if)
+    reject(/publish-archive misplaced/, ({ prod }) => {
+      prod.jobs.deploy.steps.push({
+        run: "vp exec api-reference publish-archive",
+      })
+    })
+    reject(/publish-render misplaced/, ({ arch }) => {
+      arch.jobs.archive.steps.push({
+        run: "vp exec api-reference publish-render",
+      })
+    })
+    reject(/archive checkout creds/, ({ arch }) => {
+      delete by(arch.jobs.archive.steps, "checkout@").with
+    })
+    reject(/archive R2 credentials/, ({ arch }) => {
+      by(arch.jobs.archive.steps, "check-api-archive").env.R2_ACCESS_KEY_ID =
+        "${{ secrets.R2_ACCESS_KEY_ID }}"
+    })
+    reject(/archive R2 credentials/, ({ arch }) => {
+      arch.jobs.archive.env.R2 = "${{ secrets.R2_SECRET_ACCESS_KEY }}"
+    })
   })
 })

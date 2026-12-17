@@ -2,14 +2,16 @@
 
 Each major version has a **current** reference, such as `/docs/v4/api`. An **archive** captures one exact release at a permanent URL, such as `/docs/v4/api/releases/4.2.0`. Search covers only the current release of each major.
 
+New archives are published as JSON. See [JSON archives](./JSON-ARCHIVES.md). Existing HTML archives keep serving until JSON delivery is enabled.
+
 ```mermaid
 flowchart TD
   A[Effect checkout] -->|Generate with TypeDoc| B[Snapshot]
   B -->|Verify files and resolve links| C[Compiled dataset]
   C --> D[Astro]
   C -->|Current releases only| E[Mixedbread search]
+  C -->|Historical releases| G[JSON archive in R2]
   D --> F[Current pages]
-  D --> G[Release archive]
 ```
 
 ## Where to make changes
@@ -20,8 +22,6 @@ flowchart TD
 - [Link verification](../../apps/web/src/features/api-reference/link-verification.ts) checks generated API pages during Astro builds.
 
 ## Build locally
-
-For the opt-in experiment with dynamic historical pages, see [JSON archives](./JSON-ARCHIVES.md). The regular build below still publishes static HTML.
 
 Run commands from the website repository root. If you already have a snapshot in `apps/web/.data/api-reference`, skip generation. Otherwise point the generator at a local Effect checkout on the branch or tag you want to document.
 
@@ -37,11 +37,7 @@ vp -C apps/web exec astro build --root api-renderer
 
 The same TypeScript Astro hook verifies local website builds before Alchemy uploads the Worker. Remote metadata-only Worker builds with `API_REFERENCE_REMOTE=true` skip it because they render no API pages.
 
-To test an archive, substitute the exact version of the core `effect` package in your snapshot. Companion packages can have different versions.
-
-```sh
-API_REFERENCE_RELEASE=4.2.0 vp -C apps/web exec astro build --root api-renderer
-```
+To check a historical release, follow [JSON archives](./JSON-ARCHIVES.md#check-locally).
 
 ## Inspect or reuse a build
 
@@ -60,9 +56,7 @@ The [compiler](./src/Compiler.ts) stores each module once by content hash. Two r
 
 ## Publish
 
-**Archives are permanent.** Check the local render first. Run [Publish historical API reference](../../.github/workflows/api-archive.yml) on `main` with a published snapshot tag and the exact Effect version. The upstream `effect@<version>` tag must resolve to the snapshot commit. Publishing an archive leaves current pages and search unchanged.
-
-The archive workflow checks the layout and code assets in Chromium at mobile and desktop widths before uploading. To repair a broken render, use the same snapshot and version and set `replace_render` to the render ID printed by the previous publication. Leave it blank for normal publication. A repair stages new files and switches only that release if the catalog still matches. It retains the old files.
+**Archives are permanent.** To publish or repair a historical release, follow [JSON archives](./JSON-ARCHIVES.md#publish-a-release). Publishing an archive leaves the active snapshot, current pages and search unchanged.
 
 To roll back to an existing published snapshot, run [Production Deployment](../../.github/workflows/production.yml) manually on `main` with `api_reference_snapshot` set to that snapshot tag. That deploys, records and indexes the snapshot without running [Publish](../../.github/workflows/publish.yml) manually with two commit SHAs. Reserve manual Publish for creating a snapshot from two specific commits that have no existing release. Publish pins one live `main` revision from snapshot resolution through generation, packaging and deployment.
 

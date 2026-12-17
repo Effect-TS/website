@@ -27,6 +27,7 @@ const PUBLISH_DEPLOY_IF =
 const DEPLOY_RE = /deploy --stage prod\b|"?--stage"?\s+"?prod\b/
 const RECORD_RE = /api-reference\s+snapshot\s+record-active\b/
 const SYNC_RE = /mixedbread\s+sync\b/
+const ARCHIVE_PUBLISH_RE = /api-reference\s+publish-archive\b/
 const PROD_VAR_RE =
   /R2_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)|API_REFERENCE_(REMOTE|BUCKET)/
 
@@ -132,16 +133,22 @@ export function checkWorkflows({ workflows, actions }) {
         DEPLOY_RE.test(runs) || RECORD_RE.test(runs) || SYNC_RE.test(runs)
       const pubS = /api-reference\s+snapshot\s+publish\b/.test(runs)
       const renS = /api-reference\s+publish-render\b/.test(runs)
+      const archS = ARCHIVE_PUBLISH_RE.test(runs)
       const pRef =
         isProd(j) ||
         j?.uses === PROD_WF ||
         PROD_VAR_RE.test(JSON.stringify(j ?? {}))
-      jc(!isPr || !(prodS || pubS || renS || pRef), "PR touches production")
+      jc(
+        !isPr || !(prodS || pubS || renS || archS || pRef),
+        "PR touches production",
+      )
       jc(!prodS || loc === "production.yml deploy", "prod step misplaced")
       jc(!pubS || loc === "publish.yml publish-snapshot", "publish misplaced")
-      const renOk =
-        loc === "production.yml deploy" || loc === "api-archive.yml archive"
-      jc(!renS || renOk, "publish-render misplaced")
+      jc(!renS || loc === "production.yml deploy", "publish-render misplaced")
+      jc(
+        !archS || loc === "api-archive.yml archive",
+        "publish-archive misplaced",
+      )
       jc(
         j?.uses !== PROD_WF || loc === "publish.yml deploy-production",
         "bad call",
@@ -312,6 +319,16 @@ export function checkWorkflows({ workflows, actions }) {
   a(expr(aJob?.if) === MAIN, "archive needs main")
   const aPrep = aJob?.steps?.find((s) => s.uses === LOCAL[1])
   a(aPrep?.with?.mode === "archive", "archive needs prepare-api mode: archive")
+  a((aJob?.steps ?? []).filter(isCo).every(noCreds), "archive checkout creds")
+  // Export and checks run without R2 credentials. Only publishing sees them.
+  const hasR2 = (v) => /secrets\.R2_/.test(JSON.stringify(v ?? {}))
+  const r2Steps = (aJob?.steps ?? []).filter(hasR2)
+  a(
+    !hasR2(aJob?.env) &&
+      r2Steps.length === 1 &&
+      ARCHIVE_PUBLISH_RE.test(r2Steps[0]?.run ?? ""),
+    "archive R2 credentials outside publish-archive step",
+  )
 
   return failures
 }

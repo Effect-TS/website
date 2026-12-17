@@ -13,7 +13,7 @@ flowchart LR
   PRT[pull_request_target] --> preview["preview.yml<br/>authorize, deploy pr-N"]
   PUSH[push to main] --> production["production.yml<br/>check, plan, deploy prod"]
   RD[Effect dispatch] --> publish["publish.yml<br/>resolve, publish release"]
-  WD[manual dispatch] --> check & production & publish & archive["api-archive.yml<br/>historical render"]
+  WD[manual dispatch] --> check & production & publish & archive["api-archive.yml<br/>historical JSON"]
   production -- "website_ref" --> check
   publish -- "website_ref, snapshot, base" --> production
   publish --> REL[(GitHub release<br/>api-reference-ID)]
@@ -37,7 +37,7 @@ snapshot.
 | `preview.yml`     | `pull_request_target`                              | authorizes, deploys stage `pr-N` and destroys it when the PR closes                  |
 | `production.yml`  | push to main, manual dispatch, `publish.yml`       | gates on `check.yml`, plans, deploys `--stage prod`, records, syncs search           |
 | `publish.yml`     | `repository_dispatch` from Effect, manual dispatch | pins one live main commit, resolves and publishes a snapshot, calls `production.yml` |
-| `api-archive.yml` | manual dispatch on main                            | renders one snapshot as a historical release and uploads it to R2                    |
+| `api-archive.yml` | manual dispatch on main                            | exports one snapshot as historical release JSON and publishes it to R2               |
 
 Production and archive runs use the `Production` environment. Groups
 `production` and `publish-api-reference` queue up to 100 runs in order.
@@ -157,6 +157,43 @@ and skips the Astro cache. Setup can still save the pnpm store, and
 `prepare-api` the compiled API cache. Once main moves, push syncs only
 `markdown`, so reindex API pages with a manual run and
 `mixedbread_scope=api-reference`.
+
+## Archive publication
+
+`api-archive.yml` takes a snapshot tag and the exact Effect release it
+contains. It checks out without persisted credentials and validates `release`
+against `@website/domain/ReleaseVersion` and `replace_dataset` against the
+dataset ID format before the slow prepare step. It then restores and compiles
+the snapshot and runs
+
+1. `export-api-archive.ts`, which writes the release as plain JSON to a
+   temporary directory
+2. `verify-api-archive.ts`, which checks the export against the release
+3. `check-api-archive.mjs`, which serves the export with local Astro dev and
+   loads the release index, `effect`, `effect/Option` and the largest module
+   in Chromium at 390px and 1300px. It fails on failed requests, horizontal
+   overflow, a broken release picker, unstyled code or a copy button that
+   copies the wrong text, and on links that do not lead from the index to
+   `effect/Option`. It stops the dev server on every exit
+4. `api-reference publish-archive`, which uploads gzip objects and writes the
+   release pointer last
+
+`prepare-api` reads the snapshot release with `github.token`. Only the publish
+step receives the R2 credentials, and the invariant checker enforces it. The
+publish step needs no GitHub token, since it checks the public Effect release
+tag with `git ls-remote`. A rerun of the same release and dataset is a no-op.
+To repair a published release, set `replace_dataset` to the archive dataset ID
+it serves now. Publishing refuses unless the release pointer still names that
+ID. See [JSON archives](../packages/api-reference/JSON-ARCHIVES.md).
+
+Run the browser check locally against an export. It needs Chromium from
+`vp exec playwright install --only-shell chromium`. The OS picks a free port
+for the dev server.
+
+```sh
+API_REFERENCE_OUTPUT=/absolute/export/dir API_REFERENCE_RELEASE=4.2.0 \
+  node apps/web/scripts/check-api-archive.mjs
+```
 
 ## Summaries and caches
 
