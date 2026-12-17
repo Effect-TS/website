@@ -37,7 +37,7 @@ jobs:
   # deployments: read reads the active snapshot marker.
   resolve-snapshot:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-small
     permissions:
       contents: read
       deployments: read
@@ -83,7 +83,7 @@ jobs:
   publish-snapshot:
     needs: resolve-snapshot
     if: github.ref == 'refs/heads/main' && needs.resolve-snapshot.outputs.published != 'true'
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-default
     permissions:
       contents: write
     timeout-minutes: 30

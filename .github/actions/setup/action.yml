@@ -9,8 +9,10 @@ runs:
     # Namespace runners keep the pnpm store in a cache volume; GitHub runners
     # use the GitHub Actions cache. pull_request_target runs share main's cache
     # scope, and setup-node saves its pnpm cache after the job, so previews
-    # skip it. package-manager-cache must be off as well, or setup-node enables
-    # the pnpm cache from package.json's packageManager field.
+    # skip it. The cache volume is shared with main's runs too, so previews
+    # skip that as well. package-manager-cache must be off as well, or
+    # setup-node enables the pnpm cache from package.json's packageManager
+    # field.
     - name: Install node
       uses: actions/setup-node@v6
       with:
@@ -18,7 +20,7 @@ runs:
         package-manager-cache: ${{ env.NSC_CONTAINER_REGISTRY == '' && github.event_name != 'pull_request_target' }}
         cache: ${{ env.NSC_CONTAINER_REGISTRY == '' && github.event_name != 'pull_request_target' && 'pnpm' || '' }}
     - name: Configure pnpm cache
-      if: ${{ env.NSC_CONTAINER_REGISTRY != '' }}
+      if: ${{ env.NSC_CONTAINER_REGISTRY != '' && github.event_name != 'pull_request_target' }}
       uses: namespacelabs/nscloud-cache-action@c5f8dab7560444c4bf8dbc64f1b203431873c547 # v1.6.1
       with:
         cache: pnpm

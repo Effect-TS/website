@@ -45,7 +45,7 @@ permissions: {}
 jobs:
   authorize:
     if: github.event.action != 'closed' && github.event.pull_request.base.ref == 'main'
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-small
     permissions:
       contents: read
       actions: read
@@ -76,7 +76,7 @@ jobs:
     needs: authorize
     if: needs.authorize.outputs.mode == 'trusted' || needs.authorize.outputs.mode == 'fork'
     environment: ${{ needs.authorize.outputs.mode == 'fork' && 'fork' || '' }}
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-default
     # deployments: read lets prepare-api read the active snapshot marker.
     permissions:
       contents: read
@@ -209,7 +209,7 @@ jobs:
   # Checks out main, never the pull request, so it needs no approval.
   cleanup:
     if: github.event.action == 'closed'
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-linux-small
     permissions:
       contents: read
     steps:
