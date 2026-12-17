@@ -39,6 +39,10 @@ for one day. Expired pages require a fresh response. Neither stale-while-revalid
 nor stale-if-error is enabled. Ineligible requests such as those with cookies,
 authorization or query strings get `no-store` when they reach the Worker.
 
+Each Worker version of the prototype preview starts with a fresh edge cache.
+The tagged purge also covers changes to the R2 data within a Worker version.
+Production and other previews still share cached responses across versions.
+
 The prototype preview tags public pages with `api-archive` and a release tag
 such as `api-archive-v4-4.2.0`. When the rendering inputs or seed change,
 Alchemy waits for the Worker and R2 upload, then calls the Worker's authenticated

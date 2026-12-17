@@ -114,7 +114,8 @@ const Website = (
         dev: { port: 14337, strictPort: true },
         cache: {
           enabled: true,
-          crossVersionCache: true,
+          // A previous preview build can still have fresh archive HTML at the edge.
+          crossVersionCache: Option.isNone(previewArchive),
         },
         env: {
           MXBAI_API_KEY: searchApiKey,
@@ -275,7 +276,7 @@ export default Alchemy.Stack(
 
     const website = yield* Website(overlayStoreId, searchApiKey, previewArchive)
 
-    // Cached archived API pages outlive Worker deploys, so the prototype preview
+    // Seeding can change the archive without a new Worker version. The preview
     // purges them once the new Worker is live. It only re-runs when the archive
     // rendering inputs or the seeded data change, not on unrelated deploys.
     let previewArchivePurged: Output.Output<unknown> | undefined

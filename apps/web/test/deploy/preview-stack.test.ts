@@ -160,7 +160,12 @@ const dependsOn = (
 
 const assertNoPrototypeArchive = (
   graph: ReadonlyMap<string, ReadonlyArray<string>>,
-  website: { readonly env?: Record<string, unknown> } | undefined,
+  website:
+    | {
+        readonly env?: Record<string, unknown>
+        readonly cache?: { readonly crossVersionCache?: boolean }
+      }
+    | undefined,
 ) => {
   for (const id of [
     "SeedPreviewArchive",
@@ -170,6 +175,7 @@ const assertNoPrototypeArchive = (
     assert.isFalse(graph.has(id), id)
   }
   assert.isUndefined(website?.env?.API_ARCHIVE_PURGE_SECRET)
+  assert.isTrue(website?.cache?.crossVersionCache)
   assert.isUndefined(website?.env?.API_REFERENCE_JSON_ARCHIVES)
   assert.isUndefined(website?.env?.WEBSITE_REVISION)
 }
@@ -207,6 +213,7 @@ test("prototype PR preview creates a disposable R2 bucket, seeds it in parallel,
 
   assert.isTrue(dependsOn(graph, "WebsiteWorker", "ApiReference"))
   assert.equal(website?.env?.API_REFERENCE_JSON_ARCHIVES, "true")
+  assert.isFalse(website?.cache?.crossVersionCache)
   assert.isUndefined(website?.env?.WEBSITE_REVISION)
 
   assert.equal(seed?.command, "node apps/web/scripts/seed-preview-archive.ts")
