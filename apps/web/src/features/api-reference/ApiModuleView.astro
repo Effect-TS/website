@@ -11,7 +11,6 @@ import ApiCodeExample, {
 import ApiDeclaration from "@/features/api-reference/ApiDeclaration.astro"
 import ApiMobileNavigation from "@/features/api-reference/ApiMobileNavigation.astro"
 import * as ApiReference from "@/features/api-reference/ApiReference"
-import ApiReleasePicker from "@/features/api-reference/ApiReleasePicker.astro"
 import ApiSidebarNav from "@/features/api-reference/ApiSidebarNav.astro"
 import ApiStabilityBadge from "@/features/api-reference/ApiStabilityBadge.astro"
 import {
@@ -32,6 +31,8 @@ interface Props {
   readonly entry: Dataset.ModuleEntry
   readonly apiModule: Dataset.ModuleDocument
   readonly release: string | undefined
+  /** Each channel's latest release when this build knows it; see `currentReleases`. */
+  readonly currentReleases?: Readonly<Record<string, string>> | undefined
   readonly navigation: ModuleNavigation
   readonly Code?: ApiCodeComponent | undefined
   readonly snippets?: Readonly<Record<string, string>> | undefined
@@ -44,7 +45,9 @@ const {
   navigation: { sidebarSections, mobileModules, mobilePackages, versionLinks },
   Code,
   snippets,
+  currentReleases = {},
 } = Astro.props
+const apiRelease = { release, current: currentReleases }
 
 const apiRoot = ApiReferenceDomain.apiRoot(entry.data.version, release)
 const moduleName = entry.data.modulePath.split("/").at(-1) ?? entry.data.modulePath
@@ -107,11 +110,13 @@ const tocItems = apiModule.groups.map((group) => ({
   activeSlug="api"
   version={entry.data.version}
   versionLinks={versionLinks}
+  apiRelease={apiRelease}
 >
   <ApiMobileNavigation
     slot="mobile-nav"
     version={entry.data.version}
     versionLinks={versionLinks}
+    apiRelease={apiRelease}
     packages={mobilePackages}
     modules={mobileModules}
   />
@@ -133,7 +138,6 @@ const tocItems = apiModule.groups.map((group) => ({
   </nav>
 
   <article class="prose prose-effect max-w-4xl">
-    <ApiReleasePicker version={entry.data.version} release={release} />
     <nav
       aria-label="Breadcrumb"
       class="mb-5 flex flex-wrap items-center gap-3 font-mono text-xs tracking-wider text-muted-foreground uppercase not-prose lg:mb-8"
@@ -196,7 +200,7 @@ const tocItems = apiModule.groups.map((group) => ({
           <h2 class="mt-0 mb-0 text-2xl font-semibold tracking-tight text-foreground">
             <a
               href={`#${group.slug}`}
-              class="group relative inline-block text-inherit no-underline!"
+              class="group relative inline-block max-w-full wrap-anywhere text-inherit no-underline!"
             >
               <LinkIcon
                 class="absolute top-1/2 right-full mr-2 size-4 -translate-y-1/2 text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"

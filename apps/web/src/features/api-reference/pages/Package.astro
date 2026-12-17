@@ -8,8 +8,14 @@ import {
   packageMetadataDigest,
   versionIndexDigest,
 } from "@/features/api-reference/cache-key"
-import { entries, navigation, packages, release } from "@/features/api-reference/dataset"
-import { cacheKey } from "@/lib/cache-key"
+import {
+  currentReleases,
+  entries,
+  navigation,
+  packages,
+  release,
+} from "@/features/api-reference/dataset"
+import { cacheKey, digest } from "@/lib/cache-key"
 
 export const prerender = true
 
@@ -37,6 +43,8 @@ export const getStaticPaths = (async () => {
         packageMetadataDigest(data),
         versionIndexDigest(entries, version),
         digests.crossVersion,
+        // The version picker names each version's latest release.
+        digest(currentReleases),
       ),
     }
   })
@@ -49,6 +57,7 @@ const packageNavigation = navigation(version, pkg.slug)
 <ApiPackageView
   version={version}
   release={release}
+  currentReleases={currentReleases}
   modules={modules}
   pkg={pkg}
   navigation={packageNavigation}

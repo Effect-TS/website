@@ -2,6 +2,7 @@
 import DocsSectionSwitch from "@/components/docs/DocsSectionSwitch.astro"
 import DocsVersionNotice from "@/components/docs/DocsVersionNotice.astro"
 import Footer from "@/components/Footer.astro"
+import type { ReleaseContext } from "@/features/api-reference/release-navigation"
 import Navigation from "@/components/navigation/Navigation.astro"
 import SidebarScrollMemory from "@/components/ui/sidebar/SidebarScrollMemory.astro"
 import BaseLayout from "@/layouts/BaseLayout.astro"
@@ -19,7 +20,8 @@ import { defaultDocsVersion, type DocsVersionLink } from "@/lib/versions"
  * The shell owns the desktop rail positioning, scrolling, padding, and the main
  * content spacing so Docs and API Reference cannot drift apart. It also owns
  * what every docs page shares: the section switch that heads the sidebar, the
- * navbar's version menu, and the notice on pages of a previous version.
+ * navbar's version menu, and the notice on pages of a previous version or an
+ * archived API release.
  * See apps/web/DESIGN.md.
  */
 interface Props {
@@ -31,6 +33,8 @@ interface Props {
   /** The version menu's entries for this page; see `docsVersionLinks`. */
   readonly versionLinks: ReadonlyArray<DocsVersionLink>
   readonly section?: DocsNavSection | undefined
+  /** API reference pages pass the release they show; see `ApiVersionPicker`. */
+  readonly apiRelease?: ReleaseContext | undefined
 }
 
 const {
@@ -41,6 +45,7 @@ const {
   version,
   versionLinks,
   section,
+  apiRelease,
 } = Astro.props
 
 const navSection: DocsNavSection = section ?? (activeSlug === "api" ? "api" : "guides")
@@ -61,7 +66,13 @@ const railClass =
   {...(description ? { description } : undefined)}
   {...(ogImageVersion ? { ogImageVersion } : undefined)}
 >
-  <Navigation activeSlug="docs" version={version} versionLinks={versionLinks} showThemeToggle />
+  <Navigation
+    activeSlug="docs"
+    version={version}
+    versionLinks={versionLinks}
+    apiRelease={apiRelease}
+    showThemeToggle
+  />
 
   <div class="relative w-full">
     <slot name="mobile-nav" />
@@ -78,8 +89,15 @@ const railClass =
       )}
 
       <main id={PAGE_TITLE_ID} class="min-w-0 px-6 py-12 lg:px-12 lg:py-16">
-        {version !== defaultDocsVersion && latestVersionLink && (
-          <DocsVersionNotice version={version} latest={latestVersionLink} />
+        {apiRelease?.release ? (
+          <DocsVersionNotice
+            version={version}
+            release={apiRelease.release}
+            latest={{ label: `latest ${version}`, href: `/docs/${version}/api` }}
+          />
+        ) : (
+          version !== defaultDocsVersion &&
+          latestVersionLink && <DocsVersionNotice version={version} latest={latestVersionLink} />
         )}
         <slot />
       </main>

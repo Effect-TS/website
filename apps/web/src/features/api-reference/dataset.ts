@@ -31,3 +31,4 @@ export const { packages, navigation } = Navigation.navigationIndex(
   entries,
   release,
 )
+export const currentReleases = Navigation.currentReleases(entries, release)

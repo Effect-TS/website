@@ -5,7 +5,6 @@ import { Search } from "@lucide/astro"
 
 import Eyebrow from "@/components/ui/Eyebrow.astro"
 import ApiMobileNavigation from "@/features/api-reference/ApiMobileNavigation.astro"
-import ApiReleasePicker from "@/features/api-reference/ApiReleasePicker.astro"
 import ApiSidebarNav from "@/features/api-reference/ApiSidebarNav.astro"
 import { resolveApiReferenceOpenGraph } from "@/features/api-reference/open-graph"
 import DocShell from "@/layouts/DocShell.astro"
@@ -15,10 +14,13 @@ interface Props {
   readonly entries: ReadonlyArray<Dataset.ModuleEntry>
   readonly version: string
   readonly release: string | undefined
+  /** Each channel's latest release when this build knows it; see `currentReleases`. */
+  readonly currentReleases?: Readonly<Record<string, string>> | undefined
   readonly ogImageVersion?: string | undefined
 }
 
-const { entries, version, release, ogImageVersion } = Astro.props
+const { entries, version, release, currentReleases = {}, ogImageVersion } = Astro.props
+const apiRelease = { release, current: currentReleases }
 const apiRoot = ApiReference.apiRoot(version, release)
 const versionEntries = entries.filter((entry) => entry.data.version === version)
 const openGraph = resolveApiReferenceOpenGraph(
@@ -189,11 +191,13 @@ const mobilePackages = [
   activeSlug="api"
   version={version}
   versionLinks={versionLinks}
+  apiRelease={apiRelease}
 >
   <ApiMobileNavigation
     slot="mobile-nav"
     version={version}
     versionLinks={versionLinks}
+    apiRelease={apiRelease}
     packages={mobilePackages}
   />
 
@@ -210,7 +214,6 @@ const mobilePackages = [
   </nav>
 
   <article class="prose prose-effect max-w-4xl">
-    <ApiReleasePicker version={version} release={release} />
     <h1 class="mb-4! md:mb-6!">API Reference</h1>
 
     <!-- Search -->

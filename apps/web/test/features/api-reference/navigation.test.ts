@@ -78,3 +78,12 @@ test("reuses archive navigation only for the same entries and release", () => {
   )
   assert.notStrictEqual(Navigation.archiveNavigation(entries, "4.2.1"), first)
 })
+
+test("names each channel's latest release only when the build is current", () => {
+  const entries = [entry("v4", "Array"), entry("v3", "Array")]
+  assert.deepEqual(Navigation.currentReleases(entries, undefined), {
+    v4: "4.2.0",
+    v3: "4.2.0",
+  })
+  assert.deepEqual(Navigation.currentReleases(entries, "4.2.0"), {})
+})

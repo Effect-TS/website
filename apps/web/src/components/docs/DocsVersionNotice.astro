@@ -1,31 +1,40 @@
 ---
 import { ArrowRight } from "@lucide/astro"
 
-import type { DocsVersionLink } from "@/lib/versions"
-
 /**
- * Tells a reader they are on a previous version of the docs and links to the
- * current one. Most readers reach an old version from a search engine or an
- * old link, so every page of that version carries it.
+ * Tells a reader they are on a previous version of the docs, or an archived
+ * release of the API reference, and links to the current one. Most readers
+ * reach an old version from a search engine or an old link, so every page of
+ * that version carries it.
  */
 interface Props {
   readonly version: string
-  readonly latest: DocsVersionLink
+  /** An archived API release; its link keeps the reader's page where it can. */
+  readonly release?: string | undefined
+  readonly latest: { readonly label: string; readonly href: string }
 }
 
-const { version, latest } = Astro.props
+const { version, release, latest } = Astro.props
 ---
 
 <aside
   aria-label="Version notice"
   class="mb-8 flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-background px-4 py-2.5 text-sm text-muted-foreground dark:bg-card/40"
 >
-  <p>
-    You're viewing <span class="font-mono text-foreground">{version}</span>, a previous version of
-    Effect.
-  </p>
+  {release ? (
+    <p>
+      You're viewing <span class="font-mono text-foreground">{release}</span>, an archived release
+      of Effect {version}.
+    </p>
+  ) : (
+    <p>
+      You're viewing <span class="font-mono text-foreground">{version}</span>, a previous version of
+      Effect.
+    </p>
+  )}
   <a
     href={latest.href}
+    data-release-target={release ? latest.href : undefined}
     class="group inline-flex items-center gap-1 font-medium text-foreground no-underline"
   >
     Switch to {latest.label}

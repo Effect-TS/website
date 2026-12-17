@@ -3,7 +3,8 @@ import type { GetStaticPaths } from "astro"
 
 import ApiIndexView from "@/features/api-reference/ApiIndexView.astro"
 import { versionIndexDigest } from "@/features/api-reference/cache-key"
-import { entries as collection, release } from "@/features/api-reference/dataset"
+import { entries as collection, currentReleases, release } from "@/features/api-reference/dataset"
+import { cacheKey, digest } from "@/lib/cache-key"
 
 export const prerender = true
 
@@ -12,9 +13,9 @@ export const getStaticPaths = (async () => {
     ([version, versionEntries]) => ({
       params: { version },
       props: { entries: versionEntries, version },
-      // This page renders only the version's package grid, so the package-level
-      // metadata digest is the complete set of inputs.
-      cacheKey: versionIndexDigest(versionEntries, version),
+      // This page renders the version's package grid, so the package-level
+      // metadata digest covers it, plus the latest releases in the version picker.
+      cacheKey: cacheKey(versionIndexDigest(versionEntries, version), digest(currentReleases)),
     }),
   )
 }) satisfies GetStaticPaths
@@ -26,5 +27,6 @@ const { entries, version } = Astro.props
   entries={entries}
   version={version}
   release={release}
+  currentReleases={currentReleases}
   ogImageVersion={versionIndexDigest(entries, version)}
 />

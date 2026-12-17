@@ -1,0 +1,366 @@
+---
+import { Check, ChevronDown } from "@lucide/astro"
+
+import NavigationPopover from "@/components/navigation/NavigationPopover.astro"
+import type { ReleaseContext } from "@/features/api-reference/release-navigation"
+import { cn } from "@/lib/utils"
+import { defaultDocsVersion, type DocsVersionLink } from "@/lib/versions"
+
+/**
+ * The docs version menu on API reference pages. The chip names the major
+ * version and the release being read, and opens a picker of both: majors on
+ * one side, that major's releases from its `releases.json` catalog on the
+ * other. In the docs bar on phones the chip drops the release so the section
+ * tabs keep their room, and the panel spans the bar with the majors as tabs.
+ */
+interface Props {
+  /** Unique per instance; a page renders one in the navbar and one in the docs bar. */
+  readonly id: string
+  readonly version: string
+  readonly links: ReadonlyArray<DocsVersionLink>
+  readonly context: ReleaseContext
+  readonly compact?: boolean | undefined
+  readonly class?: string | undefined
+}
+
+const { id, version, links, context, compact = false, class: className } = Astro.props
+const { release, current } = context
+const shown = release ?? current[version]
+const label = `Docs version ${version}, ${
+  release ? `archived release ${release}` : shown ? `latest release ${shown}` : "latest release"
+}. Change version or release`
+const subtitle = (value: string) =>
+  [value === defaultDocsVersion ? "Current" : "Previous", current[value]]
+    .filter(Boolean)
+    .join(" · ")
+---
+
+<NavigationPopover class={cn(compact && "static!", className)}>
+  <button
+    type="button"
+    data-popover-trigger
+    data-api-version-trigger
+    aria-expanded="false"
+    aria-controls={id}
+    aria-label={label}
+    class="group flex h-8 items-center gap-1.5 rounded-md bg-accent pr-2 pl-2.5 font-mono text-[13px] leading-5 font-medium whitespace-nowrap text-foreground transition-colors hover:bg-zinc-300/70 aria-expanded:bg-zinc-300/70 dark:bg-card dark:hover:bg-muted dark:aria-expanded:bg-muted"
+  >
+    {version}
+    {!compact && shown && <span class="font-normal text-muted-foreground">· {shown}</span>}
+    {!compact && release && (
+      <span
+        class="size-1.75 shrink-0 rounded-full border-[1.5px] border-amber-600 dark:border-amber-400"
+        aria-hidden="true"
+      ></span>
+    )}
+    <ChevronDown
+      class="size-3.5 transition-transform duration-200 group-aria-expanded:rotate-180 motion-reduce:transition-none"
+      aria-hidden="true"
+    />
+  </button>
+
+  <div
+    id={id}
+    data-popover-panel
+    data-compact={compact || undefined}
+    data-api-version-picker
+    data-version={version}
+    data-release={release}
+    data-current={JSON.stringify(current)}
+    data-links={JSON.stringify(Object.fromEntries(links.map((link) => [link.version, link.href])))}
+    aria-label="Version and release"
+    role="group"
+    class={
+      compact
+        ? "absolute inset-x-0 top-full z-50 border-b border-border bg-background px-4 pt-3 pb-2 shadow-xl shadow-zinc-950/5 dark:bg-card dark:shadow-black/40"
+        : "absolute top-full right-0 z-50 mt-2 w-100 rounded-lg border border-border bg-background shadow-xl shadow-zinc-950/5 before:absolute before:inset-x-0 before:-top-2.25 before:h-2.25 dark:bg-card dark:shadow-black/40"
+    }
+  >
+    <div class={compact ? "" : "grid grid-cols-[8.25rem_minmax(0,1fr)]"}>
+      <div
+        role="group"
+        aria-label="Major version"
+        class={
+          compact
+            ? "mb-2 grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.75"
+            : "grid content-start gap-0.5 rounded-tl-[7px] border-r border-border bg-card p-1.5 dark:bg-background/40"
+        }
+      >
+        {links.map((link) => (
+          <button
+            type="button"
+            data-major={link.version}
+            data-picker-item
+            aria-pressed={link.version === version ? "true" : "false"}
+            class={
+              compact
+                ? "rounded-md py-1.5 font-mono text-[13px] font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:aria-pressed:bg-card"
+                : "flex flex-wrap items-center rounded-md px-2.5 py-1.5 text-left font-mono text-[13px] leading-5 font-medium text-foreground transition-colors hover:bg-muted aria-pressed:bg-background aria-pressed:ring-1 aria-pressed:ring-border aria-pressed:ring-inset dark:aria-pressed:bg-card"
+            }
+          >
+            {link.version}
+            {compact ? (
+              <span class="font-normal">
+                {" "}
+                · {link.version === defaultDocsVersion ? "current" : "previous"}
+              </span>
+            ) : (
+              <>
+                {link.current && <Check class="ml-auto size-3.5" aria-hidden="true" />}
+                <span class="w-full font-sans text-[11.5px] font-normal text-muted-foreground">
+                  {subtitle(link.version)}
+                </span>
+              </>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div class={compact ? "" : "min-w-0 p-1.5"}>
+        {!compact && (
+          <p
+            data-release-heading
+            class="px-2.5 pt-2 pb-1 font-mono text-[11px] tracking-widest text-subtle-foreground uppercase"
+          >
+            {version} releases
+          </p>
+        )}
+        <ul
+          data-release-list
+          aria-label={`${version} releases`}
+          class={cn(
+            "overflow-y-auto overscroll-contain",
+            compact ? "max-h-[min(20rem,55svh)]" : "max-h-72",
+          )}
+        ></ul>
+        <p
+          data-release-status
+          role="status"
+          class="px-2.5 py-2 text-xs text-muted-foreground empty:hidden"
+        ></p>
+      </div>
+    </div>
+    <p
+      class:list={[
+        "text-xs text-muted-foreground",
+        compact ? "px-2.5 pt-1.5 pb-1" : "border-t border-border px-3 py-2",
+      ]}
+    >
+      Guides follow the major version. Releases change only the API reference.
+    </p>
+  </div>
+
+  <template data-release-template>
+    <li>
+      <a
+        data-release-option
+        data-picker-item
+        class="group/opt flex items-center gap-2 rounded-md px-2.5 py-1.75 font-mono text-[13px] leading-5 font-medium text-foreground no-underline transition-colors hover:bg-muted aria-[current=page]:bg-accent"
+      >
+        <span
+          class="size-1.75 shrink-0 rounded-full border-[1.5px] border-subtle-foreground group-data-latest/opt:border-brand group-data-latest/opt:bg-brand"
+          aria-hidden="true"
+        ></span>
+        <span data-release-label></span>
+        <span class="hidden rounded px-1.25 text-[10.5px] leading-4 text-emerald-700 bg-brand/15 group-data-latest/opt:inline-flex dark:text-brand">
+          Latest
+        </span>
+        <Check
+          class="invisible ml-auto size-3.5 shrink-0 group-aria-[current=page]/opt:visible"
+          aria-hidden="true"
+        />
+      </a>
+    </li>
+  </template>
+</NavigationPopover>
+
+<script>
+  import * as Navigation from "./release-navigation"
+
+  const STATUS = {
+    loading: "Loading releases…",
+    failed: "Couldn't load older releases. The latest release is still available.",
+    empty: "No older releases are archived yet.",
+  }
+
+  // One request per channel, shared by the navbar and docs bar pickers.
+  // A failed request is forgotten so the next look retries it.
+  const catalogs = new Map<string, Promise<ReadonlyArray<string> | undefined>>()
+  function loadReleases(channel: string) {
+    let catalog = catalogs.get(channel)
+    if (catalog === undefined) {
+      catalog = fetch(`/docs/${channel}/api/releases.json`)
+        .then((response) => (response.ok ? response.json() : undefined))
+        .then((list: unknown) => (Navigation.isReleaseList(channel, list) ? list : undefined))
+        .catch(() => undefined)
+        .then((list) => {
+          if (list === undefined) catalogs.delete(channel)
+          return list
+        })
+      catalogs.set(channel, catalog)
+    }
+    return catalog
+  }
+
+  function setUp(panel: HTMLElement) {
+    const version = panel.dataset.version ?? ""
+    const release = panel.dataset.release
+    const current: Record<string, string> = JSON.parse(panel.dataset.current ?? "{}")
+    const links: Record<string, string> = JSON.parse(panel.dataset.links ?? "{}")
+    const list = panel.querySelector<HTMLElement>("[data-release-list]")
+    const status = panel.querySelector<HTMLElement>("[data-release-status]")
+    const heading = panel.querySelector<HTMLElement>("[data-release-heading]")
+    const template =
+      panel.parentElement?.querySelector<HTMLTemplateElement>("[data-release-template]")
+    const trigger = panel.parentElement?.querySelector<HTMLElement>("[data-api-version-trigger]")
+    if (!list || !status || !template || !trigger) return
+    let shown = version
+
+    function render(channel: string, archived: ReadonlyArray<string>) {
+      const focused = list!.contains(document.activeElement)
+        ? (document.activeElement as HTMLElement).dataset.key
+        : undefined
+      const viewing = channel === version ? release : undefined
+      const root = `/docs/${channel}/api`
+      const suffix = channel === version ? Navigation.pageSuffix(location.pathname) : ""
+      list!.replaceChildren(
+        ...Navigation.releaseOptions(channel, current[channel], archived, viewing).map((option) => {
+          const item = template!.content.firstElementChild!.cloneNode(true) as HTMLElement
+          const link = item.querySelector<HTMLAnchorElement>("a")!
+          const target = Navigation.releaseRoot(root, option.release ?? "")
+          const follow = channel !== version && option.release === undefined
+          link.dataset.key = option.release ?? ""
+          link.href = follow ? (links[channel] ?? root) : target + suffix
+          if (!follow) link.dataset.releaseTarget = target
+          link.toggleAttribute("data-latest", option.release === undefined)
+          if (channel === version && option.release === release) {
+            link.setAttribute("aria-current", "page")
+          }
+          item.querySelector("[data-release-label]")!.textContent = option.label
+          return item
+        }),
+      )
+      if (focused !== undefined) {
+        list!.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus()
+      }
+    }
+
+    async function show(channel: string) {
+      shown = channel
+      for (const button of panel.querySelectorAll<HTMLElement>("[data-major]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.major === channel))
+      }
+      list!.setAttribute("aria-label", `${channel} releases`)
+      if (heading) heading.textContent = `${channel} releases`
+      render(channel, [])
+      status!.textContent = STATUS.loading
+      const archived = await loadReleases(channel)
+      if (shown !== channel) return
+      render(channel, archived ?? [])
+      const older = list!.children.length > 1
+      status!.textContent = archived === undefined ? STATUS.failed : older ? "" : STATUS.empty
+    }
+
+    function focusSelected() {
+      const target =
+        list!.querySelector<HTMLElement>("[aria-current=page]") ??
+        list!.querySelector<HTMLElement>("[data-picker-item]")
+      target?.focus()
+    }
+
+    panel.addEventListener("click", (event) => {
+      const major = (event.target as Element).closest<HTMLElement>("[data-major]")
+      if (major?.dataset.major && major.dataset.major !== shown) {
+        void show(major.dataset.major)
+      }
+    })
+
+    // The major buttons sit above the release list on mobile and beside it on desktop.
+    panel.addEventListener("keydown", (event) => {
+      const item = (event.target as Element).closest<HTMLElement>("[data-picker-item]")
+      if (!item) return
+      const inList = list!.contains(item)
+      if (
+        !inList &&
+        panel.hasAttribute("data-compact") &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
+        event.preventDefault()
+        const sibling =
+          event.key === "ArrowLeft" ? item.previousElementSibling : item.nextElementSibling
+        if (sibling instanceof HTMLElement) sibling.focus()
+        return
+      }
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        if (inList === (event.key === "ArrowLeft")) {
+          event.preventDefault()
+          if (inList) panel.querySelector<HTMLElement>("[data-major][aria-pressed=true]")?.focus()
+          else focusSelected()
+        }
+        return
+      }
+      const items = [
+        ...(inList ? list! : item.parentElement!).querySelectorAll<HTMLElement>(
+          "[data-picker-item]",
+        ),
+      ]
+      const index = items.indexOf(item)
+      const next =
+        event.key === "ArrowDown"
+          ? items[(index + 1) % items.length]
+          : event.key === "ArrowUp"
+            ? items[(index - 1 + items.length) % items.length]
+            : event.key === "Home"
+              ? items[0]
+              : event.key === "End"
+                ? items.at(-1)
+                : undefined
+      if (next) {
+        event.preventDefault()
+        next.focus()
+      }
+    })
+
+    trigger.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowDown") return
+      event.preventDefault()
+      if (trigger.getAttribute("aria-expanded") !== "true") trigger.click()
+      focusSelected()
+    })
+
+    void show(version)
+  }
+
+  // Moving to another release keeps the page and its fragment when that
+  // release has them, else falls back to the package, then the release root.
+  document.addEventListener("click", async (event) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return
+    }
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[data-release-target]")
+    const target = link?.dataset.releaseTarget
+    if (!link || target === undefined) return
+    event.preventDefault()
+    if (link.getAttribute("aria-current") === "page") return
+    const suffix = Navigation.pageSuffix(location.pathname)
+    location.assign(
+      await Navigation.destination(
+        target,
+        suffix,
+        location.hash,
+        async (path) => (await fetch(path, { method: "HEAD" })).ok,
+      ),
+    )
+  })
+
+  for (const panel of document.querySelectorAll<HTMLElement>("[data-api-version-picker]")) {
+    setUp(panel)
+  }
+</script>

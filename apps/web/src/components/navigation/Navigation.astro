@@ -1,5 +1,7 @@
 ---
 import DocsVersionMenu from "@/components/navigation/DocsVersionMenu.astro"
+import ApiVersionPicker from "@/features/api-reference/ApiVersionPicker.astro"
+import type { ReleaseContext } from "@/features/api-reference/release-navigation"
 import NavigationMobileMenu from "@/components/navigation/NavigationMobileMenu.astro"
 import NavigationLogo from "@/components/navigation/NavigationLogo.astro"
 import NavigationDesktopActions from "@/components/navigation/NavigationDesktopActions.astro"
@@ -14,10 +16,12 @@ interface Props {
   readonly version?: string | undefined
   /** Docs pages pass their version menu entries; other pages show no menu. */
   readonly versionLinks?: ReadonlyArray<DocsVersionLink> | undefined
+  /** API reference pages pass their release, which turns the menu into the release picker. */
+  readonly apiRelease?: ReleaseContext | undefined
   readonly showThemeToggle?: boolean | undefined
 }
 
-const { activeSlug, version, versionLinks, showThemeToggle = false } = Astro.props
+const { activeSlug, version, versionLinks, apiRelease, showThemeToggle = false } = Astro.props
 ---
 
 <div class="sticky top-0 z-100 w-full">
@@ -39,12 +43,22 @@ const { activeSlug, version, versionLinks, showThemeToggle = false } = Astro.pro
           {/* Shown from `lg`, where the docs bar that otherwise carries it is
               gone, whether or not the bar's links have collapsed into the
               drawer. 10px from search: the menu reads as paired with it. */}
-          {versionLinks && (
-            <DocsVersionMenu
+          {versionLinks && apiRelease && version ? (
+            <ApiVersionPicker
               id="docs-version-menu"
+              version={version}
               links={versionLinks}
+              context={apiRelease}
               class="mr-2.5 hidden lg:block"
             />
+          ) : (
+            versionLinks && (
+              <DocsVersionMenu
+                id="docs-version-menu"
+                links={versionLinks}
+                class="mr-2.5 hidden lg:block"
+              />
+            )
           )}
 
           <NavigationMobileMenu activeSlug={activeSlug} showThemeToggle={showThemeToggle} />

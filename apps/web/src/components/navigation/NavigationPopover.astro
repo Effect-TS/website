@@ -2,7 +2,7 @@
 /**
  * Disclosure behaviour shared by the navbar's menus (Resources, Community, the
  * docs version menu). The caller supplies a `data-popover-trigger` button and a
- * `data-popover-panel` sibling holding links; this owns opening, closing and
+ * `data-popover-panel` sibling holding links or buttons; this owns opening, closing and
  * the panel animation.
  *
  * A mouse pointer opens it on hover, and it closes shortly after the pointer
@@ -165,12 +165,12 @@ const { class: className } = Astro.props
   /* The site-wide focus ring sits outside the element, where a menu row's
      neighbours and the panel edge would clip it; rows draw theirs inset. The
      selectors outrank the unlayered global `:focus-visible` rules. */
-  nav-popover [data-popover-panel] a:focus-visible {
+  nav-popover [data-popover-panel] :is(a, button):focus-visible {
     outline: 2px solid var(--color-zinc-400);
     outline-offset: -2px;
   }
 
-  .dark nav-popover [data-popover-panel] a:focus-visible {
+  .dark nav-popover [data-popover-panel] :is(a, button):focus-visible {
     outline-color: var(--color-zinc-500);
   }
 

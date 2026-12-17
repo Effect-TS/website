@@ -4,8 +4,14 @@ import { Code } from "astro-expressive-code/components"
 
 import ApiModuleView from "@/features/api-reference/ApiModuleView.astro"
 import { apiReferenceDigests, packageIndexKey } from "@/features/api-reference/cache-key"
-import { entries, getModule, navigation, release } from "@/features/api-reference/dataset"
-import { cacheKey } from "@/lib/cache-key"
+import {
+  currentReleases,
+  entries,
+  getModule,
+  navigation,
+  release,
+} from "@/features/api-reference/dataset"
+import { cacheKey, digest } from "@/lib/cache-key"
 
 export const prerender = true
 
@@ -31,6 +37,8 @@ export const getStaticPaths = (async () => {
       digests.symbolIndex.get(entry.data.version),
       // The version menu links to this module in the other versions that have it.
       digests.crossVersion,
+      // The version picker names each version's latest release.
+      digest(currentReleases),
     ),
   }))
 }) satisfies GetStaticPaths
@@ -44,6 +52,7 @@ const moduleNavigation = navigation(entry.data.version, entry.data.packageSlug, 
   entry={entry}
   apiModule={apiModule}
   release={release}
+  currentReleases={currentReleases}
   navigation={moduleNavigation}
   Code={Code}
 />

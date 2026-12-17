@@ -46,19 +46,25 @@ try {
       const url = "https://archive.test" + archive + suffix
       await page.goto(url)
       assert.deepEqual([...missing], [], "Missing archive assets on " + url)
-      const picker = page.getByRole("combobox", { name: "API release" })
-      assert.equal(await picker.inputValue(), release)
+      // The navbar and docs bar each carry a picker; one shows per width.
+      const chip = page.getByRole("button", {
+        name: `Docs version ${channel}, archived release ${release}. Change version or release`,
+      })
+      assert.equal(await chip.count(), 1, "Version picker on " + url)
+      await chip.click()
+      const selected = page
+        .locator("[data-api-version-picker] a[aria-current=page]")
+        .filter({ visible: true })
+      await selected.waitFor()
+      assert.equal(
+        (await selected.textContent())?.trim().split(/\s+/)[0],
+        release,
+      )
       assert.ok(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
         ),
         "Horizontal overflow on " + url + " at " + width,
-      )
-      assert.equal(
-        await page
-          .locator("[data-api-releases]")
-          .evaluate((el) => getComputedStyle(el).display),
-        "flex",
       )
     }
     await page.close()

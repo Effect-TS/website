@@ -7,7 +7,6 @@ import GitHubLogo from "@/assets/icons/fa7-brands/github.svg"
 import NpmLogo from "@/assets/icons/fa7-brands/npm.svg"
 import Eyebrow from "@/components/ui/Eyebrow.astro"
 import ApiMobileNavigation from "@/features/api-reference/ApiMobileNavigation.astro"
-import ApiReleasePicker from "@/features/api-reference/ApiReleasePicker.astro"
 import ApiSidebarNav from "@/features/api-reference/ApiSidebarNav.astro"
 import { groupName, moduleName, type navigationIndex } from "@/features/api-reference/navigation"
 import DocShell from "@/layouts/DocShell.astro"
@@ -26,6 +25,8 @@ type PackageNavigation = ReturnType<ReturnType<typeof navigationIndex>["navigati
 interface Props {
   readonly version: string
   readonly release: string | undefined
+  /** Each channel's latest release when this build knows it; see `currentReleases`. */
+  readonly currentReleases?: Readonly<Record<string, string>> | undefined
   readonly modules: ReadonlyArray<Dataset.ModuleEntry>
   readonly pkg: ApiPackageSummary
   readonly navigation: PackageNavigation
@@ -39,7 +40,9 @@ const {
   pkg,
   navigation: { sections, sidebarSections, mobilePackages, mobileModules, versionLinks },
   ogImageVersion,
+  currentReleases = {},
 } = Astro.props
+const apiRelease = { release, current: currentReleases }
 const apiRoot = ApiReference.apiRoot(version, release)
 const displayName = pkg.name.replace("@effect/", "")
 ---
@@ -51,11 +54,13 @@ const displayName = pkg.name.replace("@effect/", "")
   activeSlug="api"
   version={version}
   versionLinks={versionLinks}
+  apiRelease={apiRelease}
 >
   <ApiMobileNavigation
     slot="mobile-nav"
     version={version}
     versionLinks={versionLinks}
+    apiRelease={apiRelease}
     packages={mobilePackages}
     modules={mobileModules}
   />
@@ -81,7 +86,6 @@ const displayName = pkg.name.replace("@effect/", "")
   </nav>
 
   <article class="prose prose-effect max-w-4xl">
-    <ApiReleasePicker version={version} release={release} />
     <nav
       aria-label="Breadcrumb"
       class="mb-5 flex items-center gap-3 font-mono text-xs tracking-wider text-muted-foreground uppercase not-prose lg:mb-8"

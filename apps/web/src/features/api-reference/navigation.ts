@@ -176,3 +176,21 @@ export function archiveNavigation(
   archiveModels.set(entries, { release, index })
   return index
 }
+
+/**
+ * Each channel's latest release, read from its `effect` package, for the
+ * version picker. An archive build only knows its own release, not the latest.
+ */
+export function currentReleases(
+  entries: ReadonlyArray<ModuleEntry>,
+  release: string | undefined,
+): Readonly<Record<string, string>> {
+  if (release !== undefined) {
+    return {}
+  }
+  return Object.fromEntries(
+    entries
+      .filter(({ data }) => data.packageName === "effect")
+      .map(({ data }) => [data.version, data.packageVersion]),
+  )
+}

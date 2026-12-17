@@ -50,11 +50,14 @@ async function page(pathname: string, timing: ReadonlyArray<string>) {
     )
   }
   for (const needle of [
-    "data-api-releases",
+    "data-api-version-picker",
     `data-version="${channel}"`,
     `data-release="${release}"`,
+    `aria-label="Docs version ${channel}, archived release ${release}. Change version or release"`,
+    // The archive notice links back to the same page in the latest release.
+    `data-release-target="/docs/${channel}/api"`,
   ]) {
-    assert.ok(html.includes(needle), `${pathname} release picker: ${needle}`)
+    assert.ok(html.includes(needle), `${pathname} version picker: ${needle}`)
   }
   return html
 }
