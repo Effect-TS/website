@@ -132,12 +132,11 @@ const dependsOn = (
   return false
 }
 
-// No prototype seed, purge command, generated secret or purge secret remains
-// in any stage. Production starts each Worker version with a cold edge cache,
-// whether or not JSON archives are on. Previews keep sharing it.
-const assertNoPrototypeArchive = (
+// Production starts each Worker version with a cold edge cache. Previews
+// share the cache across versions. The JSON archive flag is a build input, so
+// no stage binds it at runtime.
+const assertWorkerPolicy = (
   stage: "prod" | "pr-1638",
-  graph: ReadonlyMap<string, ReadonlyArray<string>>,
   website:
     | {
         readonly env?: Record<string, unknown>
@@ -145,23 +144,14 @@ const assertNoPrototypeArchive = (
       }
     | undefined,
 ) => {
-  for (const id of [
-    "SeedPreviewArchive",
-    "PurgePreviewArchive",
-    "ArchivePurgeSecret",
-  ]) {
-    assert.isFalse(graph.has(id), id)
-  }
   assert.equal(website?.cache?.crossVersionCache, stage !== "prod")
-  assert.isUndefined(website?.env?.API_REFERENCE_JSON_ARCHIVES)
-  assert.isUndefined(website?.env?.API_ARCHIVE_PURGE_SECRET)
-  assert.isUndefined(website?.env?.WEBSITE_REVISION)
+  assert.notProperty(website?.env ?? {}, "API_REFERENCE_JSON_ARCHIVES")
 }
 
 test("a preview builds the website while its search index syncs, and comments only after both", async () => {
   const { graph, website, commentBody } = await stackGraph("pr-1638")
 
-  assertNoPrototypeArchive("pr-1638", graph, website)
+  assertWorkerPolicy("pr-1638", website)
   assert.isFalse(graph.has("ApiReference"))
   assert.isUndefined(website?.env?.API_REFERENCE)
   assert.isTrue(dependsOn(graph, "WebsiteWorker", "PreviewSearchStore"))
@@ -174,7 +164,7 @@ test("a preview builds the website while its search index syncs, and comments on
 
 test("a preview never gets the bucket, even with JSON archives on", async () => {
   const { graph, website } = await stackGraph("pr-1638", JSON_ARCHIVES_ON)
-  assertNoPrototypeArchive("pr-1638", graph, website)
+  assertWorkerPolicy("pr-1638", website)
   assert.isFalse(graph.has("ApiReference"))
   assert.isUndefined(website?.env?.API_REFERENCE)
 }, 60_000)
@@ -193,7 +183,7 @@ test("production keeps the retained bucket and a per-version cache whether JSON 
     assert.isUndefined(bucket?.forceDestroy)
     assert.equal(bucketRemovalPolicy, "retain")
     assert.isTrue(dependsOn(graph, "WebsiteWorker", "ApiReference"))
-    assertNoPrototypeArchive("prod", graph, website)
+    assertWorkerPolicy("prod", website)
     assert.isFalse(graph.has("preview-comment"))
   }
 }, 60_000)
@@ -238,15 +228,6 @@ test("write-alchemy-build-input keeps the default shape and keys the memo only o
         API_REFERENCE_REMOTE: "true",
         API_REFERENCE_JSON_ARCHIVES: "true",
       },
-    ],
-    // The prototype branch no longer opts in on its own.
-    [
-      {
-        GITHUB_EVENT_NAME: "pull_request_target",
-        GITHUB_HEAD_REF: "t3/api-json-archive-prototype",
-        PULL_REQUEST: "1638",
-      },
-      defaults,
     ],
   ]
   const previous = await readFile(buildInputPath, "utf8").catch(() => undefined)

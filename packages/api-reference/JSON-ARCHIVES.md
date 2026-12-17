@@ -152,7 +152,8 @@ When on, Production Deployment
 - Builds the archive route and middleware into the Worker
 
 The production bucket stays bound and retained either way. Previews never get
-the bucket, so their archive routes fall back to the HTML archive.
+the bucket, so their `releases.json` lists no releases and archive pages
+return `404`.
 
 - A missing JSON pointer falls back to the HTML archive
 - The Worker only reads R2 and never stores rendered HTML
