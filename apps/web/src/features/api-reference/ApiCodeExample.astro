@@ -1,14 +1,25 @@
 ---
-import { Code } from "astro-expressive-code/components"
-
 import type { ApiCodeExample } from "@website/api-reference/Dataset"
 import ApiSectionHeading from "./ApiSectionHeading.astro"
 
+export type ApiCodeComponent = (props: {
+  readonly code: string
+  readonly lang?: string | undefined
+  readonly meta?: string | undefined
+}) => astroHTML.JSX.Element
+
 interface Props {
-  example: ApiCodeExample
+  readonly example: ApiCodeExample
+  readonly Code?: ApiCodeComponent | undefined
+  readonly snippetHtml?: string | undefined
 }
 
-const { example } = Astro.props
+const { example, Code, snippetHtml } = Astro.props
+const hasSnippet = snippetHtml !== undefined && snippetHtml.length > 0
+
+if (!hasSnippet && Code === undefined) {
+  throw new Error(`Missing precompiled snippet for example of ${example.ownerName}`)
+}
 ---
 
 <article>
@@ -23,6 +34,12 @@ const { example } = Astro.props
   </ApiSectionHeading>
 
   <div class="pt-1.5">
-    <Code code={example.source} lang={example.language} meta="showLineNumbers=false" />
+    {hasSnippet ? (
+      <Fragment set:html={snippetHtml} />
+    ) : (
+      Code !== undefined && (
+        <Code code={example.source} lang={example.language} meta="showLineNumbers=false" />
+      )
+    )}
   </div>
 </article>

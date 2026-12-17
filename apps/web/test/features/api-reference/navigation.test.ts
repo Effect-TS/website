@@ -67,3 +67,23 @@ test("switches major versions at the same module when present", () => {
   assert.equal(v3(array), "/docs/v3/api/effect/Array")
   assert.equal(v3(option), "/docs/v3/api")
 })
+
+test("reuses archive navigation only for the same entries and release", () => {
+  const entries = [entry("v4", "Array")]
+  const first = Navigation.archiveNavigation(entries, "4.2.0")
+  assert.strictEqual(Navigation.archiveNavigation(entries, "4.2.0"), first)
+  assert.notStrictEqual(
+    Navigation.archiveNavigation([...entries], "4.2.0"),
+    first,
+  )
+  assert.notStrictEqual(Navigation.archiveNavigation(entries, "4.2.1"), first)
+})
+
+test("names each channel's latest release only when the build is current", () => {
+  const entries = [entry("v4", "Array"), entry("v3", "Array")]
+  assert.deepEqual(Navigation.currentReleases(entries, undefined), {
+    v4: "4.2.0",
+    v3: "4.2.0",
+  })
+  assert.deepEqual(Navigation.currentReleases(entries, "4.2.0"), {})
+})

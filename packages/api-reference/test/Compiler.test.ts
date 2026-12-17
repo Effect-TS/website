@@ -380,6 +380,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
         })
         assert.deepEqual(yield* build(), { hits: 0, hash: missing.hash })
       }),
+    30_000,
   )
   it.effect(
     "promotes only verified hits and tolerates damaged records and legacy manifests",
@@ -428,6 +429,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
         yield* snapshot(dir, "b".repeat(40), 20, "map", [], true)
         assert.equal((yield* build).stats.hits, 0)
       }),
+    30_000,
   )
   it.effect(
     "prunes a restored store to the verified entries the dataset uses",

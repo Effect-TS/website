@@ -1,0 +1,252 @@
+---
+import { Check, ChevronDown, Search } from "@lucide/astro"
+import type { ReleaseContext } from "./release-navigation"
+
+interface Props {
+  readonly id: string
+  readonly version: string
+  readonly context: ReleaseContext
+  readonly compact?: boolean | undefined
+}
+
+const {
+  id,
+  version,
+  context: { release, current },
+  compact = false,
+} = Astro.props
+const latest = current[version]
+const shown = release ?? latest ?? version
+const releaseDot = "size-1.75 shrink-0 rounded-full border border-subtle-foreground"
+---
+
+<button
+  type="button"
+  popovertarget={id}
+  data-api-version-trigger
+  aria-label={`API release ${shown}, ${release ? "archived" : "latest"}. Change release`}
+  class:list={[
+    "flex h-8 items-center gap-2 rounded-md border border-border bg-card px-2 font-mono text-xs font-medium text-foreground hover:border-border-strong",
+    compact ? "min-w-0 max-w-[32%]" : "w-full",
+  ]}
+>
+  <span
+    class={release ? releaseDot : "size-1.75 shrink-0 rounded-full bg-brand"}
+    aria-hidden="true"
+  ></span>
+  <span class="truncate">{shown}</span>
+  {!compact && !release && (
+    <span class="rounded bg-brand/10 px-1.5 py-0.5 font-sans text-[11px] text-emerald-700 dark:text-brand">
+      Latest
+    </span>
+  )}
+  <ChevronDown class="ml-auto size-3.5 shrink-0" aria-hidden="true" />
+</button>
+
+<div
+  popover="auto"
+  id={id}
+  data-api-version-picker
+  data-version={version}
+  data-release={release}
+  data-latest={latest}
+  role="group"
+  aria-label={`Effect ${version} API releases`}
+  class="fixed inset-auto m-0 w-[min(18rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-border bg-background p-1.5 text-foreground shadow-xl dark:bg-card"
+>
+  <label class="mb-1.5 flex items-center gap-2 rounded-md border border-border px-2 focus-within:border-brand">
+    <Search class="size-3.5 text-muted-foreground" aria-hidden="true" />
+    <input
+      type="search"
+      autofocus={!compact}
+      aria-label="Filter API releases"
+      placeholder="Filter releases…"
+      class="h-8 w-full bg-transparent text-sm focus-visible:outline-none!"
+    />
+  </label>
+  <ul
+    data-release-list
+    aria-label={`${version} releases`}
+    class="max-h-[min(16rem,40svh)] overflow-y-auto overscroll-contain"
+  ></ul>
+  <p
+    data-release-status
+    role="status"
+    class="px-2 py-1.5 text-xs text-muted-foreground empty:hidden"
+  ></p>
+  <template>
+    <li>
+      <a
+        data-release-option
+        class="group/opt flex items-center gap-2 rounded-md px-2.5 py-2 font-mono text-[13px] text-foreground hover:bg-muted focus-visible:ring-1 focus-visible:ring-inset aria-[current=page]:bg-accent"
+      >
+        <span
+          class:list={[
+            releaseDot,
+            "group-data-latest/opt:border-brand group-data-latest/opt:bg-brand",
+          ]}
+          aria-hidden="true"
+        ></span>
+        <span data-release-label></span>
+        <span class="hidden rounded bg-brand/10 px-1 text-xs text-emerald-700 group-data-latest/opt:inline dark:text-brand">
+          Latest
+        </span>
+        <Check
+          class="invisible ml-auto size-3.5 group-aria-[current=page]/opt:visible"
+          aria-hidden="true"
+        />
+      </a>
+    </li>
+  </template>
+</div>
+<script>
+  import * as Navigation from "./release-navigation"
+
+  const STATUS = {
+    loading: "Loading releases…",
+    failed: "Couldn't load older releases. The latest release is still available.",
+    empty: "No older releases are archived yet.",
+  }
+
+  // One request per channel, shared by the sidebar and mobile pickers.
+  // A failed request is forgotten so the next look retries it.
+  const catalogs = new Map<string, Promise<ReadonlyArray<string> | undefined>>()
+  function loadReleases(channel: string) {
+    let catalog = catalogs.get(channel)
+    if (catalog === undefined) {
+      catalog = fetch(`/docs/${channel}/api/releases.json`)
+        .then((response) => (response.ok ? response.json() : undefined))
+        .then((list: unknown) => (Navigation.isReleaseList(channel, list) ? list : undefined))
+        .catch(() => undefined)
+        .then((list) => {
+          if (list === undefined) catalogs.delete(channel)
+          return list
+        })
+      catalogs.set(channel, catalog)
+    }
+    return catalog
+  }
+
+  function setUp(panel: HTMLElement) {
+    const { version = "", release, latest } = panel.dataset
+    const trigger = panel.previousElementSibling
+    const list = panel.querySelector("ul")!
+    const filter = panel.querySelector("input")!
+    const status = panel.querySelector<HTMLElement>("[data-release-status]")!
+    const template = panel.querySelector("template")!
+    if (!(trigger instanceof HTMLButtonElement)) return
+    let archived: ReadonlyArray<string> | undefined
+    let loading = false
+
+    function render() {
+      const query = filter.value.trim().toLowerCase()
+      const options = Navigation.releaseOptions(version, latest, archived ?? [], release)
+      list.replaceChildren()
+      let group = ""
+      for (const option of options) {
+        const label = option.release ?? `latest ${option.label}`
+        if (!label.toLowerCase().includes(query)) continue
+        const minor = option.release?.split(".").slice(0, 2).join(".")
+        if (minor && minor !== group) {
+          group = minor
+          const heading = document.createElement("li")
+          heading.className = "px-2 pt-2 pb-1 font-mono text-[11px] text-muted-foreground"
+          heading.textContent = minor + ".x"
+          list.append(heading)
+        }
+        const item = template.content.firstElementChild!.cloneNode(true) as HTMLElement
+        const link = item.querySelector("a")!
+        const target = Navigation.releaseRoot(`/docs/${version}/api`, option.release ?? "")
+        link.dataset.releaseTarget = target
+        link.href = target + Navigation.pageSuffix(location.pathname) + location.hash
+        link.toggleAttribute("data-latest", !option.release)
+        if (option.release === release) link.setAttribute("aria-current", "page")
+        item.querySelector("[data-release-label]")!.textContent = option.label
+        list.append(item)
+      }
+      status.textContent = loading
+        ? STATUS.loading
+        : !archived
+          ? STATUS.failed
+          : !list.children.length
+            ? "No matching releases"
+            : options.length === 1
+              ? STATUS.empty
+              : ""
+    }
+
+    let openedAt = 0
+    // Native popovers escape the scrolling sidebar and handle Escape and outside clicks.
+    panel.addEventListener("beforetoggle", (event) => {
+      if (event.newState !== "open") return
+      const rect = trigger.getBoundingClientRect()
+      openedAt = rect.top
+      panel.style.left = Math.max(16, Math.min(rect.left, window.innerWidth - 304)) + "px"
+      const above = rect.bottom + 370 > window.innerHeight && rect.top > window.innerHeight / 2
+      panel.style.top = above ? "auto" : rect.bottom + 6 + "px"
+      panel.style.bottom = above ? window.innerHeight - rect.top + 6 + "px" : "auto"
+      filter.value = ""
+      if (!archived) {
+        loading = true
+        void loadReleases(version).then((result) => {
+          archived = result
+          loading = false
+          render()
+        })
+      }
+      render()
+    })
+    const close = () => {
+      if (panel.matches(":popover-open")) panel.hidePopover()
+    }
+    window.addEventListener("resize", close)
+    const rail = trigger.closest("[data-doc-sidebar-rail]") ?? window
+    rail.addEventListener("scroll", () => {
+      // A queued scroll from bringing the button into view can fire after it opens.
+      if (panel.matches(":popover-open") && trigger.getBoundingClientRect().top !== openedAt)
+        close()
+    })
+    filter.addEventListener("input", render)
+    panel.addEventListener("keydown", (event) => {
+      const items = [...list.querySelectorAll("a")]
+      const index = items.indexOf(event.target as HTMLAnchorElement)
+      if (event.key === "Enter" && event.target === filter) items[0]?.click()
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+      event.preventDefault()
+      const next = event.key === "ArrowDown" ? index + 1 : index - 1
+      ;(items[next] ?? filter).focus()
+    })
+  }
+  // Moving to another release keeps the page and its fragment when that
+  // release has them, else falls back to the package, then the release root.
+  document.addEventListener("click", async (event) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return
+    }
+    const link = (event.target as Element).closest<HTMLAnchorElement>("a[data-release-target]")
+    const target = link?.dataset.releaseTarget
+    if (!link || target === undefined) return
+    event.preventDefault()
+    if (link.getAttribute("aria-current") === "page") return
+    const suffix = Navigation.pageSuffix(location.pathname)
+    location.assign(
+      await Navigation.destination(
+        target,
+        suffix,
+        location.hash,
+        async (path) => (await fetch(path, { method: "HEAD" })).ok,
+      ),
+    )
+  })
+
+  for (const panel of document.querySelectorAll<HTMLElement>("[data-api-version-picker]")) {
+    setUp(panel)
+  }
+</script>

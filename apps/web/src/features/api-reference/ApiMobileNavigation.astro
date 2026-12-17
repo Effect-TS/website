@@ -1,8 +1,10 @@
 ---
 import { ChevronDown } from "@lucide/astro"
 
+import ApiVersionPicker from "./ApiVersionPicker.astro"
 import DocsMobileBar from "@/components/docs/DocsMobileBar.astro"
 import DocsSectionSwitch from "@/components/docs/DocsSectionSwitch.astro"
+import type { ReleaseContext } from "@/features/api-reference/release-navigation"
 import type { DocsVersionLink } from "@/lib/versions"
 
 export interface ApiMobileNavigationItem {
@@ -15,11 +17,12 @@ export interface ApiMobileNavigationItem {
 interface Props {
   readonly version: string
   readonly versionLinks: ReadonlyArray<DocsVersionLink>
+  readonly apiRelease: ReleaseContext
   readonly packages?: ReadonlyArray<ApiMobileNavigationItem>
   readonly modules?: ReadonlyArray<ApiMobileNavigationItem>
 }
 
-const { version, versionLinks, packages = [], modules = [] } = Astro.props
+const { version, versionLinks, apiRelease, packages = [], modules = [] } = Astro.props
 
 const selects = [
   { label: "Package", items: packages },
@@ -54,6 +57,7 @@ const selects = [
         />
       </label>
     ))}
+    <ApiVersionPicker id="api-release-mobile" version={version} context={apiRelease} compact />
   </div>
 </nav>
 

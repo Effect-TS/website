@@ -1,22 +1,17 @@
 ---
 import type { GetStaticPaths } from "astro"
-import ApiReleasePicker from "@/features/api-reference/ApiReleasePicker.astro"
-import { root, release, navigation, entries, getModule } from "@/features/api-reference/dataset"
-import { Link as LinkIcon } from "@lucide/astro"
+import { Code } from "astro-expressive-code/components"
 
-import GitHubLogo from "@/assets/icons/fa7-brands/github.svg"
-import TableOfContents from "@/components/ui/toc/TableOfContents.astro"
-import ApiDeclaration from "@/features/api-reference/ApiDeclaration.astro"
-import ApiCodeExample from "@/features/api-reference/ApiCodeExample.astro"
-import ApiMobileNavigation from "@/features/api-reference/ApiMobileNavigation.astro"
-import * as ApiReference from "@/features/api-reference/ApiReference"
-import ApiStabilityBadge from "@/features/api-reference/ApiStabilityBadge.astro"
-import ApiSidebarNav from "@/features/api-reference/ApiSidebarNav.astro"
+import ApiModuleView from "@/features/api-reference/ApiModuleView.astro"
 import { apiReferenceDigests, packageIndexKey } from "@/features/api-reference/cache-key"
-import { splitComment } from "@/features/api-reference/comment-sections"
-import { resolveApiReferenceOpenGraph } from "@/features/api-reference/open-graph"
-import DocShell from "@/layouts/DocShell.astro"
-import { cacheKey } from "@/lib/cache-key"
+import {
+  currentReleases,
+  entries,
+  getModule,
+  navigation,
+  release,
+} from "@/features/api-reference/dataset"
+import { cacheKey, digest } from "@/lib/cache-key"
 
 export const prerender = true
 
@@ -42,162 +37,22 @@ export const getStaticPaths = (async () => {
       digests.symbolIndex.get(entry.data.version),
       // The version menu links to this module in the other versions that have it.
       digests.crossVersion,
+      // The version picker names each version's latest release.
+      digest(currentReleases),
     ),
   }))
 }) satisfies GetStaticPaths
 
 const { entry } = Astro.props
 const apiModule = await getModule(entry)
-const moduleName = entry.data.modulePath.split("/").at(-1) ?? entry.data.modulePath
-const displayName = entry.data.packageName.replace("@effect/", "")
-const openGraph = resolveApiReferenceOpenGraph(
-  `docs/${entry.data.version}/api/${entry.data.packageSlug}/${entry.data.modulePath}`,
-  [entry.data],
-)
-const moduleComment = (() => {
-  if (apiModule.commentHtml === undefined) return undefined
-  const { summary, sections } = splitComment(apiModule.commentHtml)
-  return summary + sections
-})()
-const { sidebarSections, mobileModules, mobilePackages, versionLinks } = navigation(
-  entry.data.version,
-  entry.data.packageSlug,
-  entry,
-)
-
-const tocItems = apiModule.groups.map((group) => ({
-  id: group.slug,
-  label: group.name,
-  class: "text-sm",
-  emphasis: true,
-  children: group.declarations.map((declaration) => ({
-    id: declaration.anchor,
-    label: declaration.name,
-    hint: declaration.kind,
-    class: "truncate font-mono text-xs",
-    title: `${declaration.name} (${declaration.kind})`,
-  })),
-}))
+const moduleNavigation = navigation(entry.data.version, entry.data.packageSlug, entry)
 ---
 
-<DocShell
-  title={`${moduleName} API Reference | Effect`}
-  description={openGraph?.description}
-  ogImageVersion={entry.digest}
-  activeSlug="api"
-  version={entry.data.version}
-  versionLinks={versionLinks}
->
-  <ApiMobileNavigation
-    slot="mobile-nav"
-    version={entry.data.version}
-    versionLinks={versionLinks}
-    packages={mobilePackages}
-    modules={mobileModules}
-  />
-
-  <nav slot="sidebar" aria-label="API reference navigation" data-api-sidebar>
-    <header class="mb-4">
-      <a
-        href={root(entry.data.version)}
-        class="mb-4 block font-mono text-sm font-semibold tracking-widest text-foreground uppercase hover:underline"
-      >
-        API Reference
-      </a>
-
-      <h2 class="mb-1 font-mono text-lg font-semibold tracking-tight">{displayName}</h2>
-      <p class="font-mono text-xs text-muted-foreground">{entry.data.packageVersion}</p>
-    </header>
-
-    <ApiSidebarNav sections={sidebarSections} />
-  </nav>
-
-  <article class="prose prose-effect max-w-4xl">
-    <ApiReleasePicker version={entry.data.version} release={release} />
-    <nav
-      aria-label="Breadcrumb"
-      class="mb-5 flex flex-wrap items-center gap-3 font-mono text-xs tracking-wider text-muted-foreground uppercase not-prose lg:mb-8"
-    >
-      <a
-        href={root(entry.data.version)}
-        class="text-muted-foreground transition-colors hover:text-foreground"
-      >
-        API Reference
-      </a>
-      <span aria-hidden="true">/</span>
-      <a
-        href={root(entry.data.version)}
-        class="text-muted-foreground transition-colors hover:text-foreground"
-      >
-        {entry.data.version}
-      </a>
-      <span aria-hidden="true">/</span>
-      <a
-        href={`${root(entry.data.version)}/${entry.data.packageSlug}`}
-        class="text-muted-foreground transition-colors hover:text-foreground"
-      >
-        {displayName}
-      </a>
-      <span aria-hidden="true">/</span>
-      <span>{moduleName}</span>
-    </nav>
-
-    <header class="mb-8 lg:mb-12">
-      <h1 class="mb-4! flex flex-wrap items-center gap-3 font-mono md:mb-6!">
-        {moduleName}
-        <ApiStabilityBadge stability={apiModule.stability} />
-      </h1>
-      {apiModule.commentHtml && (
-        <div class:list={[ApiReference.API_JSDOC_CLASS, "mb-6"]} set:html={moduleComment} />
-      )}
-      {apiModule.examples.length > 0 && (
-        <div class="mb-6 space-y-6 not-prose">
-          {apiModule.examples.map((example) => (
-            <ApiCodeExample example={example} />
-          ))}
-        </div>
-      )}
-      <div class="not-prose flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-sm text-muted-foreground">
-        <span>{apiModule.declarationCount} exports</span>
-        {apiModule.since && <span>Since v{apiModule.since}</span>}
-        {apiModule.sourceUrl && (
-          <a
-            href={apiModule.sourceUrl}
-            target="_blank"
-            class="inline-flex items-center gap-2 transition-colors hover:text-foreground"
-          >
-            <GitHubLogo class="size-4" aria-hidden="true" /> Source
-          </a>
-        )}
-      </div>
-    </header>
-
-    <div class="space-y-4">
-      {apiModule.groups.map((group) => (
-        <section id={group.slug} class="scroll-mt-24">
-          <h2 class="mt-0 mb-0 text-2xl font-semibold tracking-tight text-foreground">
-            <a
-              href={`#${group.slug}`}
-              class="group relative inline-block text-inherit no-underline!"
-            >
-              <LinkIcon
-                class="absolute top-1/2 right-full mr-2 size-4 -translate-y-1/2 text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                aria-hidden="true"
-              />
-              {group.name}
-            </a>
-          </h2>
-          <div>
-            {group.declarations.map((declaration) => (
-              <ApiDeclaration declaration={declaration} />
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
-  </article>
-
-  {tocItems.length > 0 && (
-    <TableOfContents slot="toc" items={tocItems} nestedListClass="mt-2 space-y-2 pl-2" />
-  )}
-</DocShell>
+<ApiModuleView
+  entry={entry}
+  apiModule={apiModule}
+  release={release}
+  currentReleases={currentReleases}
+  navigation={moduleNavigation}
+  Code={Code}
+/>

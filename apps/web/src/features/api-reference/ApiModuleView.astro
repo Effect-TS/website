@@ -1,0 +1,229 @@
+---
+import type * as Dataset from "@website/api-reference/Dataset"
+import * as ApiReferenceDomain from "@website/domain/ApiReference"
+import { Link as LinkIcon } from "@lucide/astro"
+
+import GitHubLogo from "@/assets/icons/fa7-brands/github.svg"
+import TableOfContents from "@/components/ui/toc/TableOfContents.astro"
+import ApiCodeExample, {
+  type ApiCodeComponent,
+} from "@/features/api-reference/ApiCodeExample.astro"
+import ApiDeclaration from "@/features/api-reference/ApiDeclaration.astro"
+import ApiPackageHeader from "./ApiPackageHeader.astro"
+import ApiMobileNavigation from "@/features/api-reference/ApiMobileNavigation.astro"
+import * as ApiReference from "@/features/api-reference/ApiReference"
+import ApiSidebarNav from "@/features/api-reference/ApiSidebarNav.astro"
+import ApiStabilityBadge from "@/features/api-reference/ApiStabilityBadge.astro"
+import {
+  exampleSnippetKey,
+  MAX_HIGHLIGHTED_SIGNATURE_LENGTH,
+  moduleExampleSnippetKey,
+  readSnippet,
+  signatureSnippetKey,
+} from "@/features/api-reference/archive-data"
+import { splitComment } from "@/features/api-reference/comment-sections"
+import type { navigationIndex } from "@/features/api-reference/navigation"
+import { resolveApiReferenceOpenGraph } from "@/features/api-reference/open-graph"
+import DocShell from "@/layouts/DocShell.astro"
+
+type ModuleNavigation = ReturnType<ReturnType<typeof navigationIndex>["navigation"]>
+
+interface Props {
+  readonly entry: Dataset.ModuleEntry
+  readonly apiModule: Dataset.ModuleDocument
+  readonly release: string | undefined
+  /** Each channel's latest release when this build knows it; see `currentReleases`. */
+  readonly currentReleases?: Readonly<Record<string, string>> | undefined
+  readonly navigation: ModuleNavigation
+  readonly Code?: ApiCodeComponent | undefined
+  readonly snippets?: Readonly<Record<string, string>> | undefined
+}
+
+const {
+  entry,
+  apiModule,
+  release,
+  navigation: { sidebarSections, mobileModules, mobilePackages, versionLinks },
+  Code,
+  snippets,
+  currentReleases = {},
+} = Astro.props
+const apiRelease = { release, current: currentReleases }
+
+const apiRoot = ApiReferenceDomain.apiRoot(entry.data.version, release)
+const moduleName = entry.data.modulePath.split("/").at(-1) ?? entry.data.modulePath
+const displayName = entry.data.packageName.replace("@effect/", "")
+const openGraph = resolveApiReferenceOpenGraph(
+  `docs/${entry.data.version}/api/${entry.data.packageSlug}/${entry.data.modulePath}`,
+  [entry.data],
+)
+const moduleComment = (() => {
+  if (apiModule.commentHtml === undefined) {
+    return undefined
+  }
+  const { summary, sections } = splitComment(apiModule.commentHtml)
+  return summary + sections
+})()
+const hasCode = Code !== undefined
+const moduleContext = `module ${entry.id}`
+if (!hasCode && snippets === undefined) {
+  throw new Error(`Missing precompiled snippets for ${moduleContext}`)
+}
+const moduleExampleSnippets = apiModule.examples.map((_, index) =>
+  readSnippet(snippets, moduleExampleSnippetKey(index), hasCode, moduleContext),
+)
+if (!hasCode) {
+  for (const group of apiModule.groups) {
+    for (const declaration of group.declarations) {
+      if (
+        declaration.signature !== undefined &&
+        declaration.signature.length > 0 &&
+        declaration.signature.length <= MAX_HIGHLIGHTED_SIGNATURE_LENGTH
+      ) {
+        readSnippet(snippets, signatureSnippetKey(declaration.anchor), false, moduleContext)
+      }
+      for (let index = 0; index < declaration.examples.length; index++) {
+        readSnippet(snippets, exampleSnippetKey(declaration.anchor, index), false, moduleContext)
+      }
+    }
+  }
+}
+
+const tocItems = apiModule.groups.map((group) => ({
+  id: group.slug,
+  label: group.name,
+  class: "text-sm",
+  emphasis: true,
+  children: group.declarations.map((declaration) => ({
+    id: declaration.anchor,
+    label: declaration.name,
+    hint: declaration.kind,
+    class: "truncate font-mono text-xs",
+    title: `${declaration.name} (${declaration.kind})`,
+  })),
+}))
+---
+
+<DocShell
+  title={`${moduleName} API Reference | Effect`}
+  description={openGraph?.description}
+  ogImageVersion={entry.digest}
+  activeSlug="api"
+  version={entry.data.version}
+  versionLinks={versionLinks}
+>
+  <ApiMobileNavigation
+    slot="mobile-nav"
+    version={entry.data.version}
+    versionLinks={versionLinks}
+    apiRelease={apiRelease}
+    packages={mobilePackages}
+    modules={mobileModules}
+  />
+
+  <nav slot="sidebar" aria-label="API reference navigation" data-api-sidebar>
+    <header class="mb-4">
+      <a
+        href={apiRoot}
+        class="mb-4 block font-mono text-sm font-semibold tracking-widest text-foreground uppercase hover:underline"
+      >
+        API Reference
+      </a>
+
+      <ApiPackageHeader
+        version={entry.data.version}
+        context={apiRelease}
+        name={displayName}
+        packageVersion={entry.data.packageVersion}
+      />
+    </header>
+
+    <ApiSidebarNav sections={sidebarSections} />
+  </nav>
+
+  <article class="prose prose-effect max-w-4xl">
+    <nav
+      aria-label="Breadcrumb"
+      class="mb-5 flex flex-wrap items-center gap-3 font-mono text-xs tracking-wider text-muted-foreground uppercase not-prose lg:mb-8"
+    >
+      <a href={apiRoot} class="text-muted-foreground transition-colors hover:text-foreground">
+        API Reference
+      </a>
+      <span aria-hidden="true">/</span>
+      <a href={apiRoot} class="text-muted-foreground transition-colors hover:text-foreground">
+        {entry.data.version}
+      </a>
+      <span aria-hidden="true">/</span>
+      <a
+        href={`${apiRoot}/${entry.data.packageSlug}`}
+        class="text-muted-foreground transition-colors hover:text-foreground"
+      >
+        {displayName}
+      </a>
+      <span aria-hidden="true">/</span>
+      <span>{moduleName}</span>
+    </nav>
+
+    <header class="mb-8 lg:mb-12">
+      <h1 class="mb-4! flex flex-wrap items-center gap-3 font-mono md:mb-6!">
+        {moduleName}
+        <ApiStabilityBadge stability={apiModule.stability} />
+      </h1>
+      {apiModule.commentHtml && (
+        <div class:list={[ApiReference.API_JSDOC_CLASS, "mb-6"]} set:html={moduleComment} />
+      )}
+      {apiModule.examples.length > 0 && (
+        <div class="mb-6 space-y-6 not-prose">
+          {apiModule.examples.map((example, index) => (
+            <ApiCodeExample
+              example={example}
+              Code={Code}
+              snippetHtml={moduleExampleSnippets[index]}
+            />
+          ))}
+        </div>
+      )}
+      <div class="not-prose flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-sm text-muted-foreground">
+        <span>{apiModule.declarationCount} exports</span>
+        {apiModule.since && <span>Since v{apiModule.since}</span>}
+        {apiModule.sourceUrl && (
+          <a
+            href={apiModule.sourceUrl}
+            target="_blank"
+            class="inline-flex items-center gap-2 transition-colors hover:text-foreground"
+          >
+            <GitHubLogo class="size-4" aria-hidden="true" /> Source
+          </a>
+        )}
+      </div>
+    </header>
+
+    <div class="space-y-4">
+      {apiModule.groups.map((group) => (
+        <section id={group.slug} class="scroll-mt-24">
+          <h2 class="mt-0 mb-0 text-2xl font-semibold tracking-tight text-foreground">
+            <a
+              href={`#${group.slug}`}
+              class="group relative inline-block max-w-full wrap-anywhere text-inherit no-underline!"
+            >
+              <LinkIcon
+                class="absolute top-1/2 right-full mr-2 size-4 -translate-y-1/2 text-subtle-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                aria-hidden="true"
+              />
+              {group.name}
+            </a>
+          </h2>
+          <div>
+            {group.declarations.map((declaration) => (
+              <ApiDeclaration declaration={declaration} Code={Code} snippets={snippets} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  </article>
+
+  {tocItems.length > 0 && (
+    <TableOfContents slot="toc" items={tocItems} nestedListClass="mt-2 space-y-2 pl-2" />
+  )}
+</DocShell>
