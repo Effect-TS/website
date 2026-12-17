@@ -8,32 +8,37 @@ import {
 const SECRET = "a".repeat(64)
 const URL_OK = "https://effect-website-pr-1638.example.workers.dev"
 
+const settle = (promise: Promise<void>) =>
+  promise.then(
+    () => undefined,
+    (error: Error) => error,
+  )
+
 const run = async (statuses: ReadonlyArray<number | Error>) => {
   const calls: Array<{ url: string; init: RequestInit | undefined }> = []
   const logs: Array<string> = []
   let sleeps = 0
-  const result = await purgePreviewArchive({
-    workerUrl: URL_OK,
-    secret: SECRET,
-    attempts: 3,
-    fetch: async (input, init) => {
-      calls.push({
-        url: input instanceof URL ? input.href : JSON.stringify(input),
-        init,
-      })
-      const next = statuses[calls.length - 1]
-      if (next instanceof Error) throw next
-      return new Response(next === 204 ? null : `body ${SECRET}`, {
-        status: next,
-      })
-    },
-    sleep: async () => {
-      sleeps++
-    },
-    log: (message) => logs.push(message),
-  }).then(
-    () => undefined,
-    (error: Error) => error,
+  const result = await settle(
+    purgePreviewArchive({
+      workerUrl: URL_OK,
+      secret: SECRET,
+      attempts: 3,
+      fetch: async (input, init) => {
+        calls.push({
+          url: input instanceof URL ? input.href : JSON.stringify(input),
+          init,
+        })
+        const next = statuses[calls.length - 1]
+        if (next instanceof Error) throw next
+        return new Response(next === 204 ? null : `body ${SECRET}`, {
+          status: next,
+        })
+      },
+      sleep: async () => {
+        sleeps++
+      },
+      log: (message) => logs.push(message),
+    }),
   )
   return { result, calls, logs, sleeps }
 }
@@ -91,16 +96,15 @@ test("rejects anything but a bare https workers.dev URL and a well-formed secret
 
   let called = false
   for (const secret of [undefined, "", "short", `${SECRET} x`]) {
-    const error = await purgePreviewArchive({
-      workerUrl: URL_OK,
-      secret,
-      fetch: async () => {
-        called = true
-        return new Response(null, { status: 204 })
-      },
-    }).then(
-      () => undefined,
-      (e: Error) => e,
+    const error = await settle(
+      purgePreviewArchive({
+        workerUrl: URL_OK,
+        secret,
+        fetch: async () => {
+          called = true
+          return new Response(null, { status: 204 })
+        },
+      }),
     )
     assert.instanceOf(error, Error)
     assert.match(error.message, /API_ARCHIVE_PURGE_SECRET/)

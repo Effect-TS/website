@@ -89,7 +89,12 @@ export const loadSeedConfig = Effect.fn("seedPreviewArchive.loadSeedConfig")(
     const pullRequest = parsePreviewPullRequest(raw.pullRequest)
     if (
       pullRequest === undefined ||
-      !isPreviewJsonArchiveDeployment({ ...raw, pullRequest })
+      !isPreviewJsonArchiveDeployment({
+        eventName: raw.eventName,
+        headRef: raw.headRef,
+        pullRequest,
+        stage: raw.stage,
+      })
     ) {
       return yield* fail(`Refusing non-preview deployment (${raw.stage})`)
     }

@@ -28,18 +28,28 @@ import {
 const execFileAsync = promisify(execFile)
 const DEFAULT_REVISION = "0123456789abcdef0123456789abcdef01234567"
 
-interface StackGraphOptions {
-  readonly stage: "prod" | "pr-1638" | "pr-999"
-  readonly env?: Readonly<Record<string, string | undefined>>
+const PREVIEW_URL = "https://preview.example.workers.dev"
+const PROTOTYPE_ENV = {
+  GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
+  GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
+  PULL_REQUEST: "1638",
+}
+
+// What each upstream resource resolves to when the test evaluates the props
+// that depend on it, by logical ID.
+const UPSTREAM: Readonly<Record<string, unknown>> = {
+  WebsiteWorker: { url: PREVIEW_URL },
+  SynchronizePreviewSearch: { hash: { input: "search-hash" } },
+  SeedPreviewArchive: { hash: { input: "seed-hash" } },
+  PurgePreviewArchive: { hash: { input: "purge-hash" } },
+  ApiReference: { bucketName: "effect-website-api-pr-1638" },
+  ArchivePurgeSecret: { text: Redacted.make("purge-secret") },
 }
 
 const stackGraph = async (
-  stageOrOptions: "prod" | "pr-1638" | StackGraphOptions,
+  stage: "prod" | "pr-1638" | "pr-999",
+  env: Readonly<Record<string, string | undefined>> = {},
 ) => {
-  const { stage, env = {} } =
-    typeof stageOrOptions === "string"
-      ? { stage: stageOrOptions }
-      : stageOrOptions
   for (const [name, value] of Object.entries({
     PULL_REQUEST: stage === "prod" ? undefined : "1638",
     MXBAI_PREVIEW_STORE_ENABLED: String(stage !== "prod"),
@@ -56,113 +66,38 @@ const stackGraph = async (
     vi.stubEnv(name, value)
   }
   const dotAlchemy = await mkdtemp(join(tmpdir(), "preview-stack-"))
-  const stateLayer = State.inMemoryState()
   return Effect.runPromise(
     evalStack(
       EffectWebsite,
       (stack) =>
         Effect.gen(function* () {
-          const byId = new Map(
-            Object.values(stack.resources).map((resource) => [
-              resource.LogicalId,
-              resource,
-            ]),
+          const resources = Object.values(stack.resources)
+          const byId = new Map(resources.map((r) => [r.LogicalId, r]))
+          const upstream = Object.fromEntries(
+            resources
+              .filter((r) => r.LogicalId in UPSTREAM)
+              .map((r) => [r.FQN, UPSTREAM[r.LogicalId]]),
           )
-          const commentResource = byId.get("preview-comment")
-          const commentBody =
-            commentResource === undefined
-              ? undefined
-              : yield* Output.evaluate(commentResource.Props.body, {
-                  ...(byId.has("WebsiteWorker")
-                    ? {
-                        [byId.get("WebsiteWorker")!.FQN]: {
-                          url: "https://preview.example.workers.dev",
-                        },
-                      }
-                    : {}),
-                  ...(byId.has("SynchronizePreviewSearch")
-                    ? {
-                        [byId.get("SynchronizePreviewSearch")!.FQN]: {
-                          hash: { input: "search-hash" },
-                        },
-                      }
-                    : {}),
-                  ...(byId.has("SeedPreviewArchive")
-                    ? {
-                        [byId.get("SeedPreviewArchive")!.FQN]: {
-                          hash: { input: "seed-hash" },
-                        },
-                      }
-                    : {}),
-                  ...(byId.has("PurgePreviewArchive")
-                    ? {
-                        [byId.get("PurgePreviewArchive")!.FQN]: {
-                          hash: { input: "purge-hash" },
-                        },
-                      }
-                    : {}),
-                })
-          const seedResource = byId.get("SeedPreviewArchive")
-          const seedBucketEnv =
-            seedResource === undefined || !byId.has("ApiReference")
-              ? undefined
-              : yield* Output.evaluate(
-                  seedResource.Props.env?.PREVIEW_ARCHIVE_BUCKET,
-                  {
-                    [byId.get("ApiReference")!.FQN]: {
-                      bucketName: "effect-website-api-pr-1638",
-                    },
-                  },
-                )
-          const purgeResource = byId.get("PurgePreviewArchive")
-          const secretResource = byId.get("ArchivePurgeSecret")
-          const upstream = {
-            ...(byId.has("WebsiteWorker")
-              ? {
-                  [byId.get("WebsiteWorker")!.FQN]: {
-                    url: "https://preview.example.workers.dev",
-                  },
-                }
-              : {}),
-            ...(byId.has("SeedPreviewArchive")
-              ? {
-                  [byId.get("SeedPreviewArchive")!.FQN]: {
-                    hash: { input: "seed-hash" },
-                  },
-                }
-              : {}),
-            ...(secretResource === undefined
-              ? {}
-              : {
-                  [secretResource.FQN]: {
-                    text: Redacted.make("purge-secret"),
-                  },
-                }),
-          }
-          const purgeEnv =
-            purgeResource === undefined
-              ? undefined
-              : yield* Output.evaluate(purgeResource.Props.env, upstream)
-          const websitePurgeSecret =
-            secretResource === undefined
-              ? undefined
-              : yield* Output.evaluate(
-                  byId.get("WebsiteWorker")?.Props.env
-                    ?.API_ARCHIVE_PURGE_SECRET,
-                  upstream,
-                )
+          const evaluate = <A>(value: A) => Output.evaluate(value, upstream)
+          const website = byId.get("WebsiteWorker")?.Props
+          const seed = byId.get("SeedPreviewArchive")?.Props
+          const purge = byId.get("PurgePreviewArchive")?.Props
           return {
-            purge: purgeResource?.Props,
-            purgeEnv,
-            websitePurgeSecret,
             bucket: byId.get("ApiReference")?.Props,
             bucketRemovalPolicy: byId.get("ApiReference")?.RemovalPolicy,
-            website: byId.get("WebsiteWorker")?.Props,
-            seed: seedResource?.Props,
-            seedBucketEnv,
-            commentBody,
+            website,
+            websitePurgeSecret: yield* evaluate(
+              website?.env?.API_ARCHIVE_PURGE_SECRET,
+            ),
+            seed,
+            seedBucketEnv: yield* evaluate(seed?.env?.PREVIEW_ARCHIVE_BUCKET),
+            purge,
+            purgeEnv: yield* evaluate(purge?.env),
+            commentBody: yield* evaluate(
+              byId.get("preview-comment")?.Props.body,
+            ),
             graph: new Map(
-              Object.values(stack.resources).map((resource) => [
+              resources.map((resource) => [
                 resource.LogicalId,
                 Object.values(
                   Output.upstreamAny([
@@ -192,7 +127,7 @@ const stackGraph = async (
         Layer.mergeAll(
           NodeServices.layer,
           AuthProvidersLive,
-          stateLayer,
+          State.inMemoryState(),
           Interaction.layerNonInteractive(),
         ),
       ),
@@ -223,17 +158,28 @@ const dependsOn = (
   return false
 }
 
+const assertNoPrototypeArchive = (
+  graph: ReadonlyMap<string, ReadonlyArray<string>>,
+  website: { readonly env?: Record<string, unknown> } | undefined,
+) => {
+  for (const id of [
+    "SeedPreviewArchive",
+    "PurgePreviewArchive",
+    "ArchivePurgeSecret",
+  ]) {
+    assert.isFalse(graph.has(id), id)
+  }
+  assert.isUndefined(website?.env?.API_ARCHIVE_PURGE_SECRET)
+  assert.isUndefined(website?.env?.API_REFERENCE_JSON_ARCHIVES)
+  assert.isUndefined(website?.env?.WEBSITE_REVISION)
+}
+
 test("a preview builds the website while its search index syncs, and comments only after both", async () => {
   const { graph, website, commentBody } = await stackGraph("pr-1638")
 
+  assertNoPrototypeArchive(graph, website)
   assert.isFalse(graph.has("ApiReference"))
-  assert.isFalse(graph.has("SeedPreviewArchive"))
-  assert.isFalse(graph.has("PurgePreviewArchive"))
-  assert.isFalse(graph.has("ArchivePurgeSecret"))
-  assert.isUndefined(website?.env?.API_ARCHIVE_PURGE_SECRET)
   assert.isUndefined(website?.env?.API_REFERENCE)
-  assert.isUndefined(website?.env?.API_REFERENCE_JSON_ARCHIVES)
-  assert.isUndefined(website?.env?.WEBSITE_REVISION)
   assert.isTrue(dependsOn(graph, "WebsiteWorker", "PreviewSearchStore"))
   assert.isFalse(dependsOn(graph, "WebsiteWorker", "SynchronizePreviewSearch"))
   assert.isTrue(dependsOn(graph, "preview-comment", "WebsiteWorker"))
@@ -251,14 +197,7 @@ test("prototype PR preview creates a disposable R2 bucket, seeds it in parallel,
     seedBucketEnv,
     commentBody,
     graph,
-  } = await stackGraph({
-    stage: "pr-1638",
-    env: {
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-    },
-  })
+  } = await stackGraph("pr-1638", PROTOTYPE_ENV)
 
   assert.include(bucket, {
     name: "effect-website-api-pr-1638",
@@ -277,99 +216,67 @@ test("prototype PR preview creates a disposable R2 bucket, seeds it in parallel,
   assert.isFalse(dependsOn(graph, "SeedPreviewArchive", "WebsiteWorker"))
 
   const memoInclude = seed?.memo?.include ?? []
-  assert.include(memoInclude, "apps/web/scripts/seed-preview-archive.ts")
-  assert.include(memoInclude, "apps/web/scripts/export-api-archive-lib.ts")
-  assert.include(
-    memoInclude,
+  for (const path of [
+    "apps/web/scripts/seed-preview-archive.ts",
+    "apps/web/scripts/export-api-archive-lib.ts",
     "apps/web/src/features/api-reference/archive-data.ts",
-  )
+    "apps/web/src/features/api-reference/preview-json-archive.ts",
+  ]) {
+    assert.include(memoInclude, path)
+  }
   assert.notInclude(memoInclude, "apps/web/src/**")
   assert.notInclude(memoInclude, "apps/web/src/features/api-reference/**")
 
   assert.isTrue(dependsOn(graph, "preview-comment", "WebsiteWorker"))
   assert.isTrue(dependsOn(graph, "preview-comment", "SynchronizePreviewSearch"))
   assert.isTrue(dependsOn(graph, "preview-comment", "SeedPreviewArchive"))
-  assert.include(
-    commentBody,
-    `https://preview.example.workers.dev${PREVIEW_JSON_ARCHIVE_PATH}`,
-  )
+  assert.include(commentBody, `${PREVIEW_URL}${PREVIEW_JSON_ARCHIVE_PATH}`)
 }, 60_000)
 
 test("prototype PR preview comment waits for seed even when search overlay is disabled", async () => {
-  const { commentBody, graph } = await stackGraph({
-    stage: "pr-1638",
-    env: {
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-      MXBAI_PREVIEW_STORE_ENABLED: "false",
-    },
+  const { commentBody, graph } = await stackGraph("pr-1638", {
+    ...PROTOTYPE_ENV,
+    MXBAI_PREVIEW_STORE_ENABLED: "false",
   })
 
   assert.isFalse(graph.has("SynchronizePreviewSearch"))
   assert.isTrue(dependsOn(graph, "preview-comment", "WebsiteWorker"))
   assert.isTrue(dependsOn(graph, "preview-comment", "SeedPreviewArchive"))
-  assert.include(
-    commentBody,
-    `https://preview.example.workers.dev${PREVIEW_JSON_ARCHIVE_PATH}`,
-  )
+  assert.include(commentBody, `${PREVIEW_URL}${PREVIEW_JSON_ARCHIVE_PATH}`)
 }, 60_000)
 
-test("prototype PR preview opt-in stays off for mismatched stages and non-pull_request_target events", async () => {
-  const mismatchedStage = await stackGraph({
-    stage: "pr-999",
-    env: {
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-    },
-  })
-  assert.isFalse(mismatchedStage.graph.has("ApiReference"))
-  assert.isFalse(mismatchedStage.graph.has("SeedPreviewArchive"))
-  assert.isFalse(mismatchedStage.graph.has("PurgePreviewArchive"))
-
-  const pullRequestCheck = await stackGraph({
-    stage: "pr-1638",
-    env: {
-      GITHUB_EVENT_NAME: "pull_request",
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-    },
-  })
-  assert.isFalse(pullRequestCheck.graph.has("ApiReference"))
-  assert.isFalse(pullRequestCheck.graph.has("SeedPreviewArchive"))
-  assert.isFalse(pullRequestCheck.graph.has("PurgePreviewArchive"))
+test("prototype PR preview stays off for a mismatched stage, another event, or an invalid revision", async () => {
+  for (const [stage, env] of [
+    ["pr-999", PROTOTYPE_ENV],
+    ["pr-1638", { ...PROTOTYPE_ENV, GITHUB_EVENT_NAME: "pull_request" }],
+    ["pr-1638", { ...PROTOTYPE_ENV, WEBSITE_REVISION: ".." }],
+  ] as const) {
+    const { graph, website } = await stackGraph(stage, env)
+    assert.isFalse(graph.has("ApiReference"))
+    assertNoPrototypeArchive(graph, website)
+  }
 }, 60_000)
 
 test("production binds the stable API reference bucket to the website and never enables prototype preview wiring", async () => {
-  const { bucket, bucketRemovalPolicy, website, graph } = await stackGraph({
-    stage: "prod",
-    env: {
+  const { bucket, bucketRemovalPolicy, website, graph } = await stackGraph(
+    "prod",
+    {
       GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
       GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
     },
-  })
+  )
   assert.include(bucket, { name: "effect-website-api-reference" })
   assert.isUndefined(bucket?.forceDestroy)
   assert.equal(bucketRemovalPolicy, "retain")
   assert.isTrue(dependsOn(graph, "WebsiteWorker", "ApiReference"))
-  assert.isFalse(graph.has("SeedPreviewArchive"))
-  assert.isFalse(graph.has("PurgePreviewArchive"))
-  assert.isFalse(graph.has("ArchivePurgeSecret"))
-  assert.isUndefined(website?.env?.API_ARCHIVE_PURGE_SECRET)
-  assert.isUndefined(website?.env?.API_REFERENCE_JSON_ARCHIVES)
-  assert.isUndefined(website?.env?.WEBSITE_REVISION)
+  assertNoPrototypeArchive(graph, website)
 }, 60_000)
 
 test("prototype PR preview purges archived pages after the website and seed, with a secret shared only with the Worker", async () => {
-  const { purge, purgeEnv, websitePurgeSecret, graph } = await stackGraph({
-    stage: "pr-1638",
-    env: {
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-    },
-  })
+  const { purge, purgeEnv, websitePurgeSecret, graph } = await stackGraph(
+    "pr-1638",
+    PROTOTYPE_ENV,
+  )
 
   assert.equal(purge?.command, "node apps/web/scripts/purge-preview-archive.ts")
   assert.isTrue(dependsOn(graph, "PurgePreviewArchive", "WebsiteWorker"))
@@ -382,21 +289,15 @@ test("prototype PR preview purges archived pages after the website and seed, wit
     dependsOn(graph, "SynchronizePreviewSearch", "ArchivePurgeSecret"),
   )
 
-  assert.equal(
-    purgeEnv?.PREVIEW_WORKER_URL,
-    "https://preview.example.workers.dev",
-  )
+  assert.equal(purgeEnv?.PREVIEW_WORKER_URL, PREVIEW_URL)
   assert.equal(purgeEnv?.PREVIEW_ARCHIVE_SEED, "seed-hash")
-  assert.isTrue(Redacted.isRedacted(purgeEnv?.API_ARCHIVE_PURGE_SECRET))
-  assert.isTrue(Redacted.isRedacted(websitePurgeSecret))
-  assert.equal(
-    Redacted.value(purgeEnv!.API_ARCHIVE_PURGE_SECRET as Redacted.Redacted),
-    "purge-secret",
-  )
-  assert.equal(
-    Redacted.value(websitePurgeSecret as Redacted.Redacted),
-    "purge-secret",
-  )
+  for (const secret of [
+    purgeEnv?.API_ARCHIVE_PURGE_SECRET,
+    websitePurgeSecret,
+  ]) {
+    assert.isTrue(Redacted.isRedacted(secret))
+    assert.equal(Redacted.value(secret as Redacted.Redacted), "purge-secret")
+  }
 
   const memoInclude = purge?.memo?.include ?? []
   for (const path of [
@@ -416,65 +317,29 @@ test("prototype PR preview purges archived pages after the website and seed, wit
 }, 60_000)
 
 test("Astro JSON archive opt-in requires validated preview stage and revision unless explicitly set locally", () => {
-  assert.isTrue(
-    resolveAstroJsonArchivesOptIn({
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-      STAGE: "pr-1638",
-      WEBSITE_REVISION: DEFAULT_REVISION,
-    }),
-  )
-  assert.isFalse(
-    resolveAstroJsonArchivesOptIn({
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-      STAGE: "pr-1638",
-    }),
-  )
-  assert.isFalse(
-    resolveAstroJsonArchivesOptIn({
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-      STAGE: "pr-999",
-      WEBSITE_REVISION: DEFAULT_REVISION,
-    }),
-  )
-  assert.isFalse(
-    resolveAstroJsonArchivesOptIn({
-      GITHUB_EVENT_NAME: "pull_request",
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-      STAGE: "pr-1638",
-      WEBSITE_REVISION: DEFAULT_REVISION,
-    }),
-  )
-  assert.isFalse(
-    resolveAstroJsonArchivesOptIn({
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: "other-branch",
-      PULL_REQUEST: "1638",
-      STAGE: "pr-1638",
-      WEBSITE_REVISION: DEFAULT_REVISION,
-    }),
-  )
-  assert.isTrue(
-    resolveAstroJsonArchivesOptIn({
-      API_REFERENCE_JSON_ARCHIVES: "true",
-    }),
-  )
-  assert.isFalse(
-    resolveAstroJsonArchivesOptIn({
-      API_REFERENCE_JSON_ARCHIVES: "false",
-      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      PULL_REQUEST: "1638",
-      STAGE: "pr-1638",
-      WEBSITE_REVISION: DEFAULT_REVISION,
-    }),
-  )
+  const preview = { ...PROTOTYPE_ENV, STAGE: "pr-1638" }
+  const valid = { ...preview, WEBSITE_REVISION: DEFAULT_REVISION }
+  const cases: ReadonlyArray<
+    readonly [boolean, Readonly<Record<string, string | undefined>>]
+  > = [
+    [true, valid],
+    [false, preview],
+    [false, { ...valid, WEBSITE_REVISION: ".." }],
+    [false, { ...valid, WEBSITE_REVISION: "a/b" }],
+    [false, { ...valid, STAGE: "pr-999" }],
+    [false, { ...valid, PULL_REQUEST: "01638", STAGE: "pr-01638" }],
+    [false, { ...valid, GITHUB_EVENT_NAME: "pull_request" }],
+    [false, { ...valid, GITHUB_HEAD_REF: "other-branch" }],
+    [true, { API_REFERENCE_JSON_ARCHIVES: "true" }],
+    [false, { ...valid, API_REFERENCE_JSON_ARCHIVES: "false" }],
+  ]
+  for (const [expected, env] of cases) {
+    assert.equal(
+      resolveAstroJsonArchivesOptIn(env),
+      expected,
+      JSON.stringify(env),
+    )
+  }
 })
 
 test("write-alchemy-build-input preserves default shape and marks prototype preview / explicit local opt-in", async () => {
@@ -486,50 +351,40 @@ test("write-alchemy-build-input preserves default shape and marks prototype prev
     import.meta.dirname,
     "../../scripts/write-alchemy-build-input.mjs",
   )
+  const defaults = {
+    API_REFERENCE_CURRENT_DATASET: "",
+    API_REFERENCE_REMOTE: "",
+    PUBLIC_POSTHOG_API_HOST: "",
+    PUBLIC_POSTHOG_KEY: "",
+  }
+  const cases: ReadonlyArray<
+    readonly [Record<string, string>, Record<string, string>]
+  > = [
+    [
+      { API_REFERENCE_CURRENT_DATASET: "dataset-1" },
+      { ...defaults, API_REFERENCE_CURRENT_DATASET: "dataset-1" },
+    ],
+    [
+      PROTOTYPE_ENV,
+      { ...defaults, API_REFERENCE_JSON_ARCHIVES_PREVIEW: "true" },
+    ],
+    [{ ...PROTOTYPE_ENV, API_REFERENCE_JSON_ARCHIVES: "false" }, defaults],
+    [
+      { API_REFERENCE_JSON_ARCHIVES: "true", WEBSITE_REVISION: "local-rev-1" },
+      { ...defaults, API_REFERENCE_JSON_ARCHIVES: "true" },
+    ],
+  ]
   const previous = await readFile(buildInputPath, "utf8").catch(() => undefined)
   try {
-    await execFileAsync(process.execPath, [scriptPath], {
-      env: {
-        PATH: process.env.PATH,
-        API_REFERENCE_CURRENT_DATASET: "dataset-1",
-      },
-    })
-    assert.deepEqual(JSON.parse(await readFile(buildInputPath, "utf8")), {
-      API_REFERENCE_CURRENT_DATASET: "dataset-1",
-      API_REFERENCE_REMOTE: "",
-      PUBLIC_POSTHOG_API_HOST: "",
-      PUBLIC_POSTHOG_KEY: "",
-    })
-
-    await execFileAsync(process.execPath, [scriptPath], {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
-        GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
-      },
-    })
-    assert.deepEqual(JSON.parse(await readFile(buildInputPath, "utf8")), {
-      API_REFERENCE_CURRENT_DATASET: "",
-      API_REFERENCE_REMOTE: "",
-      PUBLIC_POSTHOG_API_HOST: "",
-      PUBLIC_POSTHOG_KEY: "",
-      API_REFERENCE_JSON_ARCHIVES_PREVIEW: "true",
-    })
-
-    await execFileAsync(process.execPath, [scriptPath], {
-      env: {
-        PATH: process.env.PATH,
-        API_REFERENCE_JSON_ARCHIVES: "true",
-        WEBSITE_REVISION: "local-rev-1",
-      },
-    })
-    assert.deepEqual(JSON.parse(await readFile(buildInputPath, "utf8")), {
-      API_REFERENCE_CURRENT_DATASET: "",
-      API_REFERENCE_REMOTE: "",
-      PUBLIC_POSTHOG_API_HOST: "",
-      PUBLIC_POSTHOG_KEY: "",
-      API_REFERENCE_JSON_ARCHIVES: "true",
-    })
+    for (const [env, expected] of cases) {
+      await execFileAsync(process.execPath, [scriptPath], {
+        env: { PATH: process.env.PATH, ...env },
+      })
+      assert.deepEqual(
+        JSON.parse(await readFile(buildInputPath, "utf8")),
+        expected,
+      )
+    }
   } finally {
     if (previous === undefined) {
       await rm(buildInputPath, { force: true })

@@ -29,14 +29,21 @@ const rateLimitNamespaceId = (stage: string): number => {
   return 1_000 + hash
 }
 
+// The isolated JSON archive of the prototype preview: its disposable bucket,
+// the seed the preview comment waits for, and the secret the Worker shares
+// with the purge command.
+interface PreviewArchive {
+  readonly bucket: Cloudflare.R2.Bucket
+  readonly seeded: Output.Output<string | undefined>
+  readonly purgeSecret: Output.Output<Redacted.Redacted>
+}
+
 const Website = (
   // The store a preview searches next to production. None outside previews
   // whose search content changed.
   overlayStoreId: Option.Option<Output.Output<string>>,
   searchApiKey: Config.Config<Redacted.Redacted>,
-  previewArchive: Option.Option<Cloudflare.R2.Bucket>,
-  // Shared with the purge command; only set on the isolated prototype preview.
-  archivePurgeSecret: Option.Option<Output.Output<Redacted.Redacted>>,
+  previewArchive: Option.Option<PreviewArchive>,
 ) =>
   Cloudflare.Website.Astro(
     "WebsiteWorker",
@@ -55,7 +62,7 @@ const Website = (
           ? yield* Cloudflare.R2.Bucket("ApiReference", {
               name: apiReferenceBucketName,
             }).pipe(Alchemy.RemovalPolicy.retain(true))
-          : Option.getOrUndefined(previewArchive)
+          : Option.getOrUndefined(previewArchive)?.bucket
 
       // Signs the cookie that tells voters apart. It is made once per stage and
       // kept in the deploy state.
@@ -119,12 +126,12 @@ const Website = (
           KV_REST_API_URL: Config.Redacted("KV_REST_API_URL"),
           KV_REST_API_TOKEN: Config.Redacted("KV_REST_API_TOKEN"),
           ...(apiReference ? { API_REFERENCE: apiReference } : {}),
-          ...(Option.isSome(previewArchive)
-            ? { API_REFERENCE_JSON_ARCHIVES: "true" }
-            : {}),
-          ...Option.match(archivePurgeSecret, {
+          ...Option.match(previewArchive, {
             onNone: () => ({}),
-            onSome: (secret) => ({ API_ARCHIVE_PURGE_SECRET: secret }),
+            onSome: ({ purgeSecret }) => ({
+              API_REFERENCE_JSON_ARCHIVES: "true",
+              API_ARCHIVE_PURGE_SECRET: purgeSecret,
+            }),
           }),
           DB: motwVote,
           MOTW_VOTE_SECRET: votesSecret.text,
@@ -169,11 +176,7 @@ export default Alchemy.Stack(
     // Set when the preview has its own search store, to the synchronization
     // the preview comment waits for.
     let searchSynchronized: Output.Output<unknown> | undefined
-    let previewArchive = Option.none<Cloudflare.R2.Bucket>()
-    // Set when the prototype preview seeds its isolated JSON archive bucket,
-    // to the seed command output the preview comment waits for.
-    let previewArchiveSeeded: Output.Output<string | undefined> | undefined
-    let archivePurgeSecret = Option.none<Output.Output<Redacted.Redacted>>()
+    let previewArchive = Option.none<PreviewArchive>()
 
     if (previewStoreEnabled && Option.isSome(pullRequest)) {
       const store = yield* Mixedbread.VectorStore("PreviewSearchStore", {
@@ -227,19 +230,20 @@ export default Alchemy.Stack(
       searchApiKey = Config.Redacted("MXBAI_PREVIEW_SEARCH_API_KEY")
     }
 
-    const previewJsonArchiveEnabled =
-      Option.isSome(pullRequest) &&
-      isPreviewJsonArchiveDeployment({
-        eventName: Option.getOrUndefined(githubEventName),
-        headRef: Option.getOrUndefined(githubHeadRef),
-        pullRequest: pullRequest.value,
-        stage,
-      }) &&
-      isValidWebsiteRevision(sha)
+    const previewArchivePullRequest = Option.filter(
+      pullRequest,
+      (number) =>
+        isPreviewJsonArchiveDeployment({
+          eventName: Option.getOrUndefined(githubEventName),
+          headRef: Option.getOrUndefined(githubHeadRef),
+          pullRequest: number,
+          stage,
+        }) && isValidWebsiteRevision(sha),
+    )
 
-    if (previewJsonArchiveEnabled && Option.isSome(pullRequest)) {
+    if (Option.isSome(previewArchivePullRequest)) {
       const bucket = yield* Cloudflare.R2.Bucket("ApiReference", {
-        name: previewApiReferenceBucketName(pullRequest.value),
+        name: previewApiReferenceBucketName(previewArchivePullRequest.value),
         forceDestroy: true,
       })
       const seed = yield* Command.Exec("SeedPreviewArchive", {
@@ -251,9 +255,9 @@ export default Alchemy.Stack(
           include: [
             "apps/web/ec.config.mjs",
             "apps/web/scripts/export-api-archive-lib.ts",
-            "apps/web/scripts/export-api-archive.ts",
             "apps/web/scripts/seed-preview-archive.ts",
             "apps/web/src/features/api-reference/archive-data.ts",
+            "apps/web/src/features/api-reference/preview-json-archive.ts",
             "packages/api-reference/**",
             "packages/domain/**",
             "pnpm-lock.yaml",
@@ -261,36 +265,29 @@ export default Alchemy.Stack(
         },
         timeout: "30 minutes",
       })
-      previewArchive = Option.some(bucket)
-      previewArchiveSeeded = seed.hash.input
-      archivePurgeSecret = Option.some(
-        (yield* Alchemy.Random("ArchivePurgeSecret")).text,
-      )
+      const purgeSecret = yield* Alchemy.Random("ArchivePurgeSecret")
+      previewArchive = Option.some({
+        bucket,
+        seeded: seed.hash.input,
+        purgeSecret: purgeSecret.text,
+      })
     }
 
-    const website = yield* Website(
-      overlayStoreId,
-      searchApiKey,
-      previewArchive,
-      archivePurgeSecret,
-    )
+    const website = yield* Website(overlayStoreId, searchApiKey, previewArchive)
 
     // Cached archived API pages outlive Worker deploys, so the prototype preview
     // purges them once the new Worker is live. It only re-runs when the archive
     // rendering inputs or the seeded data change, not on unrelated deploys.
     let previewArchivePurged: Output.Output<unknown> | undefined
-    if (
-      previewArchiveSeeded !== undefined &&
-      Option.isSome(archivePurgeSecret)
-    ) {
+    if (Option.isSome(previewArchive)) {
       const purge = yield* Command.Exec("PurgePreviewArchive", {
         command: "node apps/web/scripts/purge-preview-archive.ts",
         env: {
           PREVIEW_WORKER_URL: website.url,
-          API_ARCHIVE_PURGE_SECRET: archivePurgeSecret.value,
+          API_ARCHIVE_PURGE_SECRET: previewArchive.value.purgeSecret,
           // Not read by the script: a new seed changes the props, which re-runs
           // the purge.
-          PREVIEW_ARCHIVE_SEED: previewArchiveSeeded,
+          PREVIEW_ARCHIVE_SEED: previewArchive.value.seeded,
         },
         memo: {
           include: [
@@ -324,14 +321,10 @@ export default Alchemy.Stack(
           // Only announce the preview once its search and preview archive reflect
           // the pull request and stale archived pages are purged.
           const waitFor = [
-            ...(searchSynchronized === undefined ? [] : [searchSynchronized]),
-            ...(previewArchiveSeeded === undefined
-              ? []
-              : [previewArchiveSeeded]),
-            ...(previewArchivePurged === undefined
-              ? []
-              : [previewArchivePurged]),
-          ]
+            searchSynchronized,
+            Option.getOrUndefined(previewArchive)?.seeded,
+            previewArchivePurged,
+          ].filter((output) => output !== undefined)
           const url =
             waitFor.length === 0
               ? website.url
@@ -345,7 +338,7 @@ export default Alchemy.Stack(
                 "",
                 `**URL:** ${previewUrl}`,
               ]
-              if (previewArchiveSeeded !== undefined && previewUrl) {
+              if (Option.isSome(previewArchive) && previewUrl) {
                 lines.push(
                   "",
                   `**API JSON Archive (${PREVIEW_JSON_ARCHIVE_RELEASE}):** ${previewUrl.replace(/\/$/, "")}${PREVIEW_JSON_ARCHIVE_PATH}`,

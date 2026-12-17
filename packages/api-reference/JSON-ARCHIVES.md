@@ -82,24 +82,38 @@ vp exec api-reference snapshot restore --repository Effect-TS/website \
 vp exec api-reference compile --data "$work/data" --output "$API_REFERENCE_STORE" > "$work/stats.json"
 export API_REFERENCE_DATASET=$(jq -er .dataset "$work/stats.json")
 node apps/web/scripts/export-api-archive.ts
-API_REFERENCE_LOCAL_BUCKET="$API_REFERENCE_OUTPUT" node apps/web/scripts/smoke-json-archives.ts
 ```
 
-The smoke test starts Astro locally and reads a directory in place of R2.
-It needs no website revision. It requests the index, package and module
-twice each and checks:
+## Check the archive route locally
 
-- Both renders match after removing Astro dev timing attributes
-- `Cache-Control` is `public, max-age=60, s-maxage=86400, must-revalidate`
-- `Server-Timing` has `pointer`, `index`, `module` on module pages only, and `astro`
-- Repeat requests report `index;desc=memory`, reusing the isolate's dataset
-- `HEAD` answers without a `module` or `astro` timing
-- No `X-Archive-Cache` header appears
-- The bucket directory is unchanged afterwards
+Serve the exported directory in place of R2 with Astro dev, then run the
+check against it from a second terminal. It needs no website revision.
 
-Missing releases, legacy HTML fallback and shared assets are checked too.
-Run it with `API_REFERENCE_SMOKE_MODULE=Option` to change the module.
-Development timings do not predict production Worker performance.
+```sh
+API_REFERENCE_REMOTE=true API_REFERENCE_JSON_ARCHIVES=true \
+  API_REFERENCE_LOCAL_BUCKET="$API_REFERENCE_OUTPUT" \
+  vp -C apps/web exec astro dev --ignore-lock --port 4321
+
+node apps/web/scripts/smoke-json-archives.ts http://127.0.0.1:4321
+```
+
+It follows links from the release index to `effect` and `effect/Array`,
+the way a reader would, and fails when:
+
+- `releases.json` does not list the release
+- A page is not a public, release-tagged HTML response with `pointer`,
+  `index`, `astro` and, on modules, `module` in `Server-Timing`
+- The release picker, module heading or highlighted code is missing
+- A `/api-assets` file the module page references does not load
+- Any archive link on the module page fails a `HEAD` request
+- An unknown module or missing release does not return `404`
+
+Set `API_REFERENCE_SMOKE_MODULE=Option` to check another module, or
+`API_REFERENCE_RELEASE` and `API_REFERENCE_CHANNEL` for another export.
+Unit tests under `apps/web/test/features/api-reference` cover caching,
+memoization, `HEAD`, corrupt data, read-only storage and legacy fallback
+against fixtures. Development timings do not predict production Worker
+performance.
 
 `astro` covers the time from the start of the Astro `GET` until it returns a
 `Response`. The body streams after that, so `astro` leaves out the time to

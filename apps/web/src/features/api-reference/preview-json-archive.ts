@@ -12,23 +12,21 @@ export const previewApiReferenceBucketName = (pullRequest: number): string =>
 export const parsePreviewPullRequest = (
   value: string | number | undefined,
 ): number | undefined => {
-  if (typeof value === "number") {
-    return Number.isSafeInteger(value) && value > 0 ? value : undefined
-  }
-  if (typeof value !== "string" || !POSITIVE_INTEGER_PATTERN.test(value)) {
-    return undefined
-  }
-  const parsed = Number(value)
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+  const parsed =
+    typeof value === "string" && POSITIVE_INTEGER_PATTERN.test(value)
+      ? Number(value)
+      : value
+  return typeof parsed === "number" &&
+    Number.isSafeInteger(parsed) &&
+    parsed > 0
+    ? parsed
+    : undefined
 }
 
 export const isValidWebsiteRevision = (value: string | undefined): boolean => {
   const revision = value?.trim() ?? ""
   return (
-    revision.length > 0 &&
-    revision !== "." &&
-    revision !== ".." &&
-    REVISION_PATTERN.test(revision)
+    revision !== "." && revision !== ".." && REVISION_PATTERN.test(revision)
   )
 }
 
@@ -43,42 +41,33 @@ export interface PreviewJsonArchiveDeploymentInput {
   readonly headRef: string | undefined
   readonly pullRequest: string | number | undefined
   readonly stage: string | undefined
-  readonly websiteRevision?: string | undefined
 }
 
+// The prototype branch, opened through pull_request_target, deploying to the
+// stage of its own pull request. Callers check the website revision separately.
 export const isPreviewJsonArchiveDeployment = (
   input: PreviewJsonArchiveDeploymentInput,
 ): boolean => {
-  if (
-    input.eventName !== PREVIEW_JSON_ARCHIVE_EVENT ||
-    input.headRef !== PREVIEW_JSON_ARCHIVE_BRANCH
-  ) {
-    return false
-  }
   const pullRequest = parsePreviewPullRequest(input.pullRequest)
-  if (pullRequest === undefined || input.stage !== `pr-${pullRequest}`) {
-    return false
-  }
-  return input.websiteRevision === undefined
-    ? true
-    : isValidWebsiteRevision(input.websiteRevision)
+  return (
+    isPreviewJsonArchiveBranch({
+      GITHUB_EVENT_NAME: input.eventName,
+      GITHUB_HEAD_REF: input.headRef,
+    }) &&
+    pullRequest !== undefined &&
+    input.stage === `pr-${pullRequest}`
+  )
 }
 
 export const resolveAstroJsonArchivesOptIn = (
   env: Readonly<Record<string, string | undefined>>,
-): boolean => {
-  if (env.API_REFERENCE_JSON_ARCHIVES === "true") {
-    return true
-  }
-  if (env.API_REFERENCE_JSON_ARCHIVES === "false") {
-    return false
-  }
-  return (
+): boolean =>
+  env.API_REFERENCE_JSON_ARCHIVES === "true" ||
+  (env.API_REFERENCE_JSON_ARCHIVES !== "false" &&
     isPreviewJsonArchiveDeployment({
       eventName: env.GITHUB_EVENT_NAME,
       headRef: env.GITHUB_HEAD_REF,
       pullRequest: env.PULL_REQUEST,
       stage: env.STAGE,
-    }) && isValidWebsiteRevision(env.WEBSITE_REVISION)
-  )
-}
+    }) &&
+    isValidWebsiteRevision(env.WEBSITE_REVISION))
