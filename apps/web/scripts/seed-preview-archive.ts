@@ -22,8 +22,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { gzipSync } from "node:zlib"
 import {
   ARCHIVE_PREFIX,
+  datasetKey as datasetKeyOf,
+  decodeArchiveDataset,
   decodeReleasePointer,
   encodeReleasePointer,
+  modulePathKey,
+  objectKey,
+  releasePointerKey,
 } from "../src/features/api-reference/archive-data.ts"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -147,25 +152,55 @@ export const uploadArchive = Effect.fn("seedPreviewArchive.uploadArchive")(
       return yield* fail(`Invalid archive keys (${datasetKey}, ${pointerKey})`)
     }
 
+    const readText = (key: string) =>
+      fs.readFileString(path.join(outputDir, key))
+    const pointer = yield* readText(pointerKey).pipe(
+      Effect.flatMap(decodeReleasePointer),
+      Effect.mapError(() => fail(`Invalid release pointer ${pointerKey}`)),
+    )
+    if (datasetKeyOf(pointer.dataset) !== datasetKey) {
+      return yield* fail(`Pointer does not reference ${datasetKey}`)
+    }
+    const indexText = yield* readText(datasetKey)
+    if (Digest.digest(indexText) !== pointer.dataset) {
+      return yield* fail("Archive index does not match the pointer digest")
+    }
+    const index = yield* decodeArchiveDataset(indexText).pipe(
+      Effect.mapError(() => fail(`Invalid dataset index ${datasetKey}`)),
+    )
+
+    // Each module gets its own by-path object so readers never need the index first.
+    const objectPrefix = `${ARCHIVE_PREFIX}/objects/`
+    if (releasePointerKey(index.channel, index.release) !== pointerKey) {
+      return yield* fail("Archive index does not match the requested release")
+    }
+    const localObjects = new Set(keys.filter((k) => k.startsWith(objectPrefix)))
+    const referenced = new Set<string>()
+    const modules: Array<{ readonly source: string; readonly key: string }> = []
+    for (const entry of index.entries) {
+      const digest = index.objects[entry.id]
+      const source = digest === undefined ? undefined : objectKey(digest)
+
+      if (source === undefined || !localObjects.has(source)) {
+        return yield* fail(`Missing object for ${entry.id}`)
+      }
+      const key = yield* Effect.try({
+        try: () => modulePathKey(pointer.dataset, entry.id) + ".gz",
+        catch: () => fail("Unsafe module path"),
+      })
+      referenced.add(source)
+      modules.push({ source, key })
+    }
+    if (referenced.size !== localObjects.size) {
+      return yield* fail("Dataset index does not reference every local object")
+    }
+
     const base = `${CF_API}/accounts/${encodeURIComponent(config.cloudflareAccountId)}/r2/buckets/${encodeURIComponent(config.bucket)}/objects/`
     const auth = `Bearer ${Redacted.value(config.cloudflareApiToken)}`
-    const upload = Effect.fnUntraced(function* (key: string) {
-      const source = yield* fs.readFile(path.join(outputDir, key))
-      // Keep the discovery pointer readable and switch it only after the compressed objects exist.
-      const compress =
-        key === datasetKey || key.startsWith(ARCHIVE_PREFIX + "/objects/")
-      const remoteKey = compress ? key + ".gz" : key
-      let bytes: Uint8Array = source
-      if (compress) {
-        bytes = gzipSync(source, { level: 4 })
-      } else if (key === pointerKey) {
-        const pointer = yield* decodeReleasePointer(
-          new TextDecoder().decode(source),
-        )
-        bytes = new TextEncoder().encode(
-          yield* encodeReleasePointer({ ...pointer, encoding: "gzip" }),
-        )
-      }
+    const put = Effect.fnUntraced(function* (
+      remoteKey: string,
+      bytes: Uint8Array,
+    ) {
       const type =
         CONTENT_TYPES[remoteKey.split(".").at(-1) ?? ""] ??
         "application/octet-stream"
@@ -181,19 +216,39 @@ export const uploadArchive = Effect.fn("seedPreviewArchive.uploadArchive")(
             : e.reason._tag === "StatusCodeError"
               ? `HTTP ${e.reason.response.status}`
               : e.reason._tag
-          return fail(`R2 PUT failed (${reason}) for ${key}`)
+          return fail(`R2 PUT failed (${reason}) for ${remoteKey}`)
         }),
       )
     })
-
-    const immutable = keys.filter((k) => k !== datasetKey && k !== pointerKey)
-    yield* Effect.forEach(immutable, upload, {
-      concurrency: CONCURRENCY,
-      discard: true,
+    const read = (key: string) => fs.readFile(path.join(outputDir, key))
+    const uploadModule = Effect.fnUntraced(function* (
+      module: (typeof modules)[number],
+    ) {
+      const bytes = yield* read(module.source)
+      if (objectKey(Digest.digest(bytes)) !== module.source) {
+        return yield* fail("Module bytes do not match " + module.source)
+      }
+      yield* put(module.key, gzipSync(bytes, { level: 4 }))
     })
-    yield* upload(datasetKey)
-    yield* upload(pointerKey)
-    return keys.length
+
+    const assets = keys.filter(
+      (k) =>
+        k !== datasetKey && k !== pointerKey && !k.startsWith(objectPrefix),
+    )
+    const immutable = [
+      ...assets.map((k) => read(k).pipe(Effect.flatMap((b) => put(k, b)))),
+      ...modules.map((m) => uploadModule(m)),
+    ]
+    yield* Effect.all(immutable, { concurrency: CONCURRENCY, discard: true })
+    yield* put(datasetKey + ".gz", gzipSync(indexText, { level: 4 }))
+    // Keep the discovery pointer readable and switch it only after every object exists.
+    const pointerJson = yield* encodeReleasePointer({
+      ...pointer,
+      layout: "by-path",
+      encoding: "gzip",
+    }).pipe(Effect.mapError(() => fail("Invalid release pointer")))
+    yield* put(pointerKey, new TextEncoder().encode(pointerJson))
+    return immutable.length + 2
   },
 )
 

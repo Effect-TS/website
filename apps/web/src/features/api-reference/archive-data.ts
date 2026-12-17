@@ -112,6 +112,10 @@ export const ReleasePointerSchema = Schema.Struct({
   format: Schema.Literal(ARCHIVE_FORMAT),
   dataset: HexSha256,
   encoding: Schema.optional(Schema.Literal("gzip")),
+  // "by-path" stores each module object at a key derived from the dataset
+  // digest and module id, so a module read can start before the index is
+  // verified. Absent means content-addressed `objects/<digest>.json`.
+  layout: Schema.optional(Schema.Literal("by-path")),
 })
 export type ReleasePointer = typeof ReleasePointerSchema.Type
 
@@ -298,6 +302,32 @@ export function datasetKey(dataset: string): string {
 
 export function objectKey(digest: string): string {
   return `${ARCHIVE_PREFIX}/objects/${digest}.json`
+}
+
+/**
+ * Key of a module object in the `by-path` layout. `moduleId` is
+ * `Domain.moduleId(channel, packageSlug, modulePath)`, so it includes the
+ * channel. Callers pass ids built from validated archive routes or datasets;
+ * the checks here only guard against building a key outside the prefix.
+ * The key carries no `.gz` suffix even when the release pointer says gzip.
+ */
+export function modulePathKey(datasetDigest: string, moduleId: string): string {
+  if (
+    !/^[a-f0-9]{64}$/.test(datasetDigest) ||
+    moduleId
+      .split("/")
+      .some(
+        (segment) =>
+          segment.length === 0 ||
+          segment === "." ||
+          segment === ".." ||
+          segment.includes("\\") ||
+          segment.includes("\0"),
+      )
+  ) {
+    throw new Error(`Invalid archive module key: ${datasetDigest}/${moduleId}`)
+  }
+  return `${ARCHIVE_PREFIX}/modules/${datasetDigest}/${moduleId}.json`
 }
 
 export class HashError extends Schema.TaggedError<

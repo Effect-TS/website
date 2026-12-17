@@ -1,12 +1,14 @@
 import type * as Dataset from "@website/api-reference/Dataset"
 import * as Domain from "@website/domain/ApiReference"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Schema from "effect/Schema"
 import {
   datasetKey,
   decodeArchiveDataset,
   decodeArchiveObject,
   decodeReleasePointer,
+  modulePathKey,
   objectKey,
   parseArchiveRoute,
   releasePointerKey,
@@ -16,7 +18,19 @@ import {
   type ArchiveRoute,
 } from "./archive-data.ts"
 
-const PUBLIC_CACHE_CONTROL = "public, max-age=60, s-maxage=300"
+// No stale-while-revalidate or stale-if-error: a purge or republish must not
+// keep serving an old page while the edge revalidates in the background.
+const PUBLIC_CACHE_CONTROL =
+  "public, max-age=60, s-maxage=86400, must-revalidate"
+// Origin cache policy headers that must not reach the edge alongside ours.
+const CDN_POLICY_HEADERS = [
+  "cdn-cache-control",
+  "cloudflare-cdn-cache-control",
+  "surrogate-control",
+]
+
+const cacheTags = (route: ArchiveRoute) =>
+  `api-archive,api-archive-${route.channel}-${route.release}`
 
 export interface ArchivePage {
   readonly channel: string
@@ -89,6 +103,71 @@ function readObjectText(key: string, object: ArchiveBucketObject) {
   })
 }
 
+async function readObjectBytes(
+  bucket: ArchiveBucket,
+  key: string,
+  gzip: boolean,
+  signal?: AbortSignal,
+): Promise<Uint8Array | undefined> {
+  const object = await bucket.get(key)
+  if (!object) {
+    return undefined
+  }
+  if (signal?.aborted) {
+    await object.body?.cancel().catch(() => {})
+    throw signal.reason
+  }
+  if (gzip) {
+    const body = new Response(object.body).body
+    if (!body) {
+      throw new Error("Missing gzip stream")
+    }
+    const stream = body.pipeThrough(new DecompressionStream("gzip"))
+    return new Uint8Array(await new Response(stream).arrayBuffer())
+  }
+  if (typeof object.arrayBuffer === "function") {
+    return new Uint8Array(await object.arrayBuffer())
+  }
+  return new TextEncoder().encode(await object.text())
+}
+
+const fetchObjectBytes = Effect.fnUntraced(function* (
+  bucket: ArchiveBucket,
+  key: string,
+  gzip: boolean,
+) {
+  const start = performance.now()
+  const bytes = yield* Effect.tryPromise({
+    try: (signal) => readObjectBytes(bucket, key, gzip, signal),
+    catch: (cause) => new BucketError({ key, cause }),
+  })
+  return { key, bytes, duration: performance.now() - start }
+})
+
+const verifyText = Effect.fnUntraced(function* (
+  key: string,
+  bytes: Uint8Array | undefined,
+  expectedSha256: string,
+) {
+  if (!bytes) {
+    return yield* new IntegrityError({
+      key,
+      message: "Referenced archive object is missing",
+    })
+  }
+  const actual = yield* sha256Hex(bytes)
+  if (actual !== expectedSha256) {
+    return yield* new IntegrityError({
+      key,
+      message: `SHA-256 mismatch: expected ${expectedSha256}, got ${actual}`,
+    })
+  }
+  return yield* Effect.try({
+    try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    catch: (cause) => new BucketError({ key, cause }),
+  })
+})
+
 const readVerifiedText = Effect.fn("ApiReference.Archive.readVerifiedText")(
   function* (
     bucket: ArchiveBucket,
@@ -97,47 +176,15 @@ const readVerifiedText = Effect.fn("ApiReference.Archive.readVerifiedText")(
     gzip: boolean,
   ) {
     const key = gzip ? rawKey + ".gz" : rawKey
-    const object = yield* getBucketObject(bucket, key)
-    if (!object) {
-      return yield* new IntegrityError({
-        key,
-        message: "Referenced archive object is missing",
-      })
-    }
-    const { bytes, text } = yield* Effect.tryPromise({
-      try: async () => {
-        if (gzip) {
-          const body = new Response(object.body).body
-          if (!body) {
-            throw new Error("Missing gzip stream")
-          }
-          const stream = body.pipeThrough(new DecompressionStream("gzip"))
-          const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
-          return {
-            bytes,
-            text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-          }
-        }
-        if (typeof object.arrayBuffer === "function") {
-          const bytes = new Uint8Array(await object.arrayBuffer())
-          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-          return { bytes, text }
-        }
-        const text = await object.text()
-        return { bytes: new TextEncoder().encode(text), text }
-      },
-      catch: (cause) => new BucketError({ key, cause }),
-    })
-    const actual = yield* sha256Hex(bytes)
-    if (actual !== expectedSha256) {
-      return yield* new IntegrityError({
-        key,
-        message: `SHA-256 mismatch: expected ${expectedSha256}, got ${actual}`,
-      })
-    }
-    return text
+    const { bytes } = yield* fetchObjectBytes(bucket, key, gzip)
+    return yield* verifyText(key, bytes, expectedSha256)
   },
 )
+
+type ModuleFetch = Fiber.Fiber<
+  Effect.Success<ReturnType<typeof fetchObjectBytes>>,
+  BucketError
+>
 
 function acceptsHtml(accept: string | null): boolean {
   if (accept === null || accept.trim().length === 0) {
@@ -183,6 +230,11 @@ function publicResponse({ status, headers }: Response) {
     !headers.has("proxy-authenticate") &&
     !headers.has("content-encoding") &&
     !headers.has("pragma") &&
+    !["cache-control", ...CDN_POLICY_HEADERS].some((name) =>
+      /\b(?:private|no-store|no-cache)\b|\b(?:s-maxage|max-age)\s*=\s*"?0+\b/i.test(
+        headers.get(name) ?? "",
+      ),
+    ) &&
     (!headers.has("vary") ||
       headers.get("vary")?.trim().toLowerCase() === "accept-encoding")
   )
@@ -254,6 +306,7 @@ const buildArchivePage = Effect.fn("ApiReference.Archive.buildArchivePage")(
     dKey: string,
     matched: RouteMatch,
     gzip: boolean,
+    prefetched: ModuleFetch | undefined,
   ) {
     const base = {
       channel: route.channel,
@@ -261,13 +314,16 @@ const buildArchivePage = Effect.fn("ApiReference.Archive.buildArchivePage")(
       entries: dataset.entries,
     }
     if (matched._tag === "Index") {
-      return base satisfies ArchivePage
+      return { page: base satisfies ArchivePage, moduleDuration: undefined }
     }
     if (matched._tag === "Package") {
       return {
-        ...base,
-        packageSlug: matched.packageSlug,
-      } satisfies ArchivePage
+        page: {
+          ...base,
+          packageSlug: matched.packageSlug,
+        } satisfies ArchivePage,
+        moduleDuration: undefined,
+      }
     }
     const { entry } = matched
     const digest = Object.hasOwn(dataset.objects, entry.id)
@@ -279,14 +335,25 @@ const buildArchivePage = Effect.fn("ApiReference.Archive.buildArchivePage")(
         message: `Missing object digest for ${entry.id}`,
       })
     }
-    const objectText = yield* readVerifiedText(
-      bucket,
-      objectKey(digest),
-      digest,
-      gzip,
-    )
+    const start = performance.now()
+    let fetchDuration = 0
+    let objectText: string
+    if (prefetched) {
+      // The read started before the dataset was verified; trust its bytes only
+      // once they match the digest the verified dataset assigns to this entry.
+      const fetched = yield* Fiber.join(prefetched)
+      fetchDuration = fetched.duration
+      objectText = yield* verifyText(fetched.key, fetched.bytes, digest)
+    } else {
+      objectText = yield* readVerifiedText(
+        bucket,
+        objectKey(digest),
+        digest,
+        gzip,
+      )
+    }
     const archiveObject = yield* decodeArchiveObject(objectText)
-    return {
+    const page = {
       ...base,
       packageSlug: route.packageSlug,
       entry,
@@ -298,6 +365,10 @@ const buildArchivePage = Effect.fn("ApiReference.Archive.buildArchivePage")(
       ),
       snippets: archiveObject.snippets,
     } satisfies ArchivePage
+    return {
+      page,
+      moduleDuration: fetchDuration + (performance.now() - start),
+    }
   },
 )
 
@@ -338,7 +409,32 @@ const serveArchiveEffect = Effect.fn("ApiReference.Archive.serve")(function* (
   const pointer = yield* decodeReleasePointer(pointerText)
 
   const gzip = pointer.encoding === "gzip"
+  const byPath = pointer.layout === "by-path"
   const pointerDone = performance.now()
+  // In the by-path layout a module GET reads its object while the index loads.
+  // Only valid module routes get here, and the read is interrupted if the
+  // index rejects the route, so a miss costs at most one extra R2 GET.
+  const prefetched =
+    byPath &&
+    !head &&
+    route.packageSlug !== undefined &&
+    route.modulePath !== undefined
+      ? yield* Effect.forkChild(
+          fetchObjectBytes(
+            bucket,
+            modulePathKey(
+              pointer.dataset,
+              Domain.moduleId(
+                route.channel,
+                route.packageSlug,
+                route.modulePath,
+              ),
+            ) + (gzip ? ".gz" : ""),
+            gzip,
+          ),
+          { startImmediately: true },
+        )
+      : undefined
   const { dataset, dKey, reused } = yield* loadVerifiedDataset(
     bucket,
     route,
@@ -347,6 +443,9 @@ const serveArchiveEffect = Effect.fn("ApiReference.Archive.serve")(function* (
   )
   const matched = matchArchiveRoute(dataset, route)
   if (matched === undefined) {
+    if (prefetched) {
+      yield* Fiber.interrupt(prefetched)
+    }
     return notFound()
   }
 
@@ -359,29 +458,36 @@ const serveArchiveEffect = Effect.fn("ApiReference.Archive.serve")(function* (
   ]
   const eligible = publicRequest(request, url)
   if (head) {
-    return new Response(null, {
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": eligible ? PUBLIC_CACHE_CONTROL : "no-store",
-        "Server-Timing": timing.join(", "),
-      },
+    const headers = new Headers({
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": eligible ? PUBLIC_CACHE_CONTROL : "no-store",
+      "Server-Timing": timing.join(", "),
     })
+    if (eligible) {
+      headers.set("Cache-Tag", cacheTags(route))
+    }
+    return new Response(null, { headers })
   }
 
-  const page = yield* buildArchivePage(
+  const { page, moduleDuration } = yield* buildArchivePage(
     bucket,
     route,
     dataset,
     dKey,
     matched,
     gzip,
+    prefetched,
   )
   const pageDone = performance.now()
-  if (matched._tag === "Module") {
+  if (moduleDuration !== undefined) {
+    // By-path reads overlap the index, so this sums the read and the
+    // verification rather than measuring wall time after the index.
     timing.push(
       "module;dur=" +
-        (pageDone - indexDone).toFixed(1) +
-        (gzip ? ";desc=gzip" : ";desc=json"),
+        moduleDuration.toFixed(1) +
+        ";desc=" +
+        (gzip ? "gzip" : "json") +
+        (byPath ? "-by-path" : ""),
     )
   }
   const rendered = yield* Effect.tryPromise({
@@ -393,10 +499,16 @@ const serveArchiveEffect = Effect.fn("ApiReference.Archive.serve")(function* (
   timing.push("astro;dur=" + (performance.now() - pageDone).toFixed(1))
   const headers = new Headers(rendered.headers)
   headers.append("Server-Timing", timing.join(", "))
+  headers.delete("cache-tag")
+  for (const name of CDN_POLICY_HEADERS) {
+    headers.delete(name)
+  }
   if (!eligible || !publicResponse(rendered)) {
     headers.set("Cache-Control", "no-store")
-  } else if (!headers.has("Cache-Control")) {
+  } else {
+    // Replace any origin policy so stale-while-revalidate never leaks.
     headers.set("Cache-Control", PUBLIC_CACHE_CONTROL)
+    headers.set("Cache-Tag", cacheTags(route))
   }
   return new Response(rendered.body, {
     status: rendered.status,

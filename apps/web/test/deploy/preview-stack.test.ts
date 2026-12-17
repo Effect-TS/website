@@ -11,6 +11,7 @@ import * as State from "alchemy/State"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
 import { execFile } from "node:child_process"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -93,6 +94,13 @@ const stackGraph = async (
                         },
                       }
                     : {}),
+                  ...(byId.has("PurgePreviewArchive")
+                    ? {
+                        [byId.get("PurgePreviewArchive")!.FQN]: {
+                          hash: { input: "purge-hash" },
+                        },
+                      }
+                    : {}),
                 })
           const seedResource = byId.get("SeedPreviewArchive")
           const seedBucketEnv =
@@ -106,7 +114,47 @@ const stackGraph = async (
                     },
                   },
                 )
+          const purgeResource = byId.get("PurgePreviewArchive")
+          const secretResource = byId.get("ArchivePurgeSecret")
+          const upstream = {
+            ...(byId.has("WebsiteWorker")
+              ? {
+                  [byId.get("WebsiteWorker")!.FQN]: {
+                    url: "https://preview.example.workers.dev",
+                  },
+                }
+              : {}),
+            ...(byId.has("SeedPreviewArchive")
+              ? {
+                  [byId.get("SeedPreviewArchive")!.FQN]: {
+                    hash: { input: "seed-hash" },
+                  },
+                }
+              : {}),
+            ...(secretResource === undefined
+              ? {}
+              : {
+                  [secretResource.FQN]: {
+                    text: Redacted.make("purge-secret"),
+                  },
+                }),
+          }
+          const purgeEnv =
+            purgeResource === undefined
+              ? undefined
+              : yield* Output.evaluate(purgeResource.Props.env, upstream)
+          const websitePurgeSecret =
+            secretResource === undefined
+              ? undefined
+              : yield* Output.evaluate(
+                  byId.get("WebsiteWorker")?.Props.env
+                    ?.API_ARCHIVE_PURGE_SECRET,
+                  upstream,
+                )
           return {
+            purge: purgeResource?.Props,
+            purgeEnv,
+            websitePurgeSecret,
             bucket: byId.get("ApiReference")?.Props,
             bucketRemovalPolicy: byId.get("ApiReference")?.RemovalPolicy,
             website: byId.get("WebsiteWorker")?.Props,
@@ -180,6 +228,9 @@ test("a preview builds the website while its search index syncs, and comments on
 
   assert.isFalse(graph.has("ApiReference"))
   assert.isFalse(graph.has("SeedPreviewArchive"))
+  assert.isFalse(graph.has("PurgePreviewArchive"))
+  assert.isFalse(graph.has("ArchivePurgeSecret"))
+  assert.isUndefined(website?.env?.API_ARCHIVE_PURGE_SECRET)
   assert.isUndefined(website?.env?.API_REFERENCE)
   assert.isUndefined(website?.env?.API_REFERENCE_JSON_ARCHIVES)
   assert.isUndefined(website?.env?.WEBSITE_REVISION)
@@ -275,6 +326,7 @@ test("prototype PR preview opt-in stays off for mismatched stages and non-pull_r
   })
   assert.isFalse(mismatchedStage.graph.has("ApiReference"))
   assert.isFalse(mismatchedStage.graph.has("SeedPreviewArchive"))
+  assert.isFalse(mismatchedStage.graph.has("PurgePreviewArchive"))
 
   const pullRequestCheck = await stackGraph({
     stage: "pr-1638",
@@ -286,6 +338,7 @@ test("prototype PR preview opt-in stays off for mismatched stages and non-pull_r
   })
   assert.isFalse(pullRequestCheck.graph.has("ApiReference"))
   assert.isFalse(pullRequestCheck.graph.has("SeedPreviewArchive"))
+  assert.isFalse(pullRequestCheck.graph.has("PurgePreviewArchive"))
 }, 60_000)
 
 test("production binds the stable API reference bucket to the website and never enables prototype preview wiring", async () => {
@@ -301,8 +354,65 @@ test("production binds the stable API reference bucket to the website and never 
   assert.equal(bucketRemovalPolicy, "retain")
   assert.isTrue(dependsOn(graph, "WebsiteWorker", "ApiReference"))
   assert.isFalse(graph.has("SeedPreviewArchive"))
+  assert.isFalse(graph.has("PurgePreviewArchive"))
+  assert.isFalse(graph.has("ArchivePurgeSecret"))
+  assert.isUndefined(website?.env?.API_ARCHIVE_PURGE_SECRET)
   assert.isUndefined(website?.env?.API_REFERENCE_JSON_ARCHIVES)
   assert.isUndefined(website?.env?.WEBSITE_REVISION)
+}, 60_000)
+
+test("prototype PR preview purges archived pages after the website and seed, with a secret shared only with the Worker", async () => {
+  const { purge, purgeEnv, websitePurgeSecret, graph } = await stackGraph({
+    stage: "pr-1638",
+    env: {
+      GITHUB_EVENT_NAME: PREVIEW_JSON_ARCHIVE_EVENT,
+      GITHUB_HEAD_REF: PREVIEW_JSON_ARCHIVE_BRANCH,
+      PULL_REQUEST: "1638",
+    },
+  })
+
+  assert.equal(purge?.command, "node apps/web/scripts/purge-preview-archive.ts")
+  assert.isTrue(dependsOn(graph, "PurgePreviewArchive", "WebsiteWorker"))
+  assert.isTrue(dependsOn(graph, "PurgePreviewArchive", "SeedPreviewArchive"))
+  assert.isTrue(dependsOn(graph, "PurgePreviewArchive", "ArchivePurgeSecret"))
+  assert.isTrue(dependsOn(graph, "WebsiteWorker", "ArchivePurgeSecret"))
+  assert.isTrue(dependsOn(graph, "preview-comment", "PurgePreviewArchive"))
+  assert.isFalse(dependsOn(graph, "SeedPreviewArchive", "ArchivePurgeSecret"))
+  assert.isFalse(
+    dependsOn(graph, "SynchronizePreviewSearch", "ArchivePurgeSecret"),
+  )
+
+  assert.equal(
+    purgeEnv?.PREVIEW_WORKER_URL,
+    "https://preview.example.workers.dev",
+  )
+  assert.equal(purgeEnv?.PREVIEW_ARCHIVE_SEED, "seed-hash")
+  assert.isTrue(Redacted.isRedacted(purgeEnv?.API_ARCHIVE_PURGE_SECRET))
+  assert.isTrue(Redacted.isRedacted(websitePurgeSecret))
+  assert.equal(
+    Redacted.value(purgeEnv!.API_ARCHIVE_PURGE_SECRET as Redacted.Redacted),
+    "purge-secret",
+  )
+  assert.equal(
+    Redacted.value(websitePurgeSecret as Redacted.Redacted),
+    "purge-secret",
+  )
+
+  const memoInclude = purge?.memo?.include ?? []
+  for (const path of [
+    "apps/web/src/features/api-reference/**",
+    "apps/web/src/layouts/**",
+    "apps/web/src/styles/**",
+    "apps/web/astro.config.ts",
+    "apps/web/scripts/purge-preview-archive.ts",
+    "packages/api-reference/**",
+    "pnpm-lock.yaml",
+  ]) {
+    assert.include(memoInclude, path)
+  }
+  assert.notInclude(memoInclude, "apps/web/src/**")
+  assert.notInclude(memoInclude, "apps/web/src/content/**")
+  assert.notInclude(memoInclude, "apps/web/src/pages/**")
 }, 60_000)
 
 test("Astro JSON archive opt-in requires validated preview stage and revision unless explicitly set locally", () => {

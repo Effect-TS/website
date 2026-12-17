@@ -68,6 +68,13 @@ export function apiDelivery(
         if (options.jsonArchives !== true) {
           return
         }
+        if (command === "build") {
+          injectRoute({
+            pattern: "/_internal/purge-api-archive",
+            entrypoint: "./src/features/api-reference/purge-archive.ts",
+            prerender: false,
+          })
+        }
         const devPlugins =
           localBucketDir && command === "dev"
             ? [localApiReferenceBucketPlugin(localBucketDir)]

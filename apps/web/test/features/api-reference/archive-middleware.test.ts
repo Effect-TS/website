@@ -273,7 +273,11 @@ test("end-to-end middleware + real serveArchive + filesystem R2 substitute rende
       )
       assert.equal(
         res.headers.get("cache-control"),
-        "public, max-age=60, s-maxage=300",
+        "public, max-age=60, s-maxage=86400, must-revalidate",
+      )
+      assert.equal(
+        res.headers.get("cache-tag"),
+        "api-archive,api-archive-v4-4.2.0",
       )
       assert.isNull(res.headers.get("x-archive-cache"))
       assert.match(res.headers.get("server-timing") ?? "", /\bastro\b/)
@@ -379,7 +383,7 @@ test("JSON-only archive bucket populates release picker list and supports cold H
     assert.equal(coldHeadRes.status, 200)
     assert.equal(
       coldHeadRes.headers.get("cache-control"),
-      "public, max-age=60, s-maxage=300",
+      "public, max-age=60, s-maxage=86400, must-revalidate",
     )
     assert.isNull(coldHeadRes.body)
 

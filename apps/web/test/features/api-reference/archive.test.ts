@@ -1,5 +1,9 @@
+import { gzipSync } from "node:zlib"
 import { assert, describe, test } from "vite-plus/test"
-import { parseArchiveRoute } from "../../../src/features/api-reference/archive-data.ts"
+import {
+  modulePathKey,
+  parseArchiveRoute,
+} from "../../../src/features/api-reference/archive-data.ts"
 import {
   serveArchive,
   type ArchiveBucket,
@@ -78,7 +82,9 @@ const htmlResponse = (
 
 const okRender = async () => htmlResponse("<html>ok</html>")
 
-const PUBLIC_CACHE_CONTROL = "public, max-age=60, s-maxage=300"
+const PUBLIC_CACHE_CONTROL =
+  "public, max-age=60, s-maxage=86400, must-revalidate"
+const CACHE_TAG = "api-archive,api-archive-v4-4.2.0"
 const INDEX_PATH = "/docs/v4/api/releases/4.2.0"
 const PACKAGE_PATH = "/docs/v4/api/releases/4.2.0/effect"
 const MODULE_PATH = "/docs/v4/api/releases/4.2.0/effect/Array"
@@ -474,6 +480,8 @@ describe("serveArchive", () => {
         200,
       ],
       ["Cache-Control no-store", { "cache-control": "no-store" }, 200],
+      ["CDN private", { "cdn-cache-control": "private" }, 200],
+      ["zero shared lifetime", { "cache-control": "public, s-maxage=0" }, 200],
       ["500 error", {}, 500],
     ] as const) {
       const response = await serveArchive(fake.bucket, req(MODULE_PATH), () =>
@@ -678,5 +686,375 @@ describe("serveArchive", () => {
         throw new Error("render boom")
       })
     }
+  })
+
+  test("sets the public policy and release Cache-Tag only on cacheable pages and never forwards stale directives", async () => {
+    const fake = createFakeBucket()
+    await seedArchiveRelease(fake.store)
+    await seedArchiveRelease(fake.store, { release: "4.3.0" })
+    const staleRender = async () =>
+      htmlResponse("<html>ok</html>", {
+        "cache-control":
+          "public, max-age=5, stale-while-revalidate=600, stale-if-error=86400",
+        "cdn-cache-control": "max-age=600, stale-while-revalidate=600",
+        "cloudflare-cdn-cache-control": "max-age=600, stale-if-error=600",
+        "surrogate-control": "max-age=600, stale-while-revalidate=600",
+        "cache-tag": "origin-tag",
+      })
+    const assertNoStale = (response: Response | undefined, name: string) => {
+      for (const [header, value] of response?.headers ?? []) {
+        assert.notMatch(value, /stale-/i, `${name}: ${header}`)
+      }
+      for (const header of [
+        "cdn-cache-control",
+        "cloudflare-cdn-cache-control",
+        "surrogate-control",
+      ]) {
+        assert.isNull(response?.headers.get(header), `${name}: ${header}`)
+      }
+    }
+
+    for (const path of [INDEX_PATH, PACKAGE_PATH, MODULE_PATH]) {
+      const response = await serveArchive(fake.bucket, req(path), staleRender)
+      assert.equal(response?.status, 200, path)
+      assert.equal(
+        response?.headers.get("cache-control"),
+        PUBLIC_CACHE_CONTROL,
+        path,
+      )
+      assert.equal(response?.headers.get("cache-tag"), CACHE_TAG, path)
+      assertNoStale(response, path)
+    }
+    const head = await serveArchive(
+      fake.bucket,
+      req(MODULE_PATH, { method: "HEAD" }),
+      staleRender,
+    )
+    assert.equal(head?.headers.get("cache-control"), PUBLIC_CACHE_CONTROL)
+    assert.equal(head?.headers.get("cache-tag"), CACHE_TAG)
+
+    const other = await serveArchive(
+      fake.bucket,
+      req("/docs/v4/api/releases/4.3.0/effect/Array"),
+      staleRender,
+    )
+    assert.equal(
+      other?.headers.get("cache-tag"),
+      "api-archive,api-archive-v4-4.3.0",
+    )
+
+    // Private requests, private responses, errors, and 404s carry no tag.
+    for (const [name, response] of [
+      [
+        "cookie",
+        await serveArchive(
+          fake.bucket,
+          req(MODULE_PATH, { headers: { cookie: "a=1" } }),
+          staleRender,
+        ),
+      ],
+      [
+        "cookie HEAD",
+        await serveArchive(
+          fake.bucket,
+          req(MODULE_PATH, { method: "HEAD", headers: { cookie: "a=1" } }),
+          staleRender,
+        ),
+      ],
+      [
+        "no-cache response",
+        await serveArchive(fake.bucket, req(MODULE_PATH), async () =>
+          htmlResponse("<html>ok</html>", { "cache-control": "no-cache" }),
+        ),
+      ],
+      [
+        "500",
+        await serveArchive(fake.bucket, req(MODULE_PATH), async () =>
+          htmlResponse("<html>err</html>", { "cache-tag": "x" }, 500),
+        ),
+      ],
+      [
+        "404",
+        await serveArchive(
+          fake.bucket,
+          req("/docs/v4/api/releases/4.2.0/effect/Missing"),
+          staleRender,
+        ),
+      ],
+    ] as const) {
+      assertNotShareable(response, name)
+      assert.isNull(response?.headers.get("cache-tag"), name)
+      assertNoStale(response, name)
+    }
+  })
+
+  describe("by-path layout", () => {
+    const ARRAY_ID = "v4/effect/Array"
+    const isModuleKey = (key: string) => key.startsWith("archive/v1/modules/")
+
+    // Move each module object to its by-path key and repoint the release.
+    async function seedByPath(
+      store: Map<string, string | Uint8Array<ArrayBuffer>>,
+      options?: { readonly gzip?: boolean },
+    ) {
+      const strings = new Map<string, string>()
+      const seeded = await seedArchiveRelease(strings)
+      const gzip = options?.gzip ?? false
+      const encode = (value: string) => (gzip ? gzipSync(value) : value)
+      const suffix = gzip ? ".gz" : ""
+      const dKey = `archive/v1/datasets/${seeded.datasetDigest}.json`
+      store.set(dKey + suffix, encode(strings.get(dKey)!))
+      const moduleKeys: Record<string, string> = {}
+      for (const [id, digest] of Object.entries(seeded.objects)) {
+        const key = modulePathKey(seeded.datasetDigest, id) + suffix
+        moduleKeys[id] = key
+        store.set(
+          key,
+          encode(strings.get(`archive/v1/objects/${digest}.json`)!),
+        )
+      }
+      store.set(
+        "archive/v1/v4/4.2.0.json",
+        JSON.stringify({
+          format: 1,
+          dataset: seeded.datasetDigest,
+          layout: "by-path",
+          ...(gzip ? { encoding: "gzip" } : {}),
+        }),
+      )
+      return { ...seeded, moduleKeys }
+    }
+
+    // A bucket whose reads can be held open, to observe overlapping requests.
+    function createGatedBucket(
+      store: Map<string, string | Uint8Array<ArrayBuffer>>,
+    ) {
+      const gets: Array<string> = []
+      const gates = new Map<string, Promise<void>>()
+      const hold = (key: string) => {
+        let release!: () => void
+        gates.set(key, new Promise<void>((resolve) => (release = resolve)))
+        return release
+      }
+      const bucket: ArchiveBucket = {
+        async get(key) {
+          gets.push(key)
+          await gates.get(key)
+          const value = store.get(key)
+          if (value === undefined) {
+            return null
+          }
+          return {
+            body: new Response(value).body,
+            text: async () => new Response(value).text(),
+          }
+        },
+      }
+      return { bucket, gets, hold }
+    }
+
+    const until = async (predicate: () => boolean) => {
+      for (let i = 0; i < 50 && !predicate(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      assert.isTrue(predicate(), "condition not reached")
+    }
+
+    test("modulePathKey keeps the channel in the module id and has no gzip suffix", () => {
+      const digest = "d".repeat(64)
+      assert.equal(
+        modulePathKey(digest, "v4/effect/unstable/http/HttpClient"),
+        `archive/v1/modules/${digest}/v4/effect/unstable/http/HttpClient.json`,
+      )
+      for (const [d, id] of [
+        ["not-hex", ARRAY_ID],
+        [digest, "v4/effect/../secret"],
+        [digest, "v4//Array"],
+      ]) {
+        assert.throws(() => modulePathKey(d, id))
+      }
+    })
+
+    test("reads the module while the index loads, then verifies it against the dataset", async () => {
+      const store = new Map<string, string | Uint8Array<ArrayBuffer>>()
+      const { datasetDigest, moduleKeys } = await seedByPath(store)
+      const dKey = `archive/v1/datasets/${datasetDigest}.json`
+      const gated = createGatedBucket(store)
+      const releaseIndex = gated.hold(dKey)
+      const releaseModule = gated.hold(moduleKeys[ARRAY_ID])
+      let seen: ArchivePage | undefined
+      const pending = serveArchive(
+        gated.bucket,
+        req(MODULE_PATH),
+        async (page) => {
+          seen = page
+          return htmlResponse("<html>ok</html>")
+        },
+      )
+
+      // Both reads are in flight while neither has returned.
+      await until(() => gated.gets.length === 3)
+      assert.deepEqual(gated.gets, [
+        "archive/v1/v4/4.2.0.json",
+        moduleKeys[ARRAY_ID],
+        dKey,
+      ])
+      releaseModule()
+      releaseIndex()
+      const response = await pending
+      assert.equal(response?.status, 200)
+      assert.equal(seen?.entry?.id, ARRAY_ID)
+      assert.deepEqual(seen?.snippets, {
+        "sig:make": "<pre><code>highlighted</code></pre>",
+      })
+      assert.equal(response?.headers.get("cache-control"), PUBLIC_CACHE_CONTROL)
+      assert.equal(response?.headers.get("cache-tag"), CACHE_TAG)
+      assert.include(
+        response?.headers.get("server-timing") ?? "",
+        "desc=json-by-path",
+      )
+      assert.sameMembers(timingMetrics(response), [
+        "pointer",
+        "index",
+        "module",
+        "astro",
+      ])
+    })
+
+    test("404s routes missing from the index without waiting for the speculative read", async () => {
+      const store = new Map<string, string | Uint8Array<ArrayBuffer>>()
+      const { datasetDigest } = await seedByPath(store)
+      // An object planted at a non-member's key is never used.
+      store.set(
+        modulePathKey(datasetDigest, "v4/effect/Planted"),
+        JSON.stringify({ document: makeDocument(), snippets: {} }),
+      )
+      const gated = createGatedBucket(store)
+      let renders = 0
+      const render = async () => {
+        renders += 1
+        return htmlResponse("<html>ok</html>")
+      }
+      for (const missing of ["Missing", "Planted"]) {
+        const key = modulePathKey(datasetDigest, `v4/effect/${missing}`)
+        gated.hold(key) // never released
+        const response = await serveArchive(
+          gated.bucket,
+          req(`/docs/v4/api/releases/4.2.0/effect/${missing}`),
+          render,
+        )
+        assert.equal(response?.status, 404, missing)
+        assert.include(gated.gets, key)
+      }
+      // A missing package never speculates past one module key.
+      gated.gets.length = 0
+      const pkg = await serveArchive(
+        gated.bucket,
+        req("/docs/v4/api/releases/4.2.0/nope"),
+        render,
+      )
+      assert.equal(pkg?.status, 404)
+      assert.isFalse(gated.gets.some(isModuleKey))
+      assert.equal(renders, 0)
+    })
+
+    test("fails closed when the by-path object is missing, mismatched, or tampered", async () => {
+      // Valid schema but not the bytes the verified dataset names.
+      const other = JSON.stringify({
+        document: makeDocument({ since: "4.1.0" }),
+        snippets: {},
+      })
+      for (const [name, mutate] of [
+        ["missing", (store, key) => store.delete(key)],
+        ["mismatched", (store, key) => store.set(key, other)],
+        [
+          "tampered",
+          (store, key) => store.set(key, `${String(store.get(key))} `),
+        ],
+      ] as const satisfies ReadonlyArray<
+        readonly [
+          string,
+          (
+            store: Map<string, string | Uint8Array<ArrayBuffer>>,
+            key: string,
+          ) => unknown,
+        ]
+      >) {
+        const store = new Map<string, string | Uint8Array<ArrayBuffer>>()
+        const { moduleKeys } = await seedByPath(store)
+        mutate(store, moduleKeys[ARRAY_ID])
+        const response = await serveArchive(
+          createGatedBucket(store).bucket,
+          req(MODULE_PATH),
+          okRender,
+        )
+        assert.equal(response?.status, 503, name)
+        assert.equal(response?.headers.get("cache-control"), "no-store", name)
+        assert.isNull(response?.headers.get("cache-tag"), name)
+      }
+    })
+
+    test("decompresses gzip from the .json.gz key before verifying", async () => {
+      const store = new Map<string, string | Uint8Array<ArrayBuffer>>()
+      const { moduleKeys } = await seedByPath(store, { gzip: true })
+      const gated = createGatedBucket(store)
+      let seen: ArchivePage | undefined
+      const response = await serveArchive(
+        gated.bucket,
+        req(NESTED_MODULE_PATH),
+        async (page) => {
+          seen = page
+          return htmlResponse("<html>ok</html>")
+        },
+      )
+      assert.equal(response?.status, 200)
+      assert.equal(seen?.entry?.id, "v4/effect/unstable/http/HttpClient")
+      assert.include(
+        gated.gets,
+        moduleKeys["v4/effect/unstable/http/HttpClient"],
+      )
+      assert.isTrue(
+        gated.gets.some((key) => isModuleKey(key) && key.endsWith(".gz")),
+      )
+      assert.include(
+        response?.headers.get("server-timing") ?? "",
+        "desc=gzip-by-path",
+      )
+    })
+
+    test("index, package, HEAD, and the content-addressed layout never read by-path keys", async () => {
+      const store = new Map<string, string | Uint8Array<ArrayBuffer>>()
+      await seedByPath(store)
+      const gated = createGatedBucket(store)
+      for (const request of [
+        req(INDEX_PATH),
+        req(PACKAGE_PATH),
+        req(MODULE_PATH, { method: "HEAD" }),
+      ]) {
+        const response = await serveArchive(gated.bucket, request, okRender)
+        assert.equal(response?.status, 200, `${request.method} ${request.url}`)
+      }
+      assert.isFalse(gated.gets.some(isModuleKey))
+
+      // Pointers without a layout keep reading objects/<digest>.json after the index.
+      const legacy = createFakeBucket()
+      await seedArchiveRelease(legacy.store)
+      const response = await serveArchive(
+        legacy.bucket,
+        req(MODULE_PATH),
+        okRender,
+      )
+      assert.equal(response?.status, 200)
+      assert.isFalse(legacy.gets.some(isModuleKey))
+      const objectRead = legacy.gets.findIndex((key) =>
+        key.startsWith("archive/v1/objects/"),
+      )
+      const datasetRead = legacy.gets.findIndex((key) =>
+        key.startsWith("archive/v1/datasets/"),
+      )
+      assert.isAbove(objectRead, datasetRead)
+      assert.include(response?.headers.get("server-timing") ?? "", "desc=json")
+      assert.notInclude(response?.headers.get("server-timing") ?? "", "by-path")
+    })
   })
 })

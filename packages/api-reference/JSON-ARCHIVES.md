@@ -18,7 +18,8 @@ flowchart LR
   L -->|Present| M[Verified release index, memoized per isolate]
   D --> M
   M --> A[Shared Astro templates]
-  D -->|Requested module only| A
+  L -->|Module GET only| O[Read module in parallel]
+  O -->|Verify against index| A
   A -->|Streamed| B
 ```
 
@@ -30,9 +31,39 @@ Each isolate keeps one verified dataset, keyed by bucket and index digest.
 Moving between pages of the same release reuses it instead of reading and
 hashing the index again. A different release or digest replaces it.
 
-Public responses send `Cache-Control: public, max-age=60, s-maxage=300`.
-Browsers can reuse a page for up to a minute. The edge can reuse it for five minutes
-as a trial, which is short enough that a bad render ages out quickly.
+## Cache policy and invalidation
+
+Public archive pages send `Cache-Control: public, max-age=60, s-maxage=86400, must-revalidate`.
+Browsers can reuse a page for one minute and Cloudflare can keep it fresh
+for one day. Expired pages require a fresh response. Neither stale-while-revalidate
+nor stale-if-error is enabled. Ineligible requests such as those with cookies,
+authorization or query strings get `no-store` when they reach the Worker.
+
+The prototype preview tags public pages with `api-archive` and a release tag
+such as `api-archive-v4-4.2.0`. When the rendering inputs or seed change,
+Alchemy waits for the Worker and R2 upload, then calls the Worker's authenticated
+purge endpoint. It purges the archive tag only and checks that Cloudflare accepted
+the purge before reporting success. The command cannot select other tags.
+Only the prototype stack provides the secret. An unrelated content edit does
+not trigger this purge. Browser copies can remain fresh for up to a minute.
+If purging fails, fix the failure and rerun the deployment. Production deployment
+is outside this experiment.
+
+## Parallel reads
+
+The preview seed writes one compressed document for each module ID under
+`archive/v1/modules/<dataset>/<channel>/<package>/<module>.json.gz`.
+It uploads the verified index next and publishes the release pointer with
+`layout: "by-path"` last. Once the Worker knows the dataset, it can fetch
+the index and module together. It checks membership and verifies the decompressed
+module against the index digest for that entry before rendering. Older pointers
+still use the sequential content-addressed lookup.
+
+A module-shaped URL absent from the index can cost one extra R2 read.
+Index, package and HEAD requests skip the module read entirely. The 4.2.0
+trial writes 834 module documents instead of 832 distinct content hashes.
+The two duplicate objects add 195 compressed bytes. The local exporter
+keeps its original deduplicated format.
 
 ## Reproduce the local experiment
 
@@ -59,7 +90,7 @@ It needs no website revision. It requests the index, package and module
 twice each and checks:
 
 - Both renders match after removing Astro dev timing attributes
-- `Cache-Control` is `public, max-age=60, s-maxage=300`
+- `Cache-Control` is `public, max-age=60, s-maxage=86400, must-revalidate`
 - `Server-Timing` has `pointer`, `index`, `module` on module pages only, and `astro`
 - Repeat requests report `index;desc=memory`, reusing the isolate's dataset
 - `HEAD` answers without a `module` or `astro` timing
@@ -106,15 +137,16 @@ for page in effect/Option effect/Effect effect/Schema effect/ui/html/Markdown; d
 done
 ```
 
-Read `CF-Cache-Status` before `Server-Timing`. Only `MISS` and `EXPIRED`
-responses ran the Worker. A `HIT` can replay the `Server-Timing` header
+Read `CF-Cache-Status` before `Server-Timing`. `MISS`, `EXPIRED` and `BYPASS`
+can show Worker timings. A `HIT` can replay the `Server-Timing` header
 stored with the cached page, so its timings describe an earlier render.
 Use `HIT` rows only for the edge-served time to first byte. If the first
-request hits, wait five minutes or choose another module.
+request hits, choose another module.
 
 Within one isolate, the first page of a release pays for the `index` read
 and hash. Later pages of that release reuse it, so compare `index` across
-navigation, not only across modules. Requests can land on different isolates,
+navigation. The `gzip-by-path` module timing overlaps the index timing.
+Do not add those durations together. Requests can land on different isolates,
 so a repeated cost does not by itself mean the memo failed.
 
 A query string bypasses caching and cannot measure the cost of filling it.
@@ -135,7 +167,7 @@ to check CPU time, request duration and errors separately.
    and read only the requested module. Keep TypeDoc, the highlighter and
    filesystem access outside the Worker. Preserve existing URLs and anchors.
 3. **Stream public HTML through the edge cache.** Keep R2 read-only and
-   store no rendered HTML. Send a short browser TTL and a five-minute edge
+   store no rendered HTML. Send a short browser TTL and a one-day edge
    TTL on public responses only. Never cache errors or personalized content.
    A missing pointer selects the existing HTML route. Treat malformed data as
    a publication failure and surface it separately from an unknown page.
@@ -156,7 +188,7 @@ to check CPU time, request duration and errors separately.
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | UI parity   | Compare the archive root, package, Option, Effect, Schema and the largest page against static HTML at 390px and 1300px. Check themes, code assets, copy and playground controls, navigation, release switching and deep links.                                                          |
 | Correctness | Verify every route and fragment before switching the pointer. Exercise missing and corrupt objects, unsupported formats, HEAD and rollback. Confirm the Worker never writes to R2.                                                                                                      |
-| Reuse       | Navigating within a release reuses the isolate's verified index. A changed bucket or index digest replaces it. Edge `HIT`s within five minutes skip the Worker. Two releases cannot share the wrong page.                                                                               |
+| Reuse       | Navigating within a release reuses the isolate's verified index. A changed bucket or index digest replaces it. Edge `HIT`s while fresh skip the Worker. Two releases cannot share the wrong page.                                                                                       |
 | Runtime     | Compare `MISS` and `HIT` time to first byte, `Server-Timing` phases on misses, CPU, peak memory, bundle size and R2 reads with the static baseline. Include simultaneous misses. Stay within [Worker limits](https://developers.cloudflare.com/workers/platform/limits/) with headroom. |
 | Cost        | Compare highlighted JSON storage and R2 reads per miss with the static archive. Weigh edge hit rate against Worker CPU at observed traffic.                                                                                                                                             |
 
@@ -184,13 +216,13 @@ index and module objects with gzip level 4. It uploads them under separate
 `encoding: "gzip"`. The Worker verifies the digest of the decompressed
 JSON. A pointer without an encoding continues to select plain JSON.
 
-The simulated 4.2.0 upload totaled 8.96 MB for 832 compressed modules, one
+The simulated 4.2.0 upload totaled 8.96 MB for 834 compressed modules, one
 compressed index, two shared assets and one pointer. Older objects remain
 in the disposable preview bucket. This measures one upload, not total bucket
 occupancy or the size of the HTML sent to visitors.
 
-On a fresh Worker response, look for `module;desc=gzip` (with a duration)
+On a fresh Worker response, look for `desc=gzip-by-path` on the module metric
 in `Server-Timing`. Compare the module duration and end-to-end timings
-with the plain JSON preview at `742f453d`. The module duration includes
+with the sequential gzip preview at `c8d07a76`. The module duration includes
 reading, decompressing, verifying and preparing that document. The Worker
 clock can stay fixed during CPU work, so these durations cannot measure CPU.

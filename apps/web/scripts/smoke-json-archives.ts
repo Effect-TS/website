@@ -10,8 +10,9 @@ import * as Url from "node:url"
 import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 
 const repoRoot = Url.fileURLToPath(new URL("../../..", import.meta.url))
-// Short browser TTL, five-minute edge trial. Rendered HTML is never stored in R2.
-const PUBLIC_ARCHIVE_CACHE = "public, max-age=60, s-maxage=300"
+// Short browser TTL, one-day edge lifetime. Rendered HTML is never stored in R2.
+const PUBLIC_ARCHIVE_CACHE =
+  "public, max-age=60, s-maxage=86400, must-revalidate"
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const exists = (filePath: string) =>
@@ -255,7 +256,7 @@ async function getArchivePage(
   if (!isModule) {
     assert.ok(!timing.has("module"), `${label} read a module document`)
   }
-  return { text: page.text, timing }
+  return { text: page.text, timing, cacheTag: headers.get("cache-tag") }
 }
 
 /**
@@ -271,6 +272,7 @@ async function checkRepeatRender(
   isModule: boolean,
 ) {
   const first = await getArchivePage(baseUrl, pathname, isModule)
+  assert.equal(first.cacheTag, `api-archive,api-archive-${channel}-${release}`)
   assertReleasePickerHtml(first.text, channel, release, pathname)
   const second = await getArchivePage(baseUrl, pathname, isModule)
   // Astro dev adds per-render timings to hydrated islands.

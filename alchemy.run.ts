@@ -35,6 +35,8 @@ const Website = (
   overlayStoreId: Option.Option<Output.Output<string>>,
   searchApiKey: Config.Config<Redacted.Redacted>,
   previewArchive: Option.Option<Cloudflare.R2.Bucket>,
+  // Shared with the purge command; only set on the isolated prototype preview.
+  archivePurgeSecret: Option.Option<Output.Output<Redacted.Redacted>>,
 ) =>
   Cloudflare.Website.Astro(
     "WebsiteWorker",
@@ -120,6 +122,10 @@ const Website = (
           ...(Option.isSome(previewArchive)
             ? { API_REFERENCE_JSON_ARCHIVES: "true" }
             : {}),
+          ...Option.match(archivePurgeSecret, {
+            onNone: () => ({}),
+            onSome: (secret) => ({ API_ARCHIVE_PURGE_SECRET: secret }),
+          }),
           DB: motwVote,
           MOTW_VOTE_SECRET: votesSecret.text,
           TURNSTILE_SITE_KEY: turnstile?.sitekey ?? TURNSTILE_TEST_KEYS.siteKey,
@@ -166,7 +172,8 @@ export default Alchemy.Stack(
     let previewArchive = Option.none<Cloudflare.R2.Bucket>()
     // Set when the prototype preview seeds its isolated JSON archive bucket,
     // to the seed command output the preview comment waits for.
-    let previewArchiveSeeded: Output.Output<unknown> | undefined
+    let previewArchiveSeeded: Output.Output<string | undefined> | undefined
+    let archivePurgeSecret = Option.none<Output.Output<Redacted.Redacted>>()
 
     if (previewStoreEnabled && Option.isSome(pullRequest)) {
       const store = yield* Mixedbread.VectorStore("PreviewSearchStore", {
@@ -256,21 +263,74 @@ export default Alchemy.Stack(
       })
       previewArchive = Option.some(bucket)
       previewArchiveSeeded = seed.hash.input
+      archivePurgeSecret = Option.some(
+        (yield* Alchemy.Random("ArchivePurgeSecret")).text,
+      )
     }
 
-    const website = yield* Website(overlayStoreId, searchApiKey, previewArchive)
+    const website = yield* Website(
+      overlayStoreId,
+      searchApiKey,
+      previewArchive,
+      archivePurgeSecret,
+    )
+
+    // Cached archived API pages outlive Worker deploys, so the prototype preview
+    // purges them once the new Worker is live. It only re-runs when the archive
+    // rendering inputs or the seeded data change, not on unrelated deploys.
+    let previewArchivePurged: Output.Output<unknown> | undefined
+    if (
+      previewArchiveSeeded !== undefined &&
+      Option.isSome(archivePurgeSecret)
+    ) {
+      const purge = yield* Command.Exec("PurgePreviewArchive", {
+        command: "node apps/web/scripts/purge-preview-archive.ts",
+        env: {
+          PREVIEW_WORKER_URL: website.url,
+          API_ARCHIVE_PURGE_SECRET: archivePurgeSecret.value,
+          // Not read by the script: a new seed changes the props, which re-runs
+          // the purge.
+          PREVIEW_ARCHIVE_SEED: previewArchiveSeeded,
+        },
+        memo: {
+          include: [
+            "apps/web/astro.config.ts",
+            "apps/web/ec.config.mjs",
+            "apps/web/package.json",
+            "apps/web/tsconfig.json",
+            "apps/web/scripts/purge-preview-archive.ts",
+            "apps/web/src/assets/**",
+            "apps/web/src/components/**",
+            "apps/web/src/features/api-reference/**",
+            "apps/web/src/features/open-graph/**",
+            "apps/web/src/layouts/**",
+            "apps/web/src/lib/**",
+            "apps/web/src/plugins/**",
+            "apps/web/src/styles/**",
+            "packages/api-reference/**",
+            "packages/domain/**",
+            "pnpm-lock.yaml",
+          ],
+        },
+        timeout: "5 minutes",
+      })
+      previewArchivePurged = purge.hash.input
+    }
 
     yield* Option.match(pullRequest, {
       onNone: () => Effect.void,
       onSome: (issueNumber) =>
         Effect.gen(function* () {
           // Only announce the preview once its search and preview archive reflect
-          // the pull request.
+          // the pull request and stale archived pages are purged.
           const waitFor = [
             ...(searchSynchronized === undefined ? [] : [searchSynchronized]),
             ...(previewArchiveSeeded === undefined
               ? []
               : [previewArchiveSeeded]),
+            ...(previewArchivePurged === undefined
+              ? []
+              : [previewArchivePurged]),
           ]
           const url =
             waitFor.length === 0

@@ -13,10 +13,19 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as TestClock from "effect/testing/TestClock"
-import { seedArchiveRelease } from "../features/api-reference/archive-test-helpers.ts"
+import {
+  makeDocument,
+  makeEntry,
+  seedArchiveRelease,
+} from "../features/api-reference/archive-test-helpers.ts"
 import { serveArchive } from "../../src/features/api-reference/archive.ts"
-import { datasetKey } from "../../src/features/api-reference/archive-data.ts"
-import { gzipSync } from "node:zlib"
+import {
+  datasetKey,
+  modulePathKey,
+  objectKey,
+  releasePointerKey,
+} from "../../src/features/api-reference/archive-data.ts"
+import { gunzipSync, gzipSync } from "node:zlib"
 import { dirname } from "node:path"
 import { assert, describe, test } from "vite-plus/test"
 import {
@@ -27,24 +36,48 @@ import {
 import {
   PREVIEW_JSON_ARCHIVE_BRANCH,
   PREVIEW_JSON_ARCHIVE_EVENT,
-  PREVIEW_JSON_ARCHIVE_RELEASE,
 } from "../../src/features/api-reference/preview-json-archive.ts"
 
 const CF_TOKEN = "cf-secret-token-never-leak"
 const GH_TOKEN = "gh-secret-token-never-leak"
 const ACCOUNT_ID = "acct_0123456789abcdef"
 const BUCKET = "effect-website-api-pr-1638"
-const DATASET_KEY = `archive/v1/datasets/${"b".repeat(64)}.json`
-const POINTER_KEY = `archive/v1/v4/${PREVIEW_JSON_ARCHIVE_RELEASE}.json`
 const CFG = {
   cloudflareApiToken: Redacted.make(CF_TOKEN),
   cloudflareAccountId: ACCOUNT_ID,
   bucket: BUCKET,
 }
-const MIN_FILES = {
-  "a.json": "{}",
-  [DATASET_KEY]: "{}",
-  [POINTER_KEY]: JSON.stringify({ format: 1, dataset: "b".repeat(64) }),
+
+interface Archive {
+  readonly files: Readonly<Record<string, string>>
+  readonly indexKey: string
+  readonly pointerKey: string
+}
+
+const fixture = async (
+  params?: Parameters<typeof seedArchiveRelease>[1],
+  extra: Readonly<Record<string, string>> = {},
+) => {
+  const files = new Map<string, string>()
+  const seeded = await seedArchiveRelease(files, params)
+  return {
+    ...seeded,
+    files: { ...Object.fromEntries(files), ...extra },
+    indexKey: datasetKey(seeded.datasetDigest),
+    pointerKey: releasePointerKey(seeded.channel, seeded.release),
+  }
+}
+
+const recorder = () => {
+  const uploaded = new Map<string, Uint8Array<ArrayBuffer>>()
+  const order: Array<string> = []
+  const http = HttpClient.make((req, url) => {
+    if (req.body._tag !== "Uint8Array") throw new Error("Expected binary")
+    order.push(keyOf(url))
+    uploaded.set(keyOf(url), new Uint8Array(req.body.body))
+    return Effect.succeed(res(req))
+  })
+  return { uploaded, order, http }
 }
 
 const env = (overrides: Record<string, string | undefined> = {}) =>
@@ -79,10 +112,9 @@ const keyOf = (url: URL) =>
 const tick = () => Effect.promise(() => new Promise((r) => setTimeout(r, 10)))
 
 const runUpload = (
-  files: Readonly<Record<string, string>>,
+  { files, indexKey, pointerKey }: Archive,
   http: HttpClient.HttpClient,
   drive?: () => Effect.Effect<void>,
-  indexKey = DATASET_KEY,
 ) =>
   Effect.runPromiseExit(
     Effect.scoped(
@@ -95,7 +127,7 @@ const runUpload = (
           yield* fs.makeDirectory(path.dirname(full), { recursive: true })
           yield* fs.writeFileString(full, content)
         }
-        const op = uploadArchive(CFG, dir, indexKey, POINTER_KEY)
+        const op = uploadArchive(CFG, dir, indexKey, pointerKey)
         if (!drive) return yield* op
         const fiber = yield* Effect.forkChild(op)
         yield* drive()
@@ -143,29 +175,39 @@ describe("seed-preview-archive", () => {
     }
   })
 
-  test("uploads immutable objects with bounded concurrency, then dataset index, then pointer", async () => {
+  test("uploads assets and by-path modules with bounded concurrency, then index, then pointer", async () => {
+    const archive = await fixture(
+      {
+        entries: Array.from({ length: 10 }, (_, i) =>
+          makeEntry({ modulePath: `M${i}` }),
+        ),
+        documents: Object.fromEntries(
+          Array.from({ length: 10 }, (_, i) => [
+            `v4/effect/M${i}`,
+            { document: makeDocument({ since: `${i}` }), snippets: {} },
+          ]),
+        ),
+      },
+      { "api-assets/ec.css": "body{}" },
+    )
     const uploaded: Array<string> = []
     let inFlight = 0
     let maxInFlight = 0
-    const files: Record<string, string> = {
-      "api-assets/ec.css": "body{}",
-      ...Object.fromEntries(
-        Array.from({ length: 10 }, (_, i) => [
-          `archive/v1/objects/${i}.json`,
-          "{}",
-        ]),
-      ),
-      [DATASET_KEY]: "{}",
-      [POINTER_KEY]: JSON.stringify({ format: 1, dataset: "b".repeat(64) }),
-    }
+    let pointerBody = ""
     const exit = await runUpload(
-      files,
+      archive,
       HttpClient.make((req, url) =>
         Effect.gen(function* () {
           maxInFlight = Math.max(maxInFlight, ++inFlight)
           yield* Effect.sleep("5 millis")
           assert.strictEqual(req.method, "PUT")
           assert.strictEqual(req.headers["authorization"], `Bearer ${CF_TOKEN}`)
+          if (
+            keyOf(url) === archive.pointerKey &&
+            req.body._tag === "Uint8Array"
+          ) {
+            pointerBody = new TextDecoder().decode(req.body.body)
+          }
           uploaded.push(keyOf(url))
           inFlight--
           return res(req)
@@ -174,28 +216,113 @@ describe("seed-preview-archive", () => {
     )
 
     assert.isTrue(Exit.isSuccess(exit))
+    assert.strictEqual(Exit.isSuccess(exit) && exit.value, 13)
     assert.isAtMost(maxInFlight, 8)
-    assert.strictEqual(uploaded.at(-2), DATASET_KEY + ".gz")
-    assert.strictEqual(uploaded.at(-1), POINTER_KEY)
+    assert.isFalse(uploaded.some((k) => k.includes("/objects/")))
+    assert.include(uploaded, "api-assets/ec.css")
+    for (let i = 0; i < 10; i++) {
+      assert.include(
+        uploaded,
+        modulePathKey(archive.datasetDigest, `v4/effect/M${i}`) + ".gz",
+      )
+    }
+    assert.strictEqual(uploaded.at(-2), archive.indexKey + ".gz")
+    assert.strictEqual(uploaded.at(-1), archive.pointerKey)
+    assert.deepStrictEqual(JSON.parse(pointerBody), {
+      format: 1,
+      dataset: archive.datasetDigest,
+      layout: "by-path",
+      encoding: "gzip",
+    })
+  })
+
+  test("uploads one by-path object per module even when digests are shared", async () => {
+    const archive = await fixture()
+    const ids = archive.entries.map((e) => e.id)
+    assert.strictEqual(new Set(Object.values(archive.objects)).size, 1)
+    const { uploaded, order, http } = recorder()
+    assert.isTrue(Exit.isSuccess(await runUpload(archive, http)))
+    for (const id of ids) {
+      const key = modulePathKey(archive.datasetDigest, id) + ".gz"
+      assert.strictEqual(order.filter((k) => k === key).length, 1)
+      assert.strictEqual(
+        gunzipSync(uploaded.get(key)!).toString(),
+        archive.files[objectKey(archive.objects[id])],
+      )
+    }
+    assert.strictEqual(order.length, ids.length + 2)
+  })
+
+  test("fails closed on inconsistent pointer, index or objects before any upload", async () => {
+    const archive = await fixture()
+    const firstObject = Object.keys(archive.files).find((k) =>
+      k.includes("/objects/"),
+    )
+    const traversal = await fixture({
+      entries: [makeEntry({ modulePath: "../evil", id: "v4/effect/../evil" })],
+    })
+    const cases: Array<Archive> = [
+      {
+        ...archive,
+        files: {
+          ...archive.files,
+          [archive.pointerKey]: JSON.stringify({
+            format: 1,
+            dataset: "d".repeat(64),
+          }),
+        },
+      },
+      {
+        ...archive,
+        files: Object.fromEntries(
+          Object.entries(archive.files).filter(([k]) => k !== firstObject),
+        ),
+      },
+      {
+        ...archive,
+        files: { ...archive.files, [objectKey("e".repeat(64))]: "{}" },
+      },
+      { ...archive, files: { ...archive.files, [archive.indexKey]: "{}" } },
+      {
+        ...archive,
+        files: {
+          ...archive.files,
+          [archive.indexKey]: archive.files[archive.indexKey] + " ",
+        },
+      },
+      traversal,
+    ]
+    for (const bad of cases) {
+      let calls = 0
+      const exit = await runUpload(
+        bad,
+        HttpClient.make((req) => {
+          calls++
+          return Effect.succeed(res(req))
+        }),
+      )
+      assert.isTrue(Exit.isFailure(exit))
+      assert.strictEqual(calls, 0)
+    }
+  })
+
+  test("never publishes a pointer when module bytes differ from the index", async () => {
+    const archive = await fixture()
+    const key = objectKey(Object.values(archive.objects)[0])
+    const bad = {
+      ...archive,
+      files: { ...archive.files, [key]: archive.files[key] + " " },
+    }
+    const { uploaded, http } = recorder()
+    assert.isTrue(Exit.isFailure(await runUpload(bad, http)))
+    assert.isFalse(uploaded.has(archive.indexKey + ".gz"))
+    assert.isFalse(uploaded.has(archive.pointerKey))
   })
 
   test("serves a compressed upload and verifies the digest after decompression", async () => {
-    const files = new Map<string, string>()
-    const { datasetDigest } = await seedArchiveRelease(files)
-    const uploaded = new Map<string, Uint8Array<ArrayBuffer>>()
-    const result = await runUpload(
-      Object.fromEntries(files),
-      HttpClient.make((req, url) => {
-        if (req.body._tag !== "Uint8Array") {
-          throw new Error("Expected binary upload")
-        }
-        uploaded.set(keyOf(url), new Uint8Array(req.body.body))
-        return Effect.succeed(res(req))
-      }),
-      undefined,
-      datasetKey(datasetDigest),
-    )
-    assert.isTrue(Exit.isSuccess(result))
+    const archive = await fixture()
+    const { uploaded, http } = recorder()
+    assert.isTrue(Exit.isSuccess(await runUpload(archive, http)))
     const bucket = {
       async get(key: string) {
         const bytes = uploaded.get(key)
@@ -215,7 +342,7 @@ describe("seed-preview-archive", () => {
     assert.include(response?.headers.get("server-timing") ?? "", "desc=gzip")
     assert.equal(await response?.text(), "<pre><code>highlighted</code></pre>")
     for (const key of uploaded.keys()) {
-      if (key.includes("/objects/")) {
+      if (key.includes("/modules/")) {
         uploaded.set(key, new Uint8Array(gzipSync("{}")))
       }
     }
@@ -225,13 +352,9 @@ describe("seed-preview-archive", () => {
   test("respects bounded 429 Retry-After, retries 5xx/transport, and fails fast on 403 before pointer", async () => {
     const attempts = new Map<string, number>()
     const hit = Latch.makeUnsafe(false)
+    const minimal = await fixture(undefined, { "a.json": "{}" })
     const retryExit = await runUpload(
-      {
-        "o/0.json": "{}",
-        "o/1.json": "{}",
-        [DATASET_KEY]: "{}",
-        [POINTER_KEY]: JSON.stringify({ format: 1, dataset: "b".repeat(64) }),
-      },
+      await fixture(undefined, { "o/0.json": "{}", "o/1.json": "{}" }),
       HttpClient.make((req, url) => {
         const key = keyOf(url)
         const n = (attempts.get(key) ?? 0) + 1
@@ -258,21 +381,21 @@ describe("seed-preview-archive", () => {
     assert.strictEqual(attempts.get("o/0.json"), 2)
     assert.strictEqual(attempts.get("o/1.json"), 3)
 
-    let capped = 0
+    const capped = new Map<string, number>()
     const cappedExit = await runUpload(
-      MIN_FILES,
-      HttpClient.make((req) => {
-        capped++
+      minimal,
+      HttpClient.make((req, url) => {
+        capped.set(keyOf(url), (capped.get(keyOf(url)) ?? 0) + 1)
         return Effect.succeed(res(req, 429, "slow", { "Retry-After": "60" }))
       }),
     )
     assert.isTrue(Exit.isFailure(cappedExit))
-    assert.strictEqual(capped, 1)
+    assert.strictEqual(Math.max(...capped.values()), 1)
 
     const seen: Array<string> = []
     let n403 = 0
     const exit403 = await runUpload(
-      MIN_FILES,
+      minimal,
       HttpClient.make((req, url) => {
         if (url.href.endsWith("a.json")) {
           n403++
@@ -287,16 +410,18 @@ describe("seed-preview-archive", () => {
     assert.isFalse(String(exit403).includes(CF_TOKEN))
     assert.isFalse(
       seen.some(
-        (u) => u.endsWith(DATASET_KEY + ".gz") || u.endsWith(POINTER_KEY),
+        (u) =>
+          u.endsWith(minimal.indexKey + ".gz") ||
+          u.endsWith(minimal.pointerKey),
       ),
     )
 
-    let nErr = 0
+    const nErr = new Map<string, number>()
     const errHit = Latch.makeUnsafe(false)
     const errExit = await runUpload(
-      MIN_FILES,
-      HttpClient.make((request) => {
-        nErr++
+      minimal,
+      HttpClient.make((request, url) => {
+        nErr.set(keyOf(url), (nErr.get(keyOf(url)) ?? 0) + 1)
         errHit.openUnsafe()
         return Effect.fail(
           new HttpClientError.HttpClientError({
@@ -314,7 +439,7 @@ describe("seed-preview-archive", () => {
         }),
     )
     assert.isTrue(Exit.isFailure(errExit))
-    assert.strictEqual(nErr, 5)
+    assert.strictEqual(Math.max(...nErr.values()), 5)
     assert.isFalse(String(errExit).includes(CF_TOKEN))
   })
 
