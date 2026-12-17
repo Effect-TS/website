@@ -11,8 +11,8 @@ on:
         description: Exact Effect version in the snapshot
         type: string
         required: true
-      replace_render:
-        description: For repairs only, the exact render ID currently serving this release
+      replace_dataset:
+        description: For repairs only, the exact JSON dataset ID currently serving this release
         type: string
         required: false
 permissions:
@@ -30,44 +30,68 @@ jobs:
     runs-on: ubuntu-latest
     environment: Production
     timeout-minutes: 30
+    env:
+      API_REFERENCE_RELEASE: ${{ inputs.release }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
+      # Fails on a malformed release or repair ID before the slow prepare step.
+      - name: Validate inputs
+        env:
+          REPLACE_DATASET: ${{ inputs.replace_dataset }}
+        run: |
+          node --input-type=module -e '
+            const { pattern } = await import("./packages/domain/src/ReleaseVersion.ts")
+            const { API_REFERENCE_RELEASE: release, REPLACE_DATASET: replace } = process.env
+            if (!pattern.test(release ?? "")) {
+              console.error("::error::release must be an exact Effect version")
+              process.exit(1)
+            }
+            if (replace && !/^[0-9a-f]{64}$/.test(replace)) {
+              console.error("::error::replace_dataset must be a 64-character dataset ID")
+              process.exit(1)
+            }
+          '
       # Restores the exact snapshot and compiles it. The dataset feeds only the
-      # historical render, never the current website or search index.
+      # historical archive, never the current website or search index.
       - name: Prepare API reference
         id: api
         uses: ./.github/actions/prepare-api
         with:
           mode: archive
           snapshot: ${{ inputs.snapshot }}
-      - name: Render and verify archive
+      - name: Export archive JSON
         env:
-          API_REFERENCE_RELEASE: ${{ inputs.release }}
+          API_REFERENCE_OUTPUT: ${{ runner.temp }}/api-archive
+          API_REFERENCE_STORE: apps/web/.data/api-compiled
           API_REFERENCE_DATASET: ${{ steps.api.outputs.dataset }}
-          PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
-          PUBLIC_POSTHOG_API_HOST: ${{ vars.PUBLIC_POSTHOG_API_HOST }}
-        run: |
-          test -n "$API_REFERENCE_RELEASE"
-          test -n "$API_REFERENCE_DATASET"
-          vp -C apps/web exec astro build --root api-renderer
-      - name: Check archive layout and assets in Chromium
+        run: node apps/web/scripts/export-api-archive.ts
+      - name: Verify archive JSON
         env:
-          API_REFERENCE_RELEASE: ${{ inputs.release }}
+          API_REFERENCE_OUTPUT: ${{ runner.temp }}/api-archive
+        run: node apps/web/scripts/verify-api-archive.ts
+      # Serves the export with local Astro dev and loads it at 390px and 1300px.
+      - name: Check archive pages in Chromium
+        env:
+          API_REFERENCE_OUTPUT: ${{ runner.temp }}/api-archive
         run: |
           vp exec playwright install --with-deps --only-shell chromium
           node apps/web/scripts/check-api-archive.mjs
       - name: Publish verified archive
         env:
+          API_REFERENCE_OUTPUT: ${{ runner.temp }}/api-archive
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           API_REFERENCE_BUCKET: ${{ vars.API_REFERENCE_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          API_REFERENCE_RELEASE: ${{ inputs.release }}
-          REPLACE_RENDER: ${{ inputs.replace_render }}
+          API_REFERENCE_DATASET: ${{ steps.api.outputs.dataset }}
+          REPLACE_DATASET: ${{ inputs.replace_dataset }}
         run: |
           args=()
-          if [[ -n "$REPLACE_RENDER" ]]; then
-            args+=(--replace-render "$REPLACE_RENDER")
+          if [[ -n "$REPLACE_DATASET" ]]; then
+            args+=(--replace-dataset "$REPLACE_DATASET")
           fi
-          vp exec api-reference publish-render --data apps/web/dist-api --version "v${API_REFERENCE_RELEASE%%.*}" "${args[@]}"
+          vp exec api-reference publish-archive --data "$API_REFERENCE_OUTPUT" --release "$API_REFERENCE_RELEASE" \
+            --store apps/web/.data/api-compiled --dataset "$API_REFERENCE_DATASET" "${args[@]}"

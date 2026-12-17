@@ -1,12 +1,17 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
+import * as ArchivePublish from "@website/api-reference/ArchivePublish"
 import * as Artifacts from "@website/api-reference/Artifacts"
 import * as Dataset from "@website/api-reference/Dataset"
 import * as Digest from "@website/api-reference/Digest"
+import * as GitHub from "@website/api-reference/GitHub"
+import * as ObjectStore from "@website/api-reference/ObjectStore"
+import { CommandRunner } from "@website/api-reference/Process"
 import * as Domain from "@website/domain/ApiReference"
 import * as Snapshot from "@website/domain/ApiReferenceSnapshot"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import { assert, beforeAll, describe, test } from "vite-plus/test"
@@ -22,9 +27,14 @@ import {
   decodeArchiveDataset,
   decodeArchiveObject,
   decodeReleasePointer,
+  modulePathKey,
   objectKey,
   releasePointerKey,
 } from "../../../src/features/api-reference/archive-data.ts"
+import {
+  serveArchive,
+  type ArchivePage,
+} from "../../../src/features/api-reference/archive.ts"
 
 const revisionV4 = Snapshot.GitRevision.make("b".repeat(40))
 const revisionV3 = Snapshot.GitRevision.make("a".repeat(40))
@@ -90,6 +100,138 @@ const createCompiledStore = Effect.fn("test.createCompiledStore")(function* (
   }).pipe(Effect.provide(Layer.merge(storeLayer, datasetLayer)))
 })
 
+const largeSignature =
+  "declare const Huge: Record<" +
+  `"${"x".repeat(MAX_HIGHLIGHTED_SIGNATURE_LENGTH)}", string & number>`
+
+/** Two v4 modules, one with a signature too large to highlight, plus a v3 module the v4 export skips. */
+const releaseModules: ReadonlyArray<FixtureModule> = [
+  {
+    version: "v3",
+    packageName: "effect",
+    packageSlug: "effect",
+    packageVersion: "3.22.6",
+    modulePath: "Option",
+    document: {
+      declarationCount: 0,
+      examples: [],
+      groups: [],
+    },
+  },
+  {
+    version: "v4",
+    packageName: "effect",
+    packageSlug: "effect",
+    packageVersion: "4.2.0",
+    modulePath: "Option",
+    document: {
+      commentHtml:
+        '<p>See <a href="/docs/v4/api/effect/Either#right">Either</a>.</p>',
+      location: {
+        path: "packages/effect/src/Option.ts",
+        line: 1,
+        character: 0,
+      },
+      examples: [
+        {
+          language: "typescript",
+          ownerName: "Option",
+          title: "Module usage",
+          source: 'import { Option } from "effect"\nconst a = Option.some(1)',
+          location: {
+            path: "packages/effect/src/Option.ts",
+            line: 5,
+            character: 0,
+          },
+        },
+      ],
+      declarationCount: 2,
+      groups: [
+        {
+          name: "constructors",
+          slug: "constructors",
+          declarations: [
+            {
+              anchor: "some",
+              category: "constructors",
+              kind: "function",
+              name: "some",
+              signature: "declare const some: <A>(value: A) => Option<A>",
+              commentHtml:
+                '<p>Wraps a value. See <a href="/docs/v4/api/effect/Option#none">none</a>.</p>',
+              location: {
+                path: "packages/effect/src/Option.ts",
+                line: 42,
+                character: 0,
+              },
+              examples: [
+                {
+                  language: "typescript",
+                  ownerName: "some",
+                  source: "const value = Option.some(42)",
+                },
+                {
+                  language: "bash",
+                  ownerName: "some",
+                  source: "pnpm add effect",
+                },
+              ],
+            },
+            {
+              anchor: "no-sig",
+              category: "constructors",
+              kind: "type",
+              name: "NoSig",
+              examples: [],
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    version: "v4",
+    packageName: "effect",
+    packageSlug: "effect",
+    packageVersion: "4.2.0",
+    modulePath: "BigCodec",
+    document: {
+      examples: [],
+      declarationCount: 2,
+      groups: [
+        {
+          name: "models",
+          slug: "models",
+          declarations: [
+            {
+              anchor: "Huge-variable",
+              category: "models",
+              kind: "variable",
+              name: "Huge",
+              signature: largeSignature,
+              examples: [
+                {
+                  language: "typescript",
+                  ownerName: "Huge",
+                  source: "const ok = 1",
+                },
+              ],
+            },
+            {
+              anchor: "Small-variable",
+              category: "models",
+              kind: "variable",
+              name: "Small",
+              signature: "declare const Small: number",
+              examples: [],
+            },
+          ],
+        },
+      ],
+    },
+  },
+]
+
 describe("export-api-archive", () => {
   let sharedRenderer: SnippetRenderer
 
@@ -109,138 +251,7 @@ describe("export-api-archive", () => {
           const storeDir = path.join(root, "store")
           const outputDir = path.join(root, "out")
 
-          const largeSignature =
-            "declare const Huge: Record<" +
-            `"${"x".repeat(MAX_HIGHLIGHTED_SIGNATURE_LENGTH)}", string & number>`
-
-          const stored = yield* createCompiledStore(storeDir, [
-            {
-              version: "v3",
-              packageName: "effect",
-              packageSlug: "effect",
-              packageVersion: "3.22.6",
-              modulePath: "Option",
-              document: {
-                declarationCount: 0,
-                examples: [],
-                groups: [],
-              },
-            },
-            {
-              version: "v4",
-              packageName: "effect",
-              packageSlug: "effect",
-              packageVersion: "4.2.0",
-              modulePath: "Option",
-              document: {
-                commentHtml:
-                  '<p>See <a href="/docs/v4/api/effect/Either#right">Either</a>.</p>',
-                location: {
-                  path: "packages/effect/src/Option.ts",
-                  line: 1,
-                  character: 0,
-                },
-                examples: [
-                  {
-                    language: "typescript",
-                    ownerName: "Option",
-                    title: "Module usage",
-                    source:
-                      'import { Option } from "effect"\nconst a = Option.some(1)',
-                    location: {
-                      path: "packages/effect/src/Option.ts",
-                      line: 5,
-                      character: 0,
-                    },
-                  },
-                ],
-                declarationCount: 2,
-                groups: [
-                  {
-                    name: "constructors",
-                    slug: "constructors",
-                    declarations: [
-                      {
-                        anchor: "some",
-                        category: "constructors",
-                        kind: "function",
-                        name: "some",
-                        signature:
-                          "declare const some: <A>(value: A) => Option<A>",
-                        commentHtml:
-                          '<p>Wraps a value. See <a href="/docs/v4/api/effect/Option#none">none</a>.</p>',
-                        location: {
-                          path: "packages/effect/src/Option.ts",
-                          line: 42,
-                          character: 0,
-                        },
-                        examples: [
-                          {
-                            language: "typescript",
-                            ownerName: "some",
-                            source: "const value = Option.some(42)",
-                          },
-                          {
-                            language: "bash",
-                            ownerName: "some",
-                            source: "pnpm add effect",
-                          },
-                        ],
-                      },
-                      {
-                        anchor: "no-sig",
-                        category: "constructors",
-                        kind: "type",
-                        name: "NoSig",
-                        examples: [],
-                      },
-                    ],
-                  },
-                ],
-              },
-            },
-            {
-              version: "v4",
-              packageName: "effect",
-              packageSlug: "effect",
-              packageVersion: "4.2.0",
-              modulePath: "BigCodec",
-              document: {
-                examples: [],
-                declarationCount: 2,
-                groups: [
-                  {
-                    name: "models",
-                    slug: "models",
-                    declarations: [
-                      {
-                        anchor: "Huge-variable",
-                        category: "models",
-                        kind: "variable",
-                        name: "Huge",
-                        signature: largeSignature,
-                        examples: [
-                          {
-                            language: "typescript",
-                            ownerName: "Huge",
-                            source: "const ok = 1",
-                          },
-                        ],
-                      },
-                      {
-                        anchor: "Small-variable",
-                        category: "models",
-                        kind: "variable",
-                        name: "Small",
-                        signature: "declare const Small: number",
-                        examples: [],
-                      },
-                    ],
-                  },
-                ],
-              },
-            },
-          ])
+          const stored = yield* createCompiledStore(storeDir, releaseModules)
 
           const summary = yield* exportApiArchive({
             storeDir,
@@ -387,6 +398,119 @@ describe("export-api-archive", () => {
             renderer: sharedRenderer,
           })
           assert.equal(summary2.archiveDataset, summary.archiveDataset)
+        }),
+      ),
+    )
+  })
+
+  test("publishes the export as gzip by-path objects that serveArchive renders", async () => {
+    await runWithNode(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* fs.makeTempDirectoryScoped({
+            prefix: "api-archive-publish-",
+          })
+          const storeDir = path.join(root, "store")
+          const outputDir = path.join(root, "out")
+          const stored = yield* createCompiledStore(storeDir, releaseModules)
+          const summary = yield* exportApiArchive({
+            storeDir,
+            datasetId: stored.id,
+            release: "4.2.0",
+            outputDir,
+            renderer: sharedRenderer,
+          })
+
+          // In-memory R2 and a git runner that resolves the release tag to the fixture revision.
+          const r2 = new Map<string, Uint8Array>()
+          const objectStore = ObjectStore.ObjectStore.of({
+            getObject: (key) =>
+              Effect.sync(() =>
+                Option.map(Option.fromUndefinedOr(r2.get(key)), (bytes) => ({
+                  bytes,
+                  etag: `"${key}"`,
+                })),
+              ),
+            putObjectIfAbsent: (key, bytes) =>
+              Effect.sync(() => {
+                if (r2.has(key)) {
+                  return false
+                }
+                r2.set(key, bytes)
+                return true
+              }),
+            putObjectIfMatch: () => Effect.succeed(false),
+          })
+          const runner = yield* CommandRunner.make
+          const github = yield* GitHub.GitHub.make.pipe(
+            Effect.provideService(CommandRunner, {
+              ...runner,
+              run: () =>
+                Effect.succeed(`${revisionV4}\trefs/tags/effect@4.2.0\n`),
+            }),
+          )
+          const publisher = yield* ArchivePublish.ArchivePublisher.pipe(
+            Effect.provide(ArchivePublish.layer),
+          )
+          const published = yield* publisher
+            .publishArchive({
+              data: outputDir,
+              release: "4.2.0",
+              store: storeDir,
+              dataset: stored.id,
+            })
+            .pipe(
+              Effect.provideService(ObjectStore.ObjectStore, objectStore),
+              Effect.provideService(GitHub.GitHub, github),
+            )
+          assert.equal(published, summary.archiveDataset)
+
+          const pointer = yield* decodeReleasePointer(
+            new TextDecoder().decode(r2.get(summary.pointerKey)),
+          )
+          assert.equal(pointer.encoding, "gzip")
+          assert.equal(pointer.layout, "by-path")
+          const moduleKey = modulePathKey(published, "v4/effect/Option") + ".gz"
+          assert.isTrue(r2.has(moduleKey))
+
+          const reads: Array<string> = []
+          const pages: Array<ArchivePage> = []
+          const response = yield* Effect.promise(() =>
+            serveArchive(
+              {
+                get: async (key) => {
+                  reads.push(key)
+                  const bytes = r2.get(key)
+                  return bytes ? new Response(new Uint8Array(bytes)) : null
+                },
+              },
+              new Request(
+                "https://effect.website/docs/v4/api/releases/4.2.0/effect/Option",
+              ),
+              async (page) => {
+                pages.push(page)
+                return new Response(page.snippets?.["signature:some"])
+              },
+            ),
+          )
+          assert.equal(response?.status, 200)
+          assert.include(
+            response?.headers.get("server-timing") ?? "",
+            "desc=gzip-by-path",
+          )
+          assert.include(reads, moduleKey)
+          assert.isFalse(reads.some((key) => key.includes("/objects/")))
+          assert.equal(
+            pages[0]?.document?.groups[0]?.declarations[0]?.commentHtml,
+            '<p>Wraps a value. See <a href="/docs/v4/api/releases/4.2.0/effect/Option#none">none</a>.</p>',
+          )
+          const html = yield* Effect.promise(
+            async () => (await response?.text()) ?? "",
+          )
+          assert.include(html, 'class="expressive-code"')
+          assert.include(html, 'data-language="typescript"')
         }),
       ),
     )

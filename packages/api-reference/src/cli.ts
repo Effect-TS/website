@@ -344,6 +344,54 @@ const publishRenderCommand = Command.make("publish-render", {
   ),
 )
 
+const publishArchiveCommand = Command.make("publish-archive", {
+  data: Flag.String("data").pipe(
+    Flag.withDescription("Plain archive export directory"),
+  ),
+  release: Flag.String("release").pipe(
+    Flag.withDescription("Exact Effect release, such as 4.2.0"),
+  ),
+  store: Flag.String("store").pipe(
+    Flag.withDescription("Compiled API reference store"),
+  ),
+  dataset: Flag.String("dataset").pipe(
+    Flag.withDescription("Compiled dataset ID the export was made from"),
+  ),
+  replaceDataset: optionalString(
+    "replace-dataset",
+    "Repair a release only if its pointer still names this archive dataset ID",
+  ),
+}).pipe(
+  Command.withDescription(
+    "Verify and publish a JSON API archive to R2, writing the release pointer last",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const ArchivePublish = yield* Effect.promise(
+        () => import("./ArchivePublish.ts"),
+      )
+      const id = yield* ArchivePublish.ArchivePublisher.use((publisher) =>
+        publisher.publishArchive({
+          data: flags.data,
+          release: flags.release,
+          store: flags.store,
+          dataset: flags.dataset,
+          replaceDataset: Option.getOrUndefined(flags.replaceDataset),
+        }),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ArchivePublish.layer,
+            ObjectStore.layerR2,
+            GitHub.layer,
+          ).pipe(Layer.provide(FetchHttpClient.layer)),
+        ),
+      )
+      yield* write(id + "\n")
+    }),
+  ),
+)
+
 const digestCommand = Command.make("digest").pipe(
   Command.withDescription("Print the source digest for a build stage"),
   Command.withSubcommands([
@@ -366,6 +414,7 @@ const indexCommand = Command.make("api-reference").pipe(
     digestCommand,
     compileCommand,
     publishRenderCommand,
+    publishArchiveCommand,
     generateCommand,
     snapshotCommand,
   ]),

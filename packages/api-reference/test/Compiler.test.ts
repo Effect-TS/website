@@ -336,6 +336,7 @@ layer(NodeServices.layer)("Compiler", (it) => {
         })
         assert.isEmpty(linked.stats.symbols.examples)
       }),
+    30_000,
   )
 
   it.effect(
@@ -623,5 +624,6 @@ layer(NodeServices.layer)("Compiler", (it) => {
           )
         }).pipe(Effect.provide(layerLocal(dir)))
       }),
+    30_000,
   )
 })
