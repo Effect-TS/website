@@ -665,6 +665,10 @@ describe("api-reference SSR archive UI", () => {
         )
         const trigger = html.split("</button>")[0]
         assert.notInclude(trigger, "Archived")
+        if (release) {
+          assert.include(trigger, "border border-subtle-foreground")
+          assert.notMatch(trigger, /rounded-full[^"]*bg-/)
+        }
         assert.equal(trigger.includes("Latest"), !compact && !release)
         assert.include(html, 'popovertarget="menu"')
         assert.include(html, 'aria-label="Filter API releases"')

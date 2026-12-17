@@ -17,6 +17,7 @@ const {
 } = Astro.props
 const latest = current[version]
 const shown = release ?? latest ?? version
+const releaseDot = "size-1.75 shrink-0 rounded-full border border-subtle-foreground"
 ---
 
 <button
@@ -30,10 +31,7 @@ const shown = release ?? latest ?? version
   ]}
 >
   <span
-    class:list={[
-      "size-1.75 shrink-0 rounded-full",
-      release ? "bg-zinc-500 dark:bg-zinc-400" : "bg-brand",
-    ]}
+    class={release ? releaseDot : "size-1.75 shrink-0 rounded-full bg-brand"}
     aria-hidden="true"
   ></span>
   <span class="truncate">{shown}</span>
@@ -83,7 +81,10 @@ const shown = release ?? latest ?? version
         class="group/opt flex items-center gap-2 rounded-md px-2.5 py-2 font-mono text-[13px] text-foreground hover:bg-muted focus-visible:ring-1 focus-visible:ring-inset aria-[current=page]:bg-accent"
       >
         <span
-          class="size-1.75 shrink-0 rounded-full border border-subtle-foreground group-data-latest/opt:border-brand group-data-latest/opt:bg-brand"
+          class:list={[
+            releaseDot,
+            "group-data-latest/opt:border-brand group-data-latest/opt:bg-brand",
+          ]}
           aria-hidden="true"
         ></span>
         <span data-release-label></span>
