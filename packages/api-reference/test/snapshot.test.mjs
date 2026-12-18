@@ -239,3 +239,86 @@ smokeTest(
     )
   },
 )
+
+smokeTest(
+  "prints the releases a recorded snapshot replaced",
+  async ({ dir, id, tag, baseEnv }) => {
+    const nextId = snapshotIdFor(v3, nextV4)
+    const nextTag = `api-reference-${nextId}`
+    const env = {
+      ...baseEnv,
+      GH_DEPLOYMENTS: Path.join(dir, "deployments.json"),
+      GH_RELEASE_STATE: published,
+      GH_MANIFESTS: JSON.stringify({
+        [tag]: publishedManifest(id, v3, {
+          releases: { v3: "3.1.0", v4: "4.1.0" },
+        }),
+        [nextTag]: publishedManifest(nextId, v3, {
+          v4: nextV4,
+          releases: { v3: "3.1.0", v4: "4.2.0" },
+        }),
+      }),
+    }
+    const repo = ["--repository", repository]
+    for (const t of [tag, nextTag]) {
+      await cli(env, [
+        "record-active",
+        ...repo,
+        "--tag",
+        t,
+        "--website-revision",
+        websiteRevision,
+      ])
+    }
+    // Publish passes every flag, empty when the event has no channel.
+    const targets = (
+      t,
+      eventName,
+      eventChannel,
+      productionResult,
+      revision = websiteRevision,
+    ) =>
+      cli(env, [
+        "archive-targets",
+        ...repo,
+        "--tag",
+        t,
+        "--website-revision",
+        revision,
+        "--event-name",
+        eventName,
+        "--event-channel",
+        eventChannel,
+        "--production-result",
+        productionResult,
+      ])
+    assert.equal(
+      await targets(nextTag, "repository_dispatch", "v4", "success"),
+      `recorded=true\nprevious=${tag}\nv3=\nv4=4.1.0\n`,
+    )
+    assert.equal(
+      await targets(nextTag, "repository_dispatch", "v3", "success"),
+      `recorded=true\nprevious=${tag}\nv3=\nv4=\n`,
+    )
+    assert.equal(
+      await targets(nextTag, "workflow_dispatch", "", "failure"),
+      `recorded=true\nprevious=${tag}\nv3=\nv4=4.1.0\n`,
+    )
+    // A failed production call that never recorded its snapshot at its
+    // revision archives nothing.
+    assert.equal(
+      await targets(
+        nextTag,
+        "workflow_dispatch",
+        "",
+        "failure",
+        "e".repeat(40),
+      ),
+      `recorded=false\nprevious=\nv3=\nv4=\n`,
+    )
+    assert.match(
+      await failure(targets(tag, "workflow_dispatch", "", "success")),
+      /active marker does not name/,
+    )
+  },
+)

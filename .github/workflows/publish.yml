@@ -159,3 +159,101 @@ jobs:
       api_reference_base: ${{ needs.resolve-snapshot.outputs.base }}
       mixedbread_scope: api-reference
     secrets: inherit
+
+  # Once production has recorded this run's snapshot, starts api-archive.yml
+  # for each release that snapshot replaced. It dispatches instead of calling,
+  # so archives queue in their own group, see no secret here and never hold
+  # Publish or production. A failure leaves production and search current and
+  # only marks this run failed, with retry commands in its summary.
+  # actions: write dispatches; deployments: read reads the active marker.
+  #
+  # It also runs when the production call failed, since production can fail
+  # after recording the marker, for example in the search sync. A failed
+  # reusable workflow passes no outputs on, so the marker alone decides:
+  # archive-targets archives nothing when a failed call never recorded this
+  # snapshot, and fails when a successful one did not.
+  dispatch-archive:
+    needs: [resolve-snapshot, deploy-production]
+    if: >-
+      !cancelled() &&
+      needs.resolve-snapshot.result == 'success' &&
+      (needs.deploy-production.result == 'success' ||
+      needs.deploy-production.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      deployments: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-snapshot.outputs.website_revision }}
+          persist-credentials: false
+
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+
+      # Reads the newest marker, which must name exactly this run's snapshot
+      # and website revision unless production failed before recording it. A
+      # dispatch looks only at its own channel. Prints validated values only:
+      # recorded, previous, v3 and v4.
+      - name: Resolve archive targets
+        id: targets
+        env:
+          EVENT_CHANNEL: ${{ github.event.client_payload.channel }}
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_RESULT: ${{ needs.deploy-production.result }}
+          SNAPSHOT: ${{ needs.resolve-snapshot.outputs.snapshot_tag }}
+          WEBSITE_REVISION: ${{ needs.resolve-snapshot.outputs.website_revision }}
+        run: |
+          vp exec api-reference snapshot archive-targets \
+            --repository "$GITHUB_REPOSITORY" \
+            --tag "$SNAPSHOT" \
+            --website-revision "$WEBSITE_REVISION" \
+            --event-name "$GITHUB_EVENT_NAME" \
+            --event-channel "$EVENT_CHANNEL" \
+            --production-result "$PRODUCTION_RESULT" >> "$GITHUB_OUTPUT"
+
+      # if_absent makes a dispatch a no-op for a release that already has an
+      # archive, so rerunning this job is safe.
+      - name: Dispatch archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECORDED: ${{ steps.targets.outputs.recorded }}
+          PREVIOUS: ${{ steps.targets.outputs.previous }}
+          V3: ${{ steps.targets.outputs.v3 }}
+          V4: ${{ steps.targets.outputs.v4 }}
+        run: |
+          if [[ "$RECORDED" != true ]]; then
+            echo "- Archived nothing: production failed before recording this snapshot. Re-run the failed jobs of this run to deploy it, which archives once it records" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ -z "$PREVIOUS" ]]; then
+            echo "- Archived nothing: no other snapshot was active before" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ -z "$V3$V4" ]]; then
+            echo "- Archived nothing: no channel this run considers changed its release" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          failed=0
+          for release in "$V3" "$V4"; do
+            [[ -n "$release" ]] || continue
+            args=(--ref main -f "snapshot=$PREVIOUS" -f "release=$release" -f if_absent=true)
+            retry="gh workflow run api-archive.yml ${args[*]}"
+            if gh workflow run api-archive.yml --repo "$GITHUB_REPOSITORY" "${args[@]}"; then
+              echo "- Started archiving \`$release\` from \`$PREVIOUS\`. If that run fails, fix it and run \`$retry\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              failed=1
+              echo "::error::Could not start archiving $release. Production is unaffected."
+              echo "- Could not start archiving \`$release\` from \`$PREVIOUS\`. Production is unaffected. Run \`$retry\`" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          exit "$failed"
+
+      - name: Report archive failure
+        if: failure() && steps.targets.outcome != 'success'
+        run: |
+          echo "::error::Could not resolve which API releases this run replaced. Production is unaffected."
+          echo "- Could not resolve archive targets. Production is unaffected. Re-run this job, or archive each replaced release: \`gh workflow run api-archive.yml --ref main -f snapshot=<previous snapshot tag> -f release=<release> -f if_absent=true\`" >> "$GITHUB_STEP_SUMMARY"

@@ -15,13 +15,20 @@ on:
         description: For repairs only, the exact JSON dataset ID currently serving this release
         type: string
         required: false
+      # Publish dispatches with if_absent, so a release that already has any
+      # archive is left alone. Manual runs keep the default and fail instead.
+      if_absent:
+        description: Succeed without publishing when the release already has an archive. Not with replace_dataset
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
-# Shares publish.yml's group, so archives and snapshots publish one at a time.
-# queue: max lets up to 100 runs wait, in the order they joined the queue;
-# see .github/actionlint.yaml.
+# Archives only read published snapshots and write R2, so they queue in their
+# own group and never hold up Publish or production. queue: max lets up to 100
+# runs wait, in the order they joined the queue; see .github/actionlint.yaml.
 concurrency:
-  group: publish-api-reference
+  group: api-archive
   cancel-in-progress: false
   queue: max
 jobs:
@@ -37,14 +44,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      # Fails on a malformed release or repair ID before the slow prepare step.
+      # Fails on a malformed release or repair ID, or a repair with if_absent,
+      # before the slow prepare step.
       - name: Validate inputs
         env:
+          IF_ABSENT: ${{ inputs.if_absent }}
           REPLACE_DATASET: ${{ inputs.replace_dataset }}
         run: |
           node --input-type=module -e '
             const { pattern } = await import("./packages/domain/src/ReleaseVersion.ts")
-            const { API_REFERENCE_RELEASE: release, REPLACE_DATASET: replace } = process.env
+            const { API_REFERENCE_RELEASE: release, IF_ABSENT: ifAbsent, REPLACE_DATASET: replace } = process.env
+            if (ifAbsent === "true" && replace) {
+              console.error("::error::if_absent and replace_dataset are mutually exclusive")
+              process.exit(1)
+            }
             if (!pattern.test(release ?? "")) {
               console.error("::error::release must be an exact Effect version")
               process.exit(1)
@@ -87,11 +100,15 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           API_REFERENCE_DATASET: ${{ steps.api.outputs.dataset }}
+          IF_ABSENT: ${{ inputs.if_absent }}
           REPLACE_DATASET: ${{ inputs.replace_dataset }}
         run: |
           args=()
           if [[ -n "$REPLACE_DATASET" ]]; then
             args+=(--replace-dataset "$REPLACE_DATASET")
+          fi
+          if [[ "$IF_ABSENT" == true ]]; then
+            args+=(--if-absent)
           fi
           vp exec api-reference publish-archive --data "$API_REFERENCE_OUTPUT" --release "$API_REFERENCE_RELEASE" \
             --store apps/web/.data/api-compiled --dataset "$API_REFERENCE_DATASET" "${args[@]}"

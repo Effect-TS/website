@@ -16,6 +16,7 @@ flowchart LR
   WD[manual dispatch] --> check & production & publish & archive["api-archive.yml<br/>historical JSON"]
   production -- "website_ref" --> check
   publish -- "website_ref, snapshot, base" --> production
+  publish -- "dispatch, if_absent" --> archive
   publish --> REL[(GitHub release<br/>api-reference-ID)]
   REL --> production & preview & archive
   production -- "record-active" --> MARK[(active marker)]
@@ -31,16 +32,17 @@ generator digest differs from the active snapshot's, whether or not the pull
 request touched the generator. Otherwise production and previews use the active
 snapshot.
 
-| Workflow          | Starts on                                          | Does                                                                                 |
-| ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `check.yml`       | pull request, manual dispatch, `production.yml`    | `vp run check`, `vp test` and `vp run lint:workflows`                                |
-| `preview.yml`     | `pull_request_target`                              | authorizes, deploys stage `pr-N` and destroys it when the PR closes                  |
-| `production.yml`  | push to main, manual dispatch, `publish.yml`       | gates on `check.yml`, plans, deploys `--stage prod`, records, syncs search           |
-| `publish.yml`     | `repository_dispatch` from Effect, manual dispatch | pins one live main commit, resolves and publishes a snapshot, calls `production.yml` |
-| `api-archive.yml` | manual dispatch on main                            | exports one snapshot as historical release JSON and publishes it to R2               |
+| Workflow          | Starts on                                          | Does                                                                                                               |
+| ----------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `check.yml`       | pull request, manual dispatch, `production.yml`    | `vp run check`, `vp test` and `vp run lint:workflows`                                                              |
+| `preview.yml`     | `pull_request_target`                              | authorizes, deploys stage `pr-N` and destroys it when the PR closes                                                |
+| `production.yml`  | push to main, manual dispatch, `publish.yml`       | gates on `check.yml`, plans, deploys `--stage prod`, records, syncs search                                         |
+| `publish.yml`     | `repository_dispatch` from Effect, manual dispatch | pins one live main commit, resolves and publishes a snapshot, calls `production.yml`, dispatches `api-archive.yml` |
+| `api-archive.yml` | manual dispatch on main, including from Publish    | exports one snapshot as historical release JSON and publishes it to R2                                             |
 
 Production and archive runs use the `Production` environment. Groups
-`production` and `publish-api-reference` queue up to 100 runs in order.
+`production`, `publish-api-reference` and `api-archive` queue up to 100 runs in
+order.
 
 ## Configure GitHub from a Mac
 
@@ -69,13 +71,15 @@ bucket-specific publishing credentials separately once it exists.
 ## Permissions and trust
 
 Every workflow sets top-level `permissions`. The invariant checker allows only
-four write grants.
+five write grants.
 
 - `publish.yml` `publish-snapshot` gets `contents: write` for the release
 - `preview.yml` `deploy` gets `pull-requests: write` for the PR comment
 - `production.yml` `deploy` gets `deployments: write` for the marker
 - `publish.yml` `deploy-production` gets `deployments: write` for the call,
   since a called workflow gets at most its caller's grants
+- `publish.yml` `dispatch-archive` gets `actions: write` to start
+  `api-archive.yml` with `github.token`
 
 `check.yml` reads contents and sees no secrets. `preview.yml` always runs
 main's copy. Its `deploy` job runs `runVerify` from the trusted checkout
@@ -127,7 +131,7 @@ gh workflow run production.yml --ref main -f api_reference_snapshot="$SNAPSHOT_T
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Before `record-active`                  | The marker is unchanged, but the website or R2 may already serve new files. Fix and rerun, or pin a snapshot                            |
 | In `record-active`                      | The write may have landed. Rerun the failed job, since recording is idempotent                                                          |
-| After `record-active`, in search sync   | Production serves the new snapshot. Run the search-only retry below                                                                     |
+| After `record-active`, in search sync   | Production serves the new snapshot. Run the search-only retry below. A Publish run still archives                                       |
 | Waited behind a newer main revision     | Run the command the log prints. A paired Publish reruns the whole Publish run                                                           |
 | Publish reports a base mismatch         | Run Publish again for the same Effect commit. Never pin a paired snapshot                                                               |
 | Pinned run uploaded R2 channels, failed | R2 is ahead of the marker. Rerun it, or pin the active snapshot                                                                         |
@@ -163,7 +167,8 @@ and skips the Astro cache. Setup can still save the pnpm store, and
 `api-archive.yml` takes a snapshot tag and the exact Effect release it
 contains. It checks out without persisted credentials and validates `release`
 against `@website/domain/ReleaseVersion` and `replace_dataset` against the
-dataset ID format before the slow prepare step. It then restores and compiles
+dataset ID format before the slow prepare step. It also refuses `if_absent`
+together with `replace_dataset`. It then restores and compiles
 the snapshot and runs
 
 1. `export-api-archive.ts`, which writes the release as plain JSON to a
@@ -186,6 +191,74 @@ To repair a published release, set `replace_dataset` to the archive dataset ID
 it serves now. Publishing refuses unless the release pointer still names that
 ID. See [JSON archives](../packages/api-reference/JSON-ARCHIVES.md).
 
+A manual run leaves `if_absent` off, so it fails when the release already
+serves a different dataset. With `if_absent`, any valid pointer, including one
+another run writes first, makes publishing a no-op. A malformed pointer still
+fails.
+
+### Automatic archives
+
+Publish's `dispatch-archive` job runs once `deploy-production` finishes,
+whether it succeeded or failed. Production can fail after it records the
+marker, for example in the search sync, and a failed reusable workflow passes
+no outputs on, so the marker decides. The job checks out the pinned website
+revision without persisted credentials and runs
+`api-reference snapshot archive-targets` with `deployments: read` and
+`contents: read`. The command
+
+1. requires the newest active marker to name exactly this run's snapshot and
+   website revision. After a failed production call that no marker records
+   at all, it prints `recorded=false` and nothing is archived, since
+   production never served this snapshot. Otherwise a mismatch fails the
+   command, so archives a recorded snapshot owes are never skipped silently
+2. takes the newest older marker that names a different snapshot as the one
+   production served before. Every marker down to it must be well formed. A
+   rerun that recorded the same snapshot again adds no change
+3. reads both published manifests and picks each channel whose revision or
+   release changed. A channel at the same revision is unchanged even when the
+   older manifest, published before releases were recorded, names no release.
+   A `repository_dispatch` considers only its event channel, a manual run both
+4. prints `recorded`, `previous`, `v3` and `v4`. Each release must be an exact
+   version of its channel and differ from the one production now serves
+
+A manual Publish that moves a channel back to an older Effect commit is a
+rollback, and the release it moves away from is archived like any other. That
+is on purpose. Readers who linked the newer release keep a page, under its
+archive URL, once production stops serving it.
+
+The job then starts `api-archive.yml` on `main` once per release with
+`if_absent=true`, using `github.token` with `actions: write`. Bash passes only
+those three validated outputs on and parses no JSON. The job sees no secret.
+The archive run gets the R2 credentials in its publish step alone.
+
+Archives queue in `api-archive`, apart from Publish and production, so they
+never delay a deploy or the search sync. A failed dispatch-archive job marks
+the Publish run failed, but production already serves the new snapshot. Its
+summary prints the retry command for each release. Re-running the job is
+safe, since `if_absent` makes a repeated archive a no-op. A failed archive run
+shows on its own, and its retry command is in the Publish summary. Never run
+`publish.yml` again to retry an archive.
+
+#### Recover archives
+
+| What happened                                       | What to do                                                                                                                                        |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Production failed in search sync                    | Archives were dispatched anyway. Run the search-only retry for search alone. It never archives and needs not to                                   |
+| Production failed before recording                  | Nothing was archived. Re-run the failed jobs of the Publish run. Once production records, `dispatch-archive` runs again and archives              |
+| Production failed, then you pinned it by hand       | `production.yml` never archives. Re-run `dispatch-archive` while the marker still names that snapshot and revision, or archive each release below |
+| `dispatch-archive` failed or could not start a run  | Re-run the job, or run the retry command in its summary                                                                                           |
+| An `api-archive.yml` run failed                     | Fix the cause and run the retry command from the Publish summary. `if_absent` keeps a release another run archived meanwhile                      |
+| Another deployment recorded a marker before archive | `archive-targets` fails, since the newest marker no longer names this run. Archive each replaced release by hand                                  |
+
+To archive by hand, take the snapshot production served before from
+`gh api 'repos/OWNER/REPO/deployments?task=api-reference-active&environment=Production'`, read
+each changed channel's release from its `manifest.json`, and run
+
+```sh
+gh workflow run api-archive.yml --ref main \
+  -f snapshot="$PREVIOUS" -f release="$RELEASE" -f if_absent=true
+```
+
 Run the browser check locally against an export. It needs Chromium from
 `vp exec playwright install --only-shell chromium`. The OS picks a free port
 for the dev server.
@@ -198,8 +271,9 @@ API_REFERENCE_OUTPUT=/absolute/export/dir API_REFERENCE_RELEASE=4.2.0 \
 ## Summaries and caches
 
 Step summaries in `$GITHUB_STEP_SUMMARY` cover only `prepare-api` compile stats
-and preview source decisions, plus production `deploy` mode, snapshot tag and
-search-only retry commands. Archive and Publish add no workflow summaries. Each
+and preview source decisions, production `deploy` mode, snapshot tag and
+search-only retry commands, and the archives Publish started with their retry
+commands. `api-archive.yml` adds none. Each
 line prints only validated tags, SHAs, numbers or fixed text, showing an
 unexpected tag as `invalid`.
 

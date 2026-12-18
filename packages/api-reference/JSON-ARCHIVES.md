@@ -19,13 +19,25 @@ flowchart LR
 
 ## Publish a release
 
-**Archives are permanent.** Check the export locally first, then run
+Publish archives replaced releases on its own. Once production records a new
+snapshot, Publish dispatches this workflow with `if_absent=true` for each
+release the previous active snapshot served on a channel the run changed. A
+release that already has an archive is left alone. That also happens when
+production fails after recording, for example in the search sync. See
+[Automatic archives](../../.github/WORKFLOWS.md#automatic-archives), and
+[Recover archives](../../.github/WORKFLOWS.md#recover-archives) when one is
+missing.
+
+**Archives are permanent.** To archive by hand, check the export locally first,
+then run
 [Publish historical API reference](../../.github/workflows/api-archive.yml)
 on `main` with these inputs
 
 - `snapshot` is a published snapshot tag
 - `release` is the exact version of the core `effect` package in it
 - `replace_dataset` stays blank for a normal publication
+- `if_absent` stays off, so a release that already serves another dataset
+  fails the run
 
 The workflow fails before restoring anything if `release` does not match the
 version grammar in `@website/domain/ReleaseVersion` or `replace_dataset` is
@@ -85,10 +97,10 @@ checks. It then uploads with
 ```sh
 vp exec api-reference publish-archive --data <plain export> --release <semver> \
   --store <compiled store> --dataset <compiled dataset digest> \
-  [--replace-dataset <archive dataset ID the pointer names now>]
+  [--replace-dataset <archive dataset ID the pointer names now> | --if-absent]
 ```
 
-and prints the archive dataset ID. `prepare-api` uses the workflow's
+and prints the archive dataset ID the release serves. `prepare-api` uses the workflow's
 `github.token` to download the snapshot release. Only the publish step gets
 the R2 credentials, and `.github/scripts/check-workflow-invariants.mjs`
 enforces that.
@@ -103,6 +115,9 @@ replaced only through an ETag match. That makes a rerun safe
 - If the release already names this dataset, the run succeeds without writing
 - If a run failed before the pointer, rerun it as is
 - If the release names another dataset, the run fails unless `replace_dataset` names it
+- With `--if-absent`, any valid pointer leaves the release as it is, also when
+  another run writes one first. A malformed pointer still fails. It cannot be
+  combined with `--replace-dataset`
 
 ## Code
 
@@ -111,6 +126,9 @@ replaced only through an ETag match. That makes a rerun safe
 - [`ArchivePublish.ts`](./src/ArchivePublish.ts) verifies an export and
   publishes it
 - `publish-archive` in [`cli.ts`](./src/cli.ts) wires it to R2 and GitHub
+- `snapshot archive-targets` in [`cli.ts`](./src/cli.ts) and
+  `archiveTargets` in [`Snapshot.ts`](./src/Snapshot.ts) pick the releases
+  Publish archives
 
 ## Repair a release
 

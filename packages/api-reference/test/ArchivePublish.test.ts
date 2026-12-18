@@ -182,7 +182,7 @@ const setup = Effect.fnUntraced(function* () {
     }),
   )
   const publisher = yield* ArchivePublisher.pipe(Effect.provide(layerArchive))
-  const publish = (data: string, replaceDataset?: string) =>
+  const publish = (data: string, replaceDataset?: string, ifAbsent?: boolean) =>
     publisher
       .publishArchive({
         data,
@@ -190,6 +190,7 @@ const setup = Effect.fnUntraced(function* () {
         store: storeDir,
         dataset: datasetId,
         replaceDataset,
+        ifAbsent,
       })
       .pipe(
         Effect.provideService(ObjectStore, r2.service),
@@ -410,6 +411,64 @@ layer(NodeServices.layer)("ArchivePublish", (it) => {
       assert.include(pointer, t.second.id)
       // Replaying the repair keeps the repaired pointer.
       assert.equal(yield* t.publish(t.b, t.first.id), t.second.id)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect("keeps any valid existing pointer with ifAbsent", () =>
+    Effect.gen(function* () {
+      const t = yield* setup()
+      const options = yield* Effect.flip(t.publish(t.a, t.first.id, true))
+      assert.equal(options._tag, "InvalidOptions")
+      assert.equal(t.r2.objects.size, 0)
+
+      // Publishes when the release has no pointer.
+      assert.equal(yield* t.publish(t.a, undefined, true), t.first.id)
+      const published = t.r2.objects.get(pointerKey)!
+
+      // A different dataset leaves the pointer and uploads nothing.
+      const writes: Array<string> = []
+      t.r2.hooks.beforePut = (key) => Effect.sync(() => void writes.push(key))
+      assert.equal(yield* t.publish(t.b, undefined, true), t.first.id)
+      assert.deepEqual(writes, [])
+      assert.strictEqual(t.r2.objects.get(pointerKey), published)
+
+      // A malformed pointer still fails.
+      t.r2.set(pointerKey, encode("{"))
+      assert.equal(
+        (yield* Effect.flip(t.publish(t.b, undefined, true)))._tag,
+        "SchemaError",
+      )
+
+      // Losing the pointer race to any valid pointer is a no-op.
+      const raced = yield* setup()
+      raced.r2.hooks.beforePut = (key) =>
+        key === pointerKey && !raced.r2.objects.has(pointerKey)
+          ? Effect.sync(() =>
+              raced.r2.set(
+                key,
+                encode(JSON.stringify({ format: 1, dataset: raced.second.id })),
+              ),
+            )
+          : Effect.void
+      assert.equal(
+        yield* raced.publish(raced.a, undefined, true),
+        raced.second.id,
+      )
+      assert.include(
+        text(raced.r2.objects.get(pointerKey)!.bytes),
+        raced.second.id,
+      )
+
+      // A malformed pointer written during the race fails too.
+      const broken = yield* setup()
+      broken.r2.hooks.beforePut = (key) =>
+        key === pointerKey && !broken.r2.objects.has(pointerKey)
+          ? Effect.sync(() => broken.r2.set(key, encode("{")))
+          : Effect.void
+      assert.equal(
+        (yield* Effect.flip(broken.publish(broken.a, undefined, true)))._tag,
+        "SchemaError",
+      )
     }).pipe(Effect.scoped),
   )
 

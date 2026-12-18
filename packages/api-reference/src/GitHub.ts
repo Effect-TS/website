@@ -6,6 +6,7 @@ import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Process from "./Process.ts"
 
@@ -31,6 +32,25 @@ export class GitHub extends Context.Service<
     readonly activeSnapshot: (
       repository: string,
     ) => Effect.Effect<ActiveSnapshot | undefined, GitHubError>
+
+    /**
+     * Read the newest active snapshot marker and the newest older marker that
+     * names a different snapshot, which production served before it. Every
+     * marker from the newest down to that one must be well formed. Return
+     * undefined only when no marker exists.
+     */
+    readonly activeSnapshotChange: (
+      repository: string,
+    ) => Effect.Effect<ActiveSnapshotChange | undefined, GitHubError>
+
+    /**
+     * Whether any well-formed marker, newest or older, names this snapshot at
+     * this website revision. Malformed markers are skipped.
+     */
+    readonly hasActiveMarker: (
+      repository: string,
+      active: ActiveSnapshot,
+    ) => Effect.Effect<boolean, GitHubError>
 
     /** Record the snapshot a verified production deployment serves and verify the created marker. */
     readonly recordActiveSnapshot: (
@@ -154,9 +174,8 @@ export class GitHub extends Context.Service<
       },
     )
 
-    const activeSnapshot = Effect.fn("GitHub.activeSnapshot")(function* (
-      repository: string,
-    ) {
+    /** Every marker, newest first, still undecoded. */
+    const listMarkers = Effect.fnUntraced(function* (repository: string) {
       const output = yield* mapError(
         process.run("gh", [
           "api",
@@ -166,36 +185,82 @@ export class GitHub extends Context.Service<
         ]),
         `Unable to read the active API reference snapshot for ${repository}`,
       )
-      const invalid = (cause: unknown) =>
-        new GitHubError({
-          message: `GitHub returned an invalid active API reference snapshot marker for ${repository}`,
-          cause,
-        })
       // Deployment IDs increase, so the newest marker does not depend on the
       // order GitHub lists them in, which it does not document. Every page is
-      // read; only the newest marker must be well formed.
+      // read; only the markers a caller uses must be well formed.
       const deployments = (yield* decodeDeploymentPages(output).pipe(
-        Effect.mapError(invalid),
+        Effect.mapError(invalidMarker(repository)),
       )).flat()
-      const newest = deployments.reduce<
-        (typeof deployments)[number] | undefined
-      >(
-        (newest, deployment) =>
-          newest === undefined || deployment.id > newest.id
-            ? deployment
-            : newest,
-        undefined,
+      return deployments.toSorted((left, right) => right.id - left.id)
+    })
+
+    const invalidMarker = (repository: string) => (cause: unknown) =>
+      new GitHubError({
+        message: `GitHub returned an invalid active API reference snapshot marker for ${repository}`,
+        cause,
+      })
+
+    const toActive = Effect.fnUntraced(function* (
+      repository: string,
+      deployment: unknown,
+    ) {
+      const marker = yield* decodeMarker(deployment).pipe(
+        Effect.mapError(invalidMarker(repository)),
       )
-      if (newest === undefined) {
-        return undefined
-      }
-      const marker = yield* decodeMarker(newest).pipe(Effect.mapError(invalid))
       if (marker.sha !== marker.payload.websiteRevision) {
         return yield* new GitHubError({
           message: `Active API reference snapshot marker ${String(marker.id)} does not match its website revision`,
         })
       }
-      return { tag: marker.payload.tag, websiteRevision: marker.sha }
+      return {
+        tag: marker.payload.tag,
+        websiteRevision: marker.sha,
+      } satisfies ActiveSnapshot
+    })
+
+    const activeSnapshot = Effect.fn("GitHub.activeSnapshot")(function* (
+      repository: string,
+    ) {
+      const [newest] = yield* listMarkers(repository)
+      return newest === undefined
+        ? undefined
+        : yield* toActive(repository, newest)
+    })
+
+    const activeSnapshotChange = Effect.fn("GitHub.activeSnapshotChange")(
+      function* (repository: string) {
+        const [newest, ...older] = yield* listMarkers(repository)
+        if (newest === undefined) {
+          return undefined
+        }
+        const current = yield* toActive(repository, newest)
+        // A rerun that records the same snapshot again adds a marker but
+        // changes nothing production serves, so it is skipped.
+        for (const deployment of older) {
+          const marker = yield* toActive(repository, deployment)
+          if (marker.tag !== current.tag) {
+            return { current, previous: marker } satisfies ActiveSnapshotChange
+          }
+        }
+        return { current, previous: undefined } satisfies ActiveSnapshotChange
+      },
+    )
+
+    const hasActiveMarker = Effect.fn("GitHub.hasActiveMarker")(function* (
+      repository: string,
+      active: ActiveSnapshot,
+    ) {
+      for (const deployment of yield* listMarkers(repository)) {
+        const marker = yield* Effect.option(toActive(repository, deployment))
+        if (
+          Option.isSome(marker) &&
+          marker.value.tag === active.tag &&
+          marker.value.websiteRevision === active.websiteRevision
+        ) {
+          return true
+        }
+      }
+      return false
     })
 
     const recordActiveSnapshot = Effect.fn("GitHub.recordActiveSnapshot")(
@@ -414,6 +479,8 @@ export class GitHub extends Context.Service<
 
     return {
       activeSnapshot,
+      activeSnapshotChange,
+      hasActiveMarker,
       deleteRelease,
       downloadAssets,
       latestPublishedSnapshot,
@@ -438,6 +505,12 @@ export const ActiveEnvironment = "Production"
 export interface ActiveSnapshot {
   readonly tag: string
   readonly websiteRevision: Snapshot.GitRevision
+}
+
+export interface ActiveSnapshotChange {
+  readonly current: ActiveSnapshot
+  /** Undefined when every marker names the current snapshot. */
+  readonly previous: ActiveSnapshot | undefined
 }
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
