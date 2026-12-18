@@ -1,0 +1,114 @@
+---
+pagefind: false
+title: This Week in Effect - 149
+excerpt: "Effect Days talks hit YouTube 🎥, starting with Scaling Warp on Effect. Faster Schema construction, custom services in CLI flags, plus EffectOS and Adeptus."
+date: 2026-12-21
+authors:
+  - davide_scognamiglio
+  - mirela_prifti
+tags:
+  - this-week-in-effect
+---
+
+import { YouTube } from "@astro-community/astro-embed-youtube"
+import Tweet from "astro-tweet"
+import TwitchPlayerNonInteractive from "@/components/TwitchPlayerNonInteractive.astro"
+
+Hi Effecters! Welcome back to This Week in Effect, your weekly roundup of news from the Effect community and ecosystem.
+
+**Recent major announcements:**
+
+- [Effect v4 Stable Release](https://effect.website/blog/releases/effect/40) 🚀
+- [Effect UI Release](https://ui.effect.website/)🔥
+- [Effect Days 2026](https://www.effect.website/effect-days) ✨
+
+## Technology
+
+### Effect v4 updates.
+
+A quieter week on `main`, with faster schema construction, more flexibility for CLI commands and RPC servers, and a few type-level changes to keep an eye on. Here are the most notable changes.
+
+- **Additions**: CLI flags, arguments and validation can now use custom services, inferred when the command runs. `RpcServer.layerHandlersHttp` was added for handlers that read the request, route context and parsed search params, and `RpcServer.toHttpEffect` and `RpcServer.toHttpEffectWebsocket` accept a `concurrency` option to limit running handlers. Also added `Predicate.isIterator`, a data-last form of `KeyValueStore.toSchemaStore`, and `Error.cause` on `RpcClientError` so `Cause.pretty` shows the underlying failure.
+
+- **Behavior changes**: `Command.Environment` now matches `Prompt.Environment`, so a type annotation on the result of `Command.run` needs to include `Stdio.Stdio` for reading arguments, and `ChildProcessSpawner` only when the code uses it. `RpcGroup.toLayer` and `toHandlers` no longer fail with "Type instantiation is excessively deep" on groups with hundreds of RPCs, but for a generic group `RpcGroup.HandlerServices` results are no longer assignable to `RpcGroup.HandlersServices`, so wrappers that build a layer from `toLayerHandler` calls need to declare their requirements per handler. `Formatter.format` now preserves the minus sign in `-0`.
+
+- **Performance**: Schemas built with `Schema.Struct`, `Schema.Union` and related constructors take less time to create and retain less memory, and schemas using `Schema.Record`, `Schema.isBetween` or optional and mutable keys are cheaper to construct. Built-in schemas such as `Schema.File` now recognize global constructors installed after `Schema` is imported, and `Function.pipe` has its own loop to avoid a Bun 1.4.5 miscompile.
+
+- **Effect UI**: Router navigation accepts `scroll: false` and links, GET forms and their containers accept `data-scroll` to preserve the current scroll position, and scroll positions are restored between history entries with identical URLs. `BrowserRouter`'s link intent delay is configurable, `onPropsChange` is called when an instance adopts state saved under other props, and UI kit components such as `Progress` work with a strict style CSP. Also fixed submenu `Picked` events being delivered after ancestor menus close, and a UI mount removed by a render its own start causes throwing.
+
+- **Fixes**: `PgClient` and `PgConnection` now fail active statements immediately and close the connection when PostgreSQL reports `FATAL` or `PANIC`. `@effect/vitest` reports every failure of an Effect test to Vitest, including finalizer failures after a timeout, `Cause.prettyErrors` keeps the first Safari stack frame, and non-Blob `FileLike` responses are streamed on Bun and Deno. Also fixed the `Array.chop` data-last result type, `Sharding` teardowns being tracked globally instead of per instance, and temporary stack trace limits not being restored when capture throws.
+
+You can follow the full changelog in the [effect repository](https://github.com/Effect-TS/effect/commits/main).
+
+## Effect Days Content Update
+
+We started rolling out **Effect Days talks and workshops** on our YouTube channel, kicking off with **Scaling Warp on Effect** by [Adam Rankin](https://x.com/rankintweets).
+
+<YouTube
+  id="https://www.youtube.com/embed/Zk8ceP_1vUY?si=jN4ZhRNDmGrEPuDo"
+  title="Scaling Warp on Effect | Adam Rankin (Effect Days 2026)"
+/>
+
+## Community Highlights
+
+- We’re still riding the wave of excitement from Effect Days all through this week!
+
+<Tweet id="2133213627738124553" />
+
+<Tweet id="2133410235998261502" />
+
+<Tweet id="2133617473215955448" />
+
+- ✅
+
+<Tweet id="2133160530454180161" />
+
+- **I Miss Writing Code**, **I Replaced p-retry With Effect v4** & **I Replaced Axios With Effect v4** by Lucas Barake.
+
+<YouTube
+  id="https://www.youtube.com/embed/nOQYSak_4HA?si=VaGXm8240BsUla-Y"
+  title="I Miss Writing Code"
+/>
+
+<YouTube
+  id="https://www.youtube.com/embed/Kb73OC6omIA?si=LTLuIYPFSN9IkcNL"
+  title="I Replaced p-retry With Effect v4"
+/>
+
+<YouTube
+  id="https://www.youtube.com/embed/UfLe77hKFK0?si=txi3ezxowdXlBYmA"
+  title="I Replaced Axios With Effect v4"
+/>
+
+- [EffectOS](https://davidnussio.github.io/effect-os/): an experimental Linux system whose first process is a TypeScript program written with Effect, and you can boot it in your browser. 🐧
+
+- [Adeptus](https://github.com/adeptus-org/adeptus): a full-stack TypeScript framework for websites and web apps, built with Effect and Vite, where each page declares its URL, typed data loader and HTML view in one place. 🧱
+
+## Community Events
+
+Effect Office Hours 🔥 every Wednesday at 10:00 AM ET / 16:00 CET on our [YouTube channel](https://www.youtube.com/@effect-ts).
+
+Visit our [Effect Community Events calendar](https://luma.com/effect-community) and subscribe for updates on upcoming Effect events.
+
+## Cause & Effect Podcast
+
+Don't forget to listen to our **Cause & Effect** podcast hosted by Johannes Schickling and available on [YouTube](https://www.youtube.com/@effect-ts), [X(Twitter)](https://x.com/EffectTS_/status/2085682364315783506), and audio platforms like [Spotify](https://open.spotify.com/episode/12L2neeIte6LUYQpzTh9n6) and [Apple Podcast](https://podcasts.apple.com/us/podcast/software-engineering-in-the-age-of-ai-10/id1781879869?i=1000780438320).
+
+John A. De Goes, the creator of [ZIO](https://zio.dev/), as well as CEO of [Ziverge](https://www.ziverge.com/) and [Golem Cloud](https://golem.cloud/), joins Johannes Schickling and Michael Arnaldi to discuss how AI is reshaping software engineering, what developers should still learn, and why Effect’s primitives are especially valuable for coding agents.
+
+<YouTube
+  id="https://www.youtube.com/embed/irmz5X3c7Do?si=qhdWaobFA3fPWyrX"
+  title="Software Engineering in the Age of AI || John De Goes || Cause & Effect 10"
+/>
+
+## Effect Adoption Partner
+
+We’re thrilled to announce Ziverge as the first Effect Adoption Partner!
+
+<Tweet id="2082073993096417680" />
+
+## New to Effect?
+
+Effect is a TypeScript library for building reliable applications, with built-in concurrency, cancellation, and safe resource management. Explore the [documentation](/docs/getting-started/introduction/) and [installation](/docs/getting-started/installation/) guide below to get started.
+
+_Effect Community Team_
