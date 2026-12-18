@@ -142,5 +142,131 @@ void describe("check-workflow-invariants", () => {
     reject(/archive R2 credentials/, ({ arch }) => {
       arch.jobs.archive.env.R2 = "${{ secrets.R2_SECRET_ACCESS_KEY }}"
     })
+    // Automatic archives after Publish.
+    reject(/needs api-archive queue/, ({ arch }) => {
+      arch.concurrency.group = "publish-api-reference"
+    })
+    reject(/must queue/, ({ arch }) => delete arch.concurrency.queue)
+    reject(/workflow_dispatch only/, ({ arch }) => {
+      arch.on.workflow_call = { inputs: {} }
+    })
+    reject(/if_absent must default to false/, ({ arch }) => {
+      arch.on.workflow_dispatch.inputs.if_absent.default = true
+    })
+    reject(/archive ignores if_absent/, ({ arch }) => {
+      const step = by(arch.jobs.archive.steps, "publish-archive")
+      step.run = step.run.replace("--if-absent", "")
+    })
+    reject(/grants actions: write/, ({ prod }) => {
+      prod.jobs.deploy.permissions.actions = "write"
+    })
+    reject(/must follow a finished deploy-production/, ({ pub }) => {
+      pub.jobs["dispatch-archive"].if = "always()"
+    })
+    reject(/must follow a finished deploy-production/, ({ pub }) => {
+      pub.jobs["dispatch-archive"].needs = ["resolve-snapshot"]
+    })
+    reject(/needs exactly actions: write/, ({ pub }) => {
+      pub.jobs["dispatch-archive"].permissions["deployments"] = "none"
+    })
+    reject(/needs exactly actions: write/, ({ pub }) => {
+      pub.jobs["dispatch-archive"].permissions.packages = "read"
+    })
+    reject(/needs exactly actions: write/, ({ pub }) => {
+      pub.jobs["dispatch-archive"].permissions = "read-all"
+    })
+    reject(/grants contents: write/, ({ pub }) => {
+      pub.jobs["dispatch-archive"].permissions.contents = "write"
+    })
+    reject(/checkout must pin/, ({ pub }) => {
+      by(pub.jobs["dispatch-archive"].steps, "checkout@").with.ref = "main"
+    })
+    reject(/checkout must pin/, ({ pub }) => {
+      delete by(pub.jobs["dispatch-archive"].steps, "checkout@").with[
+        "persist-credentials"
+      ]
+    })
+    reject(/no secrets/, ({ pub }) => {
+      by(pub.jobs["dispatch-archive"].steps, "targets").env.R2 =
+        "${{ secrets.R2_ACCESS_KEY_ID }}"
+    })
+    reject(/no secrets/, ({ pub }) => {
+      pub.jobs["dispatch-archive"].secrets = "inherit"
+    })
+    reject(/no secrets/, ({ pub }) => {
+      pub.jobs["dispatch-archive"].uses = "./.github/workflows/api-archive.yml"
+    })
+    reject(/archive-targets must get the production result/, ({ pub }) => {
+      const step = by(pub.jobs["dispatch-archive"].steps, "targets")
+      step.run = step.run.replace(/\s*\\\n\s*--production-result "\$\w+"/, "")
+    })
+    reject(/archive-targets must get the production result/, ({ pub }) => {
+      const step = by(pub.jobs["dispatch-archive"].steps, "targets")
+      for (const k of Object.keys(step.env)) {
+        if (step.env[k].includes("deploy-production.result")) {
+          step.env[k] = "success"
+        }
+      }
+    })
+    reject(/must dispatch archive-targets results/, ({ pub }) => {
+      const step = by(pub.jobs["dispatch-archive"].steps, "workflow run")
+      step.env.EXTRA = "${{ github.event.client_payload.release }}"
+    })
+    reject(/must dispatch archive-targets results/, ({ pub }) => {
+      const step = by(pub.jobs["dispatch-archive"].steps, "workflow run")
+      step.run += '\ngh workflow run api-archive.yml -f release="$V3"\n'
+    })
+    reject(/must dispatch archive-targets results/, ({ pub }) => {
+      const step = by(pub.jobs["dispatch-archive"].steps, "workflow run")
+      step.run = step.run.replace("if_absent=true", "if_absent=false")
+    })
+    reject(/must dispatch archive-targets results/, ({ pub }) => {
+      const step = by(pub.jobs["dispatch-archive"].steps, "workflow run")
+      step.run += '\neval "$retry"\n'
+    })
+    reject(/must dispatch archive-targets results/, ({ pub }) => {
+      const step = by(pub.jobs["dispatch-archive"].steps, "workflow run")
+      step.run += '\necho "$(gh workflow run api-archive.yml)"\n'
+    })
+    reject(
+      /must dispatch archive-targets results with if_absent/,
+      ({ pub }) => {
+        const step = by(pub.jobs["dispatch-archive"].steps, "workflow run")
+        step.run = step.run.replace("-f if_absent=true", "")
+      },
+    )
+    reject(/parses JSON/, ({ pub }) => {
+      by(pub.jobs["dispatch-archive"].steps, "workflow run").run +=
+        "\ngh api repos/x/releases | jq .\n"
+    })
+  })
+
+  void test("accepts dispatch-archive steps whatever their variable names", () => {
+    const repo = structuredClone(real)
+    const job = repo.workflows["publish.yml"].jobs["dispatch-archive"]
+    // Permissions in another order are the same grants.
+    job.permissions = Object.fromEntries(
+      Object.entries(job.permissions).reverse(),
+    )
+    const step = by(job.steps, "workflow run")
+    const renames = Object.fromEntries(
+      Object.keys(step.env).map((k) => [k, `ARCHIVE_${k}`]),
+    )
+    step.env = Object.fromEntries(
+      Object.entries(step.env).map(([k, v]) => [renames[k], v]),
+    )
+    for (const [from, to] of Object.entries(renames)) {
+      step.run = step.run.replaceAll(`$${from}`, `$${to}`)
+    }
+    step.run = step.run
+      .replaceAll("args", "dispatch_args")
+      .replaceAll("retry", "again")
+    const targets = by(job.steps, "targets")
+    for (const k of Object.keys(targets.env)) {
+      targets.env[`RUN_${k}`] = targets.env[k]
+      delete targets.env[k]
+      targets.run = targets.run.replaceAll(`"$${k}"`, `"$RUN_${k}"`)
+    }
+    assert.deepEqual(checkWorkflows(repo), [])
   })
 })

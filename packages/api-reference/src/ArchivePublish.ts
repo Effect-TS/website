@@ -29,6 +29,13 @@ export interface PublishArchiveOptions {
   readonly dataset: string
   /** Archive dataset ID the release pointer must still name to be replaced. */
   readonly replaceDataset?: string | undefined
+  /**
+   * Publish only when the release has no pointer yet. Any valid existing
+   * pointer, including one a concurrent publisher writes first, makes this a
+   * no-op that returns the dataset it names. A malformed pointer still fails.
+   * Not allowed with `replaceDataset`.
+   */
+  readonly ifAbsent?: boolean | undefined
 }
 
 export class ArchivePublisher extends Context.Service<
@@ -43,7 +50,8 @@ export class ArchivePublisher extends Context.Service<
      * Every object key contains the archive dataset ID, so uploads are
      * create-only and an existing object must decompress to the same bytes.
      * Publishing the same dataset again is a no-op. Replacing a release that
-     * already has a pointer requires the dataset ID it currently names.
+     * already has a pointer requires the dataset ID it currently names. With
+     * `ifAbsent`, any valid existing pointer is kept and its dataset returned.
      */
     readonly publishArchive: (
       options: PublishArchiveOptions,
@@ -60,6 +68,14 @@ export class InvalidArchive extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InvalidArchive", {
   path: Schema.String,
+  message: Schema.String,
+}) {}
+
+/** Options that cannot be combined. */
+export class InvalidOptions extends Schema.TaggedError<
+  InvalidOptions,
+  { readonly brand: unique symbol }
+>()("InvalidOptions", {
   message: Schema.String,
 }) {}
 
@@ -83,6 +99,7 @@ export class PointerConflict extends Schema.TaggedError<
 }) {}
 
 export type PublishArchiveError =
+  | InvalidOptions
   | InvalidArchive
   | ArchiveExists
   | PointerConflict
@@ -252,6 +269,12 @@ const makeArchivePublisher = Effect.gen(function* () {
     function* (options: PublishArchiveOptions) {
       const store = yield* ObjectStore.ObjectStore
       const github = yield* GitHub.GitHub
+      const ifAbsent = options.ifAbsent === true
+      if (ifAbsent && options.replaceDataset !== undefined) {
+        return yield* new InvalidOptions({
+          message: "ifAbsent and replaceDataset are mutually exclusive",
+        })
+      }
       const release = yield* decodeRelease(options.release)
       const replaceDataset =
         options.replaceDataset === undefined
@@ -392,6 +415,10 @@ const makeArchivePublisher = Effect.gen(function* () {
         if (isPublished(pointer, archiveDataset)) {
           return archiveDataset
         }
+        // An automatic run keeps whatever an earlier publication wrote.
+        if (ifAbsent) {
+          return pointer.dataset
+        }
         if (replaceDataset === undefined) {
           return yield* new ArchiveExists({ release, dataset: pointer.dataset })
         }
@@ -469,6 +496,9 @@ const makeArchivePublisher = Effect.gen(function* () {
       if (!written) {
         // A concurrent publisher of the same dataset reached the same state.
         const raced = yield* readPointer(store, pointerKey)
+        if (ifAbsent && Option.isSome(raced)) {
+          return raced.value.pointer.dataset
+        }
         if (
           Option.isNone(raced) ||
           !isPublished(raced.value.pointer, archiveDataset)

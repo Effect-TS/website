@@ -74,14 +74,27 @@ export function writeDataset(
 }
 
 /** A published snapshot manifest, as a release would carry it. */
-export const publishedManifest = (snapshotId: string, v3Revision: string) =>
+export const publishedManifest = (
+  snapshotId: string,
+  v3Revision: string,
+  options: {
+    readonly v4?: string
+    readonly releases?: {
+      readonly v3?: string | undefined
+      readonly v4?: string | undefined
+    }
+  } = {},
+) =>
   JSON.stringify({
     schemaVersion: 1,
     snapshotId,
     generatedAt: "2026-08-21T00:00:00.000Z",
     websiteRevision,
     generator,
-    channels: { v3: { revision: v3Revision }, v4: { revision: v4 } },
+    channels: {
+      v3: { revision: v3Revision, release: options.releases?.v3 },
+      v4: { revision: options.v4 ?? v4, release: options.releases?.v4 },
+    },
   })
 
 /** Parse `key=value` step outputs. */

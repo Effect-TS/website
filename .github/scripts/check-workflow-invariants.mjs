@@ -10,13 +10,14 @@ const PREF = "inputs.website_ref || github.sha"
 const WF_SHA = "github.workflow_sha"
 const PR_SHA = "github.event.pull_request.head.sha"
 const PROD_WF = "./.github/workflows/production.yml"
-const QUEUED = new Set(["production", "publish-api-reference"])
+const QUEUED = new Set(["production", "publish-api-reference", "api-archive"])
 const LOCAL = ["./.github/actions/setup", "./.github/actions/prepare-api"]
 const WRITE_ALLOW = new Set([
   "publish.yml publish-snapshot contents",
   "preview.yml deploy pull-requests",
   "production.yml deploy deployments",
   "publish.yml deploy-production deployments",
+  "publish.yml dispatch-archive actions",
 ])
 const SETUP_PM =
   "env.NSC_CONTAINER_REGISTRY == '' && github.event_name != 'pull_request_target'"
@@ -24,6 +25,13 @@ const PREPARE_SAVE_IF =
   "github.event_name != 'pull_request_target' && (inputs.mode == 'production' || inputs.mode == 'archive') && steps.restore.outputs.restored == 'true' && steps.compile.outcome == 'success' && steps.compiled.outputs.cache-hit != 'true'"
 const PUBLISH_DEPLOY_IF =
   "!cancelled() && needs.resolve-snapshot.result == 'success' && (needs.publish-snapshot.result == 'success' || (needs.publish-snapshot.result == 'skipped' && needs.resolve-snapshot.outputs.published == 'true'))"
+// Production can fail after recording the marker, and a failed reusable
+// workflow passes no outputs on, so archive-targets decides from the marker.
+const PUBLISH_ARCHIVE_IF =
+  "!cancelled() && needs.resolve-snapshot.result == 'success' && (needs.deploy-production.result == 'success' || needs.deploy-production.result == 'failure')"
+const PROD_RESULT = "needs.deploy-production.result"
+const PIN = "needs.resolve-snapshot.outputs.website_revision"
+const TARGETS_RE = /api-reference\s+snapshot\s+archive-targets\b/
 const DEPLOY_RE = /deploy --stage prod\b|"?--stage"?\s+"?prod\b/
 const RECORD_RE = /api-reference\s+snapshot\s+record-active\b/
 const SYNC_RE = /mixedbread\s+sync\b/
@@ -46,6 +54,20 @@ const hasCoe = (x) => x?.["continue-on-error"] !== undefined
 const needs = (j) => (j?.needs ? [j.needs].flat().map(String) : [])
 const isProd = (j) => (j?.environment?.name ?? j?.environment) === "Production"
 const idxOf = (steps, re) => steps.findIndex((s) => re.test(s?.run ?? ""))
+// Same keys with the same values, in any order.
+const sameEntries = (actual, expected) =>
+  typeof actual === "object" &&
+  actual !== null &&
+  !Array.isArray(actual) &&
+  Object.keys(actual).length === Object.keys(expected).length &&
+  Object.entries(expected).every(([k, v]) => actual[k] === v)
+// A run script without quoted text that runs nothing, so a command named only
+// in an echo or a retry string is not counted as running.
+const commandsOf = (run) =>
+  String(run ?? "")
+    .replace(/^\s*#.*$/gm, "")
+    .replace(/"(?:[^"\\`$]|\\.|\$(?!\())*"/g, '""')
+    .replace(/'[^']*'/g, "''")
 const onOf = (wf) =>
   new Set(
     Array.isArray(wf?.on)
@@ -308,13 +330,107 @@ export function checkWorkflows({ workflows, actions }) {
     pDep?.uses === PROD_WF &&
     expr(pDep?.if) === PUBLISH_DEPLOY_IF
   p(depOk, "deploy-production condition or target invalid")
+  // Archives start only after the production call finished, from the pinned
+  // commit, with the token alone. WRITE_ALLOW keeps actions: write, which
+  // dispatching needs, to this job. archive-targets checks the marker and
+  // decides; bash only passes its validated outputs on.
+  const pArch = pub?.jobs?.["dispatch-archive"]
+  const pa = at("publish.yml dispatch-archive")
+  const paSteps = pArch?.steps ?? []
+  const paRuns = paSteps.map((x) => x?.run ?? "").join("\n")
+  pa(
+    needs(pArch).includes("deploy-production") &&
+      needs(pArch).includes("resolve-snapshot") &&
+      expr(pArch?.if) === PUBLISH_ARCHIVE_IF,
+    "must follow a finished deploy-production",
+  )
+  pa(
+    sameEntries(pArch?.permissions, {
+      actions: "write",
+      contents: "read",
+      deployments: "read",
+    }),
+    "needs exactly actions: write, contents: read, deployments: read",
+  )
+  const paCos = paSteps.filter(isCo)
+  pa(
+    paCos.length > 0 && paCos.every((x) => noCreds(x) && refOf(x) === PIN),
+    "checkout must pin website_revision without credentials",
+  )
+  const secretsIn = (v) =>
+    (JSON.stringify(v ?? {}).match(/secrets\.\w+/g) ?? []).filter(
+      (x) => x !== "secrets.GITHUB_TOKEN",
+    )
+  // A job that calls a workflow could pass secrets: inherit.
+  pa(
+    pArch?.uses === undefined &&
+      pArch?.secrets === undefined &&
+      secretsIn(pArch).length === 0,
+    "no secrets",
+  )
+  // archive-targets learns the production result, so a failed call that
+  // recorded the marker still archives and one that did not archives nothing.
+  const targetsIdx = paSteps.findIndex((x) => TARGETS_RE.test(x?.run ?? ""))
+  const targets = paSteps[targetsIdx]
+  const tId = targets?.id
+  const resultVar = Object.entries(targets?.env ?? {}).find(
+    ([, v]) => expr(v) === PROD_RESULT,
+  )?.[0]
+  pa(
+    targets !== undefined &&
+      !hasCoe(targets) &&
+      resultVar !== undefined &&
+      new RegExp(`--production-result\\s+"\\$${resultVar}"`).test(targets.run),
+    "archive-targets must get the production result",
+  )
+  // Exactly one command runs gh workflow run, on api-archive.yml with
+  // if_absent=true, and its env holds only the token and archive-targets
+  // outputs, whatever their names. Text in quotes, such as a retry command
+  // in an echo, runs nothing, and eval could run it anyway.
+  const dispatches = paSteps.flatMap((x, i) =>
+    /gh\s+workflow\s+run\b/.test(commandsOf(x?.run)) ? [{ x, i }] : [],
+  )
+  const dispatch = dispatches[0]?.x
+  const sources = Object.values(dispatch?.env ?? {}).map(expr)
+  const allowed = new Set([
+    "github.token",
+    ...["recorded", "previous", "v3", "v4"].map(
+      (k) => `steps.${tId}.outputs.${k}`,
+    ),
+  ])
+  pa(
+    targetsIdx !== -1 &&
+      tId &&
+      dispatches.length === 1 &&
+      dispatches[0].i > targetsIdx &&
+      commandsOf(dispatch.run).match(/gh\s+workflow\s+run\b/g).length === 1 &&
+      sources.every((v) => allowed.has(v)) &&
+      ["previous", "v3", "v4"].every((k) =>
+        sources.includes(`steps.${tId}.outputs.${k}`),
+      ) &&
+      !/\$\{\{/.test(dispatch?.run ?? "") &&
+      /gh\s+workflow\s+run\s+api-archive\.yml\b/.test(
+        commandsOf(dispatch?.run),
+      ) &&
+      /(?:^|\s)if_absent=true\b/.test(dispatch?.run ?? "") &&
+      !/if_absent=(?!true\b)/.test(dispatch?.run ?? "") &&
+      !/\beval\b/.test(paRuns) &&
+      !/replace_dataset/.test(paRuns),
+    "must dispatch archive-targets results with if_absent",
+  )
+  pa(!/\bjq\b|fromJSON/.test(JSON.stringify(pArch ?? {})), "parses JSON")
 
   // api-archive.yml: manual main-only Production job, isolated archive mode.
   const arch = workflows["api-archive.yml"]
   const aJob = arch?.jobs?.archive
   const a = at("api-archive.yml")
   a([...onOf(arch)].join() === "workflow_dispatch", "workflow_dispatch only")
-  a(arch?.concurrency?.group === "publish-api-reference", "needs publish queue")
+  a(arch?.concurrency?.group === "api-archive", "needs api-archive queue")
+  const ifAbsent = arch?.on?.workflow_dispatch?.inputs?.if_absent
+  a(
+    ifAbsent?.type === "boolean" && ifAbsent?.default === false,
+    "if_absent must default to false",
+  )
   a(isProd(aJob), "archive needs Production env")
   a(expr(aJob?.if) === MAIN, "archive needs main")
   const aPrep = aJob?.steps?.find((s) => s.uses === LOCAL[1])
@@ -329,6 +445,7 @@ export function checkWorkflows({ workflows, actions }) {
       ARCHIVE_PUBLISH_RE.test(r2Steps[0]?.run ?? ""),
     "archive R2 credentials outside publish-archive step",
   )
+  a(/--if-absent\b/.test(r2Steps[0]?.run ?? ""), "archive ignores if_absent")
 
   return failures
 }

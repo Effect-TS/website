@@ -203,6 +203,46 @@ const recordActiveCommand = Command.make("record-active", {
   Command.provide(Snapshot.layer),
 )
 
+const archiveTargetsCommand = Command.make("archive-targets", {
+  repository,
+  tag: Flag.String("tag").pipe(
+    Flag.withDescription("Snapshot tag the Publish run deployed"),
+  ),
+  websiteRevision,
+  eventName: Flag.String("event-name").pipe(
+    Flag.withDescription("repository_dispatch or workflow_dispatch"),
+  ),
+  eventChannel: optionalString(
+    "event-channel",
+    "Dispatched API channel, required for repository_dispatch",
+  ),
+  productionResult: Flag.String("production-result").pipe(
+    Flag.withDescription(
+      "Result of the production call, success or failure. After failure, an unrecorded snapshot archives nothing",
+    ),
+  ),
+}).pipe(
+  Command.withDescription(
+    "After production records a snapshot, print the releases it replaced: recorded, previous, v3 and v4",
+  ),
+  Command.withHandler(
+    Effect.fnUntraced(function* (flags) {
+      const snapshot = yield* Snapshot.Snapshot
+      const targets = yield* snapshot.archiveTargets({
+        ...flags,
+        eventChannel: Option.getOrUndefined(flags.eventChannel),
+      })
+      return yield* writeOutputs({
+        recorded: targets.recorded,
+        previous: targets.previous,
+        v3: targets.v3,
+        v4: targets.v4,
+      })
+    }),
+  ),
+  Command.provide(Snapshot.layer),
+)
+
 const action = (name: string, description: string) =>
   Flag.String(name).pipe(
     Flag.withDescription(description),
@@ -240,6 +280,7 @@ const snapshotCommand = Command.make("snapshot").pipe(
     publishCommand,
     activeCommand,
     recordActiveCommand,
+    archiveTargetsCommand,
     restoreCommand,
   ]),
 )
@@ -361,12 +402,23 @@ const publishArchiveCommand = Command.make("publish-archive", {
     "replace-dataset",
     "Repair a release only if its pointer still names this archive dataset ID",
   ),
+  ifAbsent: Flag.Boolean("if-absent").pipe(
+    Flag.withDescription(
+      "Publish only when the release has no pointer; keep any valid existing pointer",
+    ),
+    Flag.withDefault(false),
+  ),
 }).pipe(
   Command.withDescription(
     "Verify and publish a JSON API archive to R2, writing the release pointer last",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      if (flags.ifAbsent && Option.isSome(flags.replaceDataset)) {
+        return yield* new CliError.UserError({
+          cause: "--if-absent and --replace-dataset are mutually exclusive",
+        })
+      }
       const ArchivePublish = yield* Effect.promise(
         () => import("./ArchivePublish.ts"),
       )
@@ -377,6 +429,7 @@ const publishArchiveCommand = Command.make("publish-archive", {
           store: flags.store,
           dataset: flags.dataset,
           replaceDataset: Option.getOrUndefined(flags.replaceDataset),
+          ifAbsent: flags.ifAbsent,
         }),
       ).pipe(
         Effect.provide(

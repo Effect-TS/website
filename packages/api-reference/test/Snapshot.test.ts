@@ -836,6 +836,218 @@ layer(NodeServices.layer)("Snapshot", (it) => {
       }),
   )
 
+  it.effect(
+    "resolves archive targets from the marker the run recorded and the one before it",
+    () =>
+      Effect.gen(function* () {
+        const { deployments, baseEnv } = yield* setup
+        // a: 3.1.0 and 4.1.0. b moves v4 to 4.2.0. c then moves v3 forward
+        // and v4 back to 4.1.0.
+        const ids = {
+          a: snapshotIdFor(v3, v4),
+          b: snapshotIdFor(v3, nextV4),
+          c: snapshotIdFor(nextV3, v4),
+        }
+        const [a, b, c] = Object.values(ids).map((id) => `api-reference-${id}`)
+        const manifests = (overrides: Record<string, string> = {}) =>
+          JSON.stringify({
+            [a]: publishedManifest(ids.a, v3, {
+              releases: { v3: "3.1.0", v4: "4.1.0" },
+            }),
+            [b]: publishedManifest(ids.b, v3, {
+              v4: nextV4,
+              releases: { v3: "3.1.0", v4: "4.2.0" },
+            }),
+            [c]: publishedManifest(ids.c, nextV3, {
+              releases: { v3: "3.2.0", v4: "4.1.0" },
+            }),
+            ...overrides,
+          })
+        const env: FakeEnvironment = {
+          ...baseEnv,
+          GH_DEPLOYMENTS: deployments,
+          GH_RELEASE_STATE: published,
+          GH_MANIFESTS: manifests(),
+        }
+        const record = (tag: string, rev: string = websiteRevision) =>
+          withSnapshot(env, (s) =>
+            s.recordActive({ repository, tag, websiteRevision: rev }),
+          )
+        const targets = (
+          tag: string,
+          eventName = "workflow_dispatch",
+          eventChannel?: string,
+          e: FakeEnvironment = env,
+          rev: string = websiteRevision,
+          productionResult = "success",
+        ) =>
+          withSnapshot(e, (s) =>
+            s.archiveTargets({
+              repository,
+              tag,
+              websiteRevision: rev,
+              eventName,
+              eventChannel,
+              productionResult,
+            }),
+          )
+        const none = { v3: undefined, v4: undefined }
+        const failed = (tag: string, rev: string = websiteRevision) =>
+          targets(tag, "workflow_dispatch", undefined, env, rev, "failure")
+
+        // Without a marker matching the run, nothing can be resolved. A
+        // failed production call that recorded nothing archives nothing.
+        yield* failure(/active marker does not name/, targets(a))
+        assert.deepEqual(yield* failed(a), {
+          recorded: false,
+          previous: "",
+          ...none,
+        })
+        yield* failure(
+          /--production-result must be success or failure/,
+          targets(a, "workflow_dispatch", undefined, env, websiteRevision, ""),
+        )
+
+        // The first publication replaced nothing.
+        yield* record(a)
+        assert.deepEqual(yield* targets(a), {
+          recorded: true,
+          previous: "",
+          ...none,
+        })
+
+        // b changed only v4. A dispatch looks only at its own channel.
+        yield* record(b)
+        const v4Moved = {
+          recorded: true,
+          previous: a,
+          v3: undefined,
+          v4: "4.1.0",
+        }
+        assert.deepEqual(yield* targets(b), v4Moved)
+        assert.deepEqual(
+          yield* targets(b, "repository_dispatch", "v4"),
+          v4Moved,
+        )
+        assert.deepEqual(yield* targets(b, "repository_dispatch", "v3"), {
+          recorded: true,
+          previous: a,
+          ...none,
+        })
+        // Production failed after recording b, for example in the search
+        // sync. The marker decides, so b still archives what it replaced.
+        assert.deepEqual(yield* failed(b), v4Moved)
+        // A failed call whose snapshot was recorded before a newer marker
+        // landed fails, so its archives are never skipped silently.
+        yield* failure(/active marker does not name/, failed(a))
+        // One that never recorded its snapshot at its revision archives
+        // nothing.
+        assert.deepEqual(yield* failed(b, "9".repeat(40)), {
+          recorded: false,
+          previous: "",
+          ...none,
+        })
+        // A manifest published before releases were recorded has none. A
+        // channel at the same revision is unchanged whatever it records; one
+        // that moved cannot name the release to archive.
+        const legacy = (releases: { v4?: string } = {}) => ({
+          ...env,
+          GH_MANIFESTS: manifests({
+            [a]: publishedManifest(ids.a, v3, { releases }),
+          }),
+        })
+        assert.deepEqual(
+          yield* targets(
+            b,
+            "workflow_dispatch",
+            undefined,
+            legacy({ v4: "4.1.0" }),
+          ),
+          v4Moved,
+        )
+        assert.deepEqual(
+          yield* targets(b, "repository_dispatch", "v3", legacy()),
+          { recorded: true, previous: a, ...none },
+        )
+        yield* failure(
+          /records no valid v4 release/,
+          targets(b, "workflow_dispatch", undefined, legacy()),
+        )
+        // A rerun that records b again still replaced a.
+        yield* record(b)
+        assert.deepEqual(yield* targets(b), v4Moved)
+
+        // The marker must name exactly this run's snapshot and revision.
+        yield* failure(/active marker does not name/, targets(a))
+        yield* failure(
+          /active marker does not name/,
+          targets(b, "workflow_dispatch", undefined, env, "9".repeat(40)),
+        )
+
+        // A manual run archives every changed channel, rollbacks included.
+        yield* record(c)
+        assert.deepEqual(yield* targets(c), {
+          recorded: true,
+          previous: b,
+          v3: "3.1.0",
+          v4: "4.2.0",
+        })
+        assert.deepEqual(yield* targets(c, "repository_dispatch", "v3"), {
+          recorded: true,
+          previous: b,
+          v3: "3.1.0",
+          v4: undefined,
+        })
+
+        // Only exact releases of the channel, never the one still served.
+        for (const [release, pattern] of [
+          [undefined, /records no valid v3 release/],
+          ["4.0.0", /records no valid v3 release/],
+          ["3.1.0\ninjected=true", /records no valid v3 release/],
+          ["3.2.0", /kept release 3\.2\.0/],
+        ] as const) {
+          const bad = manifests({
+            [b]: publishedManifest(ids.b, v3, {
+              v4: nextV4,
+              releases: { v3: release, v4: "4.2.0" },
+            }),
+          })
+          yield* failure(
+            pattern,
+            targets(c, "workflow_dispatch", undefined, {
+              ...env,
+              GH_MANIFESTS: bad,
+            }),
+          )
+        }
+
+        // Malformed inputs.
+        yield* failure(
+          /channel must be v3 or v4/,
+          targets(c, "repository_dispatch"),
+        )
+        yield* failure(/--event-name/, targets(c, "push"))
+        yield* failure(/Invalid --tag/, targets("latest"))
+
+        // Markers down to the previous snapshot must be well formed; older
+        // ones are not read.
+        const stored = JSON.parse(Fs.readFileSync(deployments, "utf8"))
+        const newest = stored.at(-1)
+        const malformed = { ...newest, id: 1, payload: "{}" }
+        Fs.writeFileSync(deployments, JSON.stringify([malformed, ...stored]))
+        assert.equal((yield* targets(c)).previous, b)
+        Fs.writeFileSync(
+          deployments,
+          JSON.stringify([
+            ...stored,
+            { ...malformed, id: 998 },
+            { ...newest, id: 999 },
+          ]),
+        )
+        yield* failure(/active API reference snapshot marker/i, targets(c))
+      }),
+  )
+
   it.effect("refuses outputs that span lines", () =>
     Effect.gen(function* () {
       assert.equal(

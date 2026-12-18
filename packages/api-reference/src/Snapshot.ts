@@ -1,6 +1,7 @@
 import * as Crypto from "node:crypto"
 import * as Domain from "@website/domain/ApiReference"
 import * as ApiReferenceSnapshot from "@website/domain/ApiReferenceSnapshot"
+import * as ReleaseVersion from "@website/domain/ReleaseVersion"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
@@ -84,6 +85,38 @@ export interface RestoreInput {
   readonly requireGenerator?: string | undefined
 }
 
+export interface ArchiveTargetsInput {
+  readonly repository: string
+  /** Snapshot tag the Publish run deployed. */
+  readonly tag: string
+  /** Website revision the Publish run pinned and production recorded. */
+  readonly websiteRevision: string
+  readonly eventName: string
+  /** The dispatched channel, required for `repository_dispatch`. */
+  readonly eventChannel?: string | undefined
+  /**
+   * Result of the production call: `success` or `failure`. Production may fail
+   * after recording the marker, for example when the search sync fails, so
+   * the marker decides. After `failure`, when no marker at all names this
+   * snapshot at this revision, production never recorded it and nothing is
+   * archived. Otherwise a newest marker naming anything else fails.
+   */
+  readonly productionResult: string
+}
+
+/**
+ * The releases the previous active snapshot served on each channel this run
+ * changed. Archive each from `previous`.
+ */
+export interface ArchiveTargets {
+  /** Whether the newest marker names this run's snapshot and revision. */
+  readonly recorded: boolean
+  /** Snapshot production served before, empty on the first publication. */
+  readonly previous: string
+  readonly v3: string | undefined
+  readonly v4: string | undefined
+}
+
 export interface Restored {
   readonly restored: boolean
   readonly tag: string
@@ -160,6 +193,14 @@ export class Snapshot extends Context.Service<
     readonly recordActive: (
       input: RecordActiveInput,
     ) => Effect.Effect<string, SnapshotError>
+    /**
+     * After production records a Publish run's snapshot, find the releases it
+     * replaced. The newest marker must name exactly that snapshot and website
+     * revision. A dispatch considers only its own channel, a manual run both.
+     */
+    readonly archiveTargets: (
+      input: ArchiveTargetsInput,
+    ) => Effect.Effect<ArchiveTargets, SnapshotError>
     /** Verify a published snapshot and replace the data directory only after it passes. */
     readonly restore: (
       input: RestoreInput,
@@ -802,6 +843,116 @@ export class Snapshot extends Context.Service<
       mapSnapshotError("Unable to record the active API reference snapshot"),
     )
 
+    const publishedManifest = Effect.fnUntraced(function* (
+      repository: string,
+      tag: string,
+    ) {
+      yield* verifyPublishedRelease(repository, tag)
+      const directory = yield* fs.makeTempDirectoryScoped({
+        prefix: "api-reference-manifest-",
+      })
+      yield* github.downloadAssets(repository, tag, directory, [
+        "manifest.json",
+      ])
+      return yield* readPublishedManifest(
+        path.join(directory, "manifest.json"),
+        tag,
+      )
+    })
+
+    const archiveTargets = Effect.fn("Snapshot.archiveTargets")(
+      function* (input: ArchiveTargetsInput) {
+        const tag = yield* decode(SnapshotTag, input.tag, "--tag")
+        const websiteRevision = yield* decodeRevision(
+          input.websiteRevision,
+          "website-revision",
+        )
+        const { productionResult } = input
+        if (productionResult !== "success" && productionResult !== "failure") {
+          return yield* new SnapshotError({
+            message: "--production-result must be success or failure",
+          })
+        }
+        let channels: ReadonlyArray<"v3" | "v4">
+        if (input.eventName === "repository_dispatch") {
+          if (input.eventChannel !== "v3" && input.eventChannel !== "v4") {
+            return yield* new SnapshotError({
+              message: "API reference dispatch channel must be v3 or v4",
+            })
+          }
+          channels = [input.eventChannel]
+        } else if (input.eventName === "workflow_dispatch") {
+          channels = ["v3", "v4"]
+        } else {
+          return yield* new SnapshotError({
+            message:
+              "--event-name must be repository_dispatch or workflow_dispatch",
+          })
+        }
+        const change = yield* github.activeSnapshotChange(input.repository)
+        const empty = { previous: "", v3: undefined, v4: undefined }
+        // Another deployment may have recorded a newer marker since. What it
+        // replaced is then no longer this run's to archive.
+        if (
+          change === undefined ||
+          change.current.tag !== tag ||
+          change.current.websiteRevision !== websiteRevision
+        ) {
+          // A failed production call that never recorded this snapshot
+          // replaced nothing. Deploying it again archives then. One that did
+          // record it before a newer marker landed fails below instead, so
+          // its archives are not skipped without a trace.
+          if (
+            productionResult === "failure" &&
+            !(yield* github.hasActiveMarker(input.repository, {
+              tag,
+              websiteRevision,
+            }))
+          ) {
+            return { recorded: false, ...empty }
+          }
+          return yield* new SnapshotError({
+            message: `The active marker does not name ${tag} at ${websiteRevision}, so this run cannot tell which releases it replaced`,
+          })
+        }
+        if (change.previous === undefined) {
+          return { recorded: true, ...empty }
+        }
+        const previous = change.previous.tag
+        const before = yield* publishedManifest(input.repository, previous)
+        const after = yield* publishedManifest(input.repository, tag)
+        const targets: { v3?: string; v4?: string } = {}
+        for (const channel of channels) {
+          const old = before.channels[channel]
+          const current = after.channels[channel]
+          // Manifests published before releases were recorded have none. A
+          // channel at the same revision serves the same release regardless.
+          if (
+            old.revision === current.revision &&
+            (old.release === undefined || old.release === current.release)
+          ) {
+            continue
+          }
+          // The release becomes an output, so it must be a single exact
+          // version of this channel, and not the one production now serves.
+          if (!ReleaseVersion.belongsTo(channel, old.release)) {
+            return yield* new SnapshotError({
+              message: `${previous} records no valid ${channel} release to archive`,
+            })
+          }
+          if (old.release === current.release) {
+            return yield* new SnapshotError({
+              message: `${channel} changed revision but kept release ${old.release}, which production still serves`,
+            })
+          }
+          targets[channel] = old.release
+        }
+        return { recorded: true, ...empty, previous, ...targets }
+      },
+      Effect.scoped,
+      mapSnapshotError("Unable to resolve API reference archive targets"),
+    )
+
     const restore = Effect.fn("Snapshot.restore")(
       function* (input: RestoreInput) {
         const tag = yield* resolveTag(input.repository, input.tag)
@@ -852,6 +1003,7 @@ export class Snapshot extends Context.Service<
 
     return {
       active,
+      archiveTargets,
       package: package_,
       prepare,
       publish,
