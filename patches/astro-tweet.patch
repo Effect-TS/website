@@ -42,6 +42,291 @@ index 8084b749cf2782e0f2ab6c6106d1dda3faaa7f91..db4cec7e9bbbb5b6b9bb4382d1a6c976
 +    <EmbeddedTweet tweet={tweet!} components={components} mediaAlt={mediaAlt} />
    )
  }
+diff --git a/src/api/fxtwitter.ts b/src/api/fxtwitter.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7891cbcdf761bbaaacc1ea7440449c6d08989a4a
+--- /dev/null
++++ b/src/api/fxtwitter.ts
+@@ -0,0 +1,259 @@
++import type {
++  MediaDetails,
++  QuotedTweet,
++  Tweet,
++  TweetBase,
++  TweetEntities,
++  TweetPhoto,
++  TweetUser,
++} from "./types/index.js";
++
++// X's syndication endpoint answers 403 to server-side requests. FxTwitter
++// serves the same public data, so we read it there and map it to the
++// syndication shape the theme components expect.
++const FXTWITTER_URL = "https://api.fxtwitter.com";
++
++type FxFacet = {
++  type: string;
++  indices: [number, number];
++  id?: string;
++  display?: string;
++  original?: string;
++  replacement?: string;
++};
++
++type FxMedia = {
++  type: string;
++  id?: string;
++  url: string;
++  thumbnail_url?: string;
++  width: number;
++  height: number;
++  altText?: string;
++  format?: string;
++  variants?: { url: string; bitrate?: number; content_type?: string }[];
++};
++
++type FxAuthor = {
++  id: string;
++  name: string;
++  screen_name: string;
++  avatar_url: string;
++  verification?: { verified?: boolean; type?: string | null };
++};
++
++type FxTweet = {
++  id: string;
++  text: string;
++  raw_text: {
++    text: string;
++    display_text_range: [number, number];
++    facets: FxFacet[];
++  };
++  author: FxAuthor;
++  replies: number;
++  retweets: number;
++  likes: number;
++  created_timestamp: number;
++  lang: string | null;
++  possibly_sensitive?: boolean;
++  replying_to: string | null;
++  replying_to_status: string | null;
++  media?: { all?: FxMedia[] };
++  quote?: FxTweet | null;
++};
++
++const mapEntities = (facets: FxFacet[]): TweetEntities => {
++  const entities: TweetEntities = {
++    hashtags: [],
++    urls: [],
++    user_mentions: [],
++    symbols: [],
++  };
++
++  for (const facet of facets) {
++    const { indices, original = "", display = "", replacement = "" } = facet;
++
++    switch (facet.type) {
++      case "hashtag":
++        entities.hashtags.push({ indices, text: original });
++        break;
++      case "symbol":
++        entities.symbols.push({ indices, text: original });
++        break;
++      case "mention":
++        entities.user_mentions.push({
++          id_str: facet.id ?? "",
++          indices,
++          name: original,
++          screen_name: original,
++        });
++        break;
++      case "url":
++        entities.urls.push({
++          url: original,
++          expanded_url: replacement,
++          display_url: display,
++          indices,
++        });
++        break;
++      case "media":
++        (entities.media ??= []).push({
++          url: original,
++          expanded_url: replacement,
++          display_url: display,
++          indices,
++        });
++        break;
++    }
++  }
++
++  return entities;
++};
++
++const mapUser = (author: FxAuthor): TweetUser => {
++  const type = author.verification?.type;
++  const verified = author.verification?.verified === true;
++  const verifiedType =
++    type === "government"
++      ? "Government"
++      : type === "organization" || type === "business"
++        ? "Business"
++        : undefined;
++
++  return {
++    id_str: author.id,
++    name: author.name,
++    screen_name: author.screen_name,
++    profile_image_url_https: author.avatar_url,
++    profile_image_shape: "Circle",
++    verified: false,
++    verified_type: verifiedType,
++    is_blue_verified: verified && !verifiedType,
++  };
++};
++
++const stripQuery = (url: string) => {
++  const parsed = new URL(url);
++  parsed.search = "";
++  return parsed.toString();
++};
++
++const mapMedia = (
++  media: FxMedia,
++  entity: NonNullable<TweetEntities["media"]>[number] | undefined,
++): MediaDetails => {
++  const size = { w: media.width, h: media.height, resize: "fit" };
++  const base = {
++    display_url: entity?.display_url ?? "",
++    expanded_url: entity?.expanded_url ?? "",
++    indices: entity?.indices ?? ([0, 0] as [number, number]),
++    url: entity?.url ?? "",
++    ext_media_availability: { status: "Available" },
++    ext_media_color: { palette: [] },
++    original_info: { width: media.width, height: media.height, focus_rects: [] },
++    sizes: { large: size, medium: size, small: size, thumb: size },
++  };
++
++  if (media.type === "photo") {
++    return {
++      ...base,
++      type: "photo",
++      media_url_https: stripQuery(media.url),
++      ext_alt_text: media.altText,
++    };
++  }
++
++  const variants = (media.variants?.length
++    ? media.variants
++    : [{ url: media.url, content_type: "video/mp4" }]
++  ).map((variant) => ({
++    bitrate: variant.bitrate,
++    content_type: (variant.content_type ?? "video/mp4") as
++      | "video/mp4"
++      | "application/x-mpegURL",
++    url: variant.url,
++  }));
++
++  return {
++    ...base,
++    type: media.type === "gif" ? "animated_gif" : "video",
++    media_url_https: stripQuery(media.thumbnail_url ?? media.url),
++    video_info: { aspect_ratio: [media.width, media.height], variants },
++  };
++};
++
++const mapBase = (tweet: FxTweet): TweetBase & {
++  mediaDetails?: MediaDetails[];
++  photos?: TweetPhoto[];
++} => {
++  const entities = mapEntities(tweet.raw_text.facets);
++  // A tweet has one t.co link for all of its media, so every item shares it.
++  const mediaDetails = (tweet.media?.all ?? []).map((media) =>
++    mapMedia(media, entities.media?.[0]),
++  );
++
++  return {
++    lang: tweet.lang ?? "und",
++    created_at: new Date(tweet.created_timestamp * 1000).toISOString(),
++    display_text_range: [...tweet.raw_text.display_text_range],
++    entities,
++    id_str: tweet.id,
++    text: tweet.raw_text.text,
++    user: mapUser(tweet.author),
++    edit_control: {
++      edit_tweet_ids: [tweet.id],
++      editable_until_msecs: "0",
++      is_edit_eligible: false,
++      edits_remaining: "0",
++    },
++    isEdited: false,
++    isStaleEdit: false,
++    mediaDetails: mediaDetails.length ? mediaDetails : undefined,
++  };
++};
++
++const mapQuoted = (tweet: FxTweet): QuotedTweet => ({
++  ...mapBase(tweet),
++  reply_count: tweet.replies,
++  retweet_count: tweet.retweets,
++  favorite_count: tweet.likes,
++  self_thread: { id_str: tweet.id },
++});
++
++const mapTweet = (tweet: FxTweet): Tweet => ({
++  ...mapBase(tweet),
++  __typename: "Tweet",
++  favorite_count: tweet.likes,
++  conversation_count: tweet.replies,
++  news_action_type: "conversation",
++  possibly_sensitive: tweet.possibly_sensitive,
++  quoted_tweet: tweet.quote ? mapQuoted(tweet.quote) : undefined,
++  in_reply_to_screen_name: tweet.replying_to ?? undefined,
++  in_reply_to_status_id_str: tweet.replying_to_status ?? undefined,
++});
++
++/**
++ * Fetches a tweet from FxTwitter and returns it in the syndication API shape.
++ * Returns `undefined` when the tweet does not exist.
++ */
++export async function getTweetFromFxTwitter(
++  id: string,
++  fetchOptions?: RequestInit,
++): Promise<Tweet | undefined> {
++  const res = await fetch(`${FXTWITTER_URL}/status/${id}`, fetchOptions);
++
++  if (res.status === 404) return;
++
++  const data = (await res.json().catch(() => undefined)) as
++    | { tweet?: FxTweet; message?: string }
++    | undefined;
++
++  if (!res.ok || !data?.tweet) {
++    throw new Error(
++      `FxTwitter returned ${res.status} for tweet ${id}${data?.message ? `: ${data.message}` : ""}`,
++    );
++  }
++
++  return mapTweet(data.tweet);
++}
+diff --git a/src/api/get-tweet.ts b/src/api/get-tweet.ts
+index 2fbead9cfe223d9049f1328dbe62b95125858acf..a2be7e408a22fe5cf4d0511c7b45b4ff49d9ec98 100644
+--- a/src/api/get-tweet.ts
++++ b/src/api/get-tweet.ts
+@@ -1,3 +1,4 @@
++import { getTweetFromFxTwitter } from "./fxtwitter.js";
+ import type { Tweet } from "./types/index.js";
+ 
+ const SYNDICATION_URL = "https://cdn.syndication.twimg.com";
+@@ -67,6 +68,10 @@ export async function getTweet(
+   url.searchParams.set("token", getToken(id));
+ 
+   const res = await fetch(url.toString(), fetchOptions);
++
++  // X now answers 403 to server-side syndication requests, so fall back to FxTwitter.
++  if (res.status === 403) return getTweetFromFxTwitter(id, fetchOptions);
++
+   const isJson = res.headers.get("content-type")?.includes("application/json");
+   const data = isJson ? await res.json() : undefined;
+ 
 diff --git a/src/twitter-theme/EmbeddedTweet.astro b/src/twitter-theme/EmbeddedTweet.astro
 index fd68fcc916e99bba05196c18220c861d1e643c7c..339c74461230c4f7fb6058d2b57d67dbf7ed8845 100644
 --- a/src/twitter-theme/EmbeddedTweet.astro
