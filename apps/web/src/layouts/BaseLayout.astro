@@ -20,6 +20,7 @@ interface Props {
   readonly feed?: { readonly title: string; readonly href: string } | undefined
   /** Keep the page out of search results (standalone embeds). */
   readonly noindex?: boolean | undefined
+  readonly googleSiteVerification?: string | undefined
 }
 
 const {
@@ -29,6 +30,7 @@ const {
   ogImageVersion,
   feed,
   noindex = false,
+  googleSiteVerification,
 } = Astro.props
 
 const getOgImagePath = () => {
@@ -78,6 +80,9 @@ const markdownHref = /^\/docs\/v4\/(?!api(?:\/|$))/.test(pagePathname)
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
+    {googleSiteVerification && (
+      <meta name="google-site-verification" content={googleSiteVerification} />
+    )}
 
     {/* Tint Firefox's initial canvas before first paint (bug 1488384). */}
     <meta name="color-scheme" content={forceDark ? "dark" : "light dark"} />
