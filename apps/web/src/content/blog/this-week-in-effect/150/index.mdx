@@ -1,0 +1,140 @@
+---
+pagefind: false
+title: This Week in Effect - 150
+excerpt: "Effect 4.2.2 is out with MCP Apps support and a new Spy testing module. Plus, watch John De Goes' Effect Days workshop, Foundations of Quality Software."
+date: 2026-12-28
+authors:
+  - davide_scognamiglio
+  - mirela_prifti
+tags:
+  - this-week-in-effect
+---
+
+import { YouTube } from "@astro-community/astro-embed-youtube"
+import Tweet from "astro-tweet"
+import TwitchPlayerNonInteractive from "@/components/TwitchPlayerNonInteractive.astro"
+
+Hi Effecters! Welcome back to This Week in Effect, your weekly roundup of news from the Effect community and ecosystem.
+
+**Recent major announcements:**
+
+- [Effect v4 Stable Release](https://effect.website/blog/releases/effect/40) 🚀
+- [Effect UI Release](https://ui.effect.website/) 🔥
+- [Effect Days 2026](https://www.youtube.com/playlist?list=PLSs4If-9GqIg) ✨
+
+## Technology
+
+### Effect v4 updates.
+
+A very busy week on `main`: Effect 4.2.2 shipped on Dec 23, and the days around it brought new testing and encoding tools, MCP Apps support, more Effect UI components, and a long list of fixes across streams, SQL, cluster and AI providers.
+
+- **Additions**: `Spy` in `effect/testing` records, inspects and waits for function calls and Effect executions. `effect/encoding` gained stable `Fnv1a` hashing and `Xml.parse` with `Xml.child`, `Xml.children` and `Xml.text`, `Jsonc.parse` accepts `allowTrailingComma`, `Glob` expands numeric brace ranges such as `{1..3}`, and `Kdf.withPepper` and `SecureRandom.randomHexUnsafe` were added. `Csv` decoders can now resume from a byte position with `Csv.decodeWithPosition`, report invalid records with `Csv.decodeSchemaResult`, and take `nullMarker` and `escape` options. Also added `StorageManager` to `effect/persistence` with a browser layer, `PgConnection.transactionStatus`, a `foreignKeys` option for the Bun SQLite client, a `contentType` option on the `HttpClientRequest` JSON body helpers, and `HttpClient.withRateLimiter` waits traced as child spans. `npm create effect-ui` scaffolds a starter app or a runnable Effect UI example.
+
+- **AI & MCP**: `McpServer` and `McpClient` support MCP Apps, and `McpServer.runStdio` completes when a stdio session ends. The stdio transport also bounds its input with `maxBufferSize`, recovers from malformed lines and validates strict JSON-RPC messages. `LanguageModel.layerProviderTransformer` (experimental) wraps every provider request, `Tool.DeferLoading` is a provider-neutral annotation, and Bedrock now receives dynamic tools such as those from `McpClient.toolkit`. `Chat` history keeps the response ID, model, finish reason and token usage of each reply. Provider fixes cover Gemini rate limits, 402 and spend-limit errors reported as `QuotaExhaustedError`, errors sent inside `openai-compat` streams, reasoning token counts, OpenAI refusals and tool-call finish reasons, OpenRouter structured output for non-OpenAI models, and unique AG-UI message ids.
+
+- **Behavior changes**: `Locator.text` in `effect/ui` now matches the full trimmed element text by default and accepts regular expressions, so use `{ exact: false }` or a regex for substring matches, and `View.Content` rejects spread or structurally copied builders. `SqliteClient` always binds parameters by position, so named parameters passed through `sql.unsafe` now fail with `SqlError`, and `FiberDiagnostics.settle` returns whether the fibers settled instead of `void`. `Match.exhaustive` no longer accepts patterns that miss an absent optional key, `AiError.RequestRejectedError` adds a new `AiErrorReason` tag to handle in exhaustive matches, and `Cookies.fromSetCookie` always parses `Expires` as UTC. `Menu` and `ContextMenu` highlight items on hover only after the pointer moves, `Calendar` previous and next buttons should be styled with `[data-disabled]`, and fibers compare and hash by identity in `Equal`. `McpServer` now answers invalid JSON-RPC batch entries inside the batch response and writes default logger output to stderr.
+
+- **No longer on main**: following the 4.2.2 release, unreleased minor changes were moved to the `v4/next-minor` branch, so several items from last week's recap are no longer on `main`: custom services in CLI flags, arguments and validation (and the related `Command.Environment` change), the `RpcGroup.toLayer` and `toHandlers` type-checking fix, ML-DSA `AKP` JWK support, and `Arbitrary.unfold`. `Predicate.isIterator` was reverted.
+
+- **Performance**: Schema decoding, encoding and validation are faster for arrays, optional fields, transformations and nested unions. `Context.merge` no longer copies every service when nothing new is merged, which makes `Stream.toPull` and scope finalizers cheaper with large contexts. HTTP schema JSON encoding, web handler responses, MCP request body parsing and `McpClient.stdio` with large responses all have less overhead, `HttpClient` aborts no longer capture a stack trace, and the `Base64` and `Base64Url` bundles are smaller. `VirtualList` scrolling no longer slows down with list length, and opening a `Dialog` with a `ScrollArea` or toggling a modal `Drawer` avoids extra style recalculations.
+
+- **Effect UI**: Queries can opt out of refetching on visibility or reconnect and compute `staleTime` from each success, infinite queries can be derived with `UiHttpApi.InfiniteService` and `UiRpc.InfiniteService`, `Query.clearSuccess` drops a query's last success, and late query results can be streamed after the initial server render with `HtmlServer.renderToStream`. `Router.push`, `replace` and `patchSearch` accept typed route masks, `Renderer.hydrate` lets custom hosts hydrate prerendered models, and `HtmlMount.Size` reports an element's size. The kit adds `calendar: "persian"` to `Calendar`, `disableSwipeDismissal` on `Drawer`, several triggers for one `Tooltip`, `dismissible: false` toasts, `--item-aligned-width` on `Select`, and `clickCount` in click event payloads. `MarkdownParser` resolves reference links and accepts a custom frontmatter parser. Dozens of fixes cover `Dialog` focus and outside presses, `Menu`, `Sortable`, `Drawer` transitions, `VirtualList` anchoring, hydration edits, and native `KeyboardAvoidingView` on iOS and Android.
+
+- **SQL, cluster & platform**: SQL Server message polling no longer deadlocks with message writes or reply saving, MySQL prepared statements are cleaned up, interrupted `PgConnection.pin` calls no longer leave a connection unavailable, and `Pool.reserve` no longer strands queued borrowers. Durable Object SQLite clients isolate transactions on shared storage, classify constraint errors, and no longer hang on overlapping transactions, and a stalled top-level `BEGIN` can now be interrupted. Cluster fixes cover persisted requests to a repeatedly failing entity stalling others, leaked request rewrites, and stream chunks kept after `Sharding.reset`. `CloudflareWorkflowEngine.retention` deletes finished workflow executions, and Cloudflare cluster runtimes can run in host-owned Durable Objects. `Socket.fromWebSocket` waits for backed-up writes, `NodeSocket` writes fail instead of hanging after a close, and child process output and stdio are closed when the command scope ends.
+
+- **Core fixes**: `Effect.catchIf`, `catchFilter`, `catchTag` and `unwrapReason` no longer fail with the wrong errors, and closed `FiberSet` and `FiberMap` can be iterated. `Stream` and `Channel` fixes cover finalizer defects, `Stream.transduce` leftovers, `Stream.throttle` with a zero duration, `Stream.timeout` leaks, and closing source iterators when consumers stop early, which also applies to every `Iterable` function. `Queue`, `Semaphore`, `RcRef`, `Cache` and `ScopedCache` got race and wakeup fixes, and `Cron` no longer skips occurrences around a spring-forward gap. Also fixed `DateTime.add` losing days near month ends, `DateTime.makeZonedFromString` with historical offsets, `ConfigProvider.fromEnv` under prefixes containing underscores, `Schema.toTaggedUnion` helpers lost after `annotate`, data-last `Array` functions losing non-empty literals, and CLI parsing of leading-dash values.
+
+You can follow the full changelog in the [effect repository](https://github.com/Effect-TS/effect/commits/main).
+
+## Effect Days Content Update
+
+John De Goes' workshop **Foundations of Quality Software** is out now!
+
+<Tweet id="2135376271848677818" />
+
+<YouTube
+  id="https://www.youtube.com/embed/gpTXAGX-CJ4?si=aqd_RiTN1f2wALrX"
+  title="Foundations of Quality Software | John A. De Goes (Effect Days 2026)"
+/>
+
+## Community Highlights
+
+- Merry Christmas from the Effect Team 🎄 (please don't try to tree shake your actual Christmas tree!)
+
+<Tweet id="2136069392454549904" />
+
+- 🤖
+
+<Tweet id="2136159861973151921" />
+
+- 🎛️
+
+<Tweet id="2136294775930364069" />
+
+- 🔥
+
+<Tweet id="2135778200873586705" />
+
+<Tweet id="2135800538684108967" />
+
+- Time to go fidgeting!
+
+<Tweet id="2135772416265904218" />
+
+- BarkOS next? 👀
+
+<Tweet id="2135149919279153638" />
+
+- Hyper 🤍 Effect
+
+<Tweet id="2135121019333746976" />
+
+- Keep spreading the love for Effect UI!
+
+<Tweet id="2135119666930712921" />
+
+<Tweet id="2134759365051895863" />
+
+- Lucas Barake keeps dishing out content during the holidays.
+
+<YouTube
+  id="https://www.youtube.com/embed/Fc9USObLgyM?si=tQQwpfCpsvLfkI5R"
+  title="I Replaced Express With Effect v4"
+/>
+
+<YouTube
+  id="https://www.youtube.com/embed/Id98lb57c34?si=YfMEIm1jffRwc9q3"
+  title="You Still Need to Read Your Code"
+/>
+
+<YouTube
+  id="https://www.youtube.com/embed/O4W5Gfsea3Q?si=G-bFlfWOuNssgFUu"
+  title="The Death of React?"
+/>
+
+- [Hearsay](https://github.com/jotapemattos/hearsay): compares a service's status page with what your own probes see and flags a "silent outage" when they disagree, as a web dashboard and a terminal app both built with Effect and Effect UI. 📡
+
+---
+
+## Effect Team Content
+
+<YouTube
+  id="https://www.youtube.com/embed/-qZ8MKsmfG8?si=UnnpEsjoJsEDg3Xv"
+  title="Effect Office Hours 58 🔥"
+/>
+
+---
+
+## Effect Adoption Partner
+
+We’re thrilled to announce Ziverge as the first Effect Adoption Partner!
+
+<Tweet id="2082073993096417680" />
+
+---
+
+## New to Effect?
+
+Effect is a TypeScript library for building reliable applications, with built-in concurrency, cancellation, and safe resource management. Explore the [documentation](/docs/getting-started/introduction/) and [installation](/docs/getting-started/installation/) guide below to get started.
+
+_Effect Community Team_
