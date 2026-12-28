@@ -60,9 +60,15 @@ The following changes landed on `main` after 4.2.2 shipped.
 
 - A fix for [`Stream.timeout`](https://github.com/Effect-TS/effect/pull/12273) prevents an internal defect from appearing alongside an interruption during cleanup.
 
-- Database fixes address [incorrect SQLite parameter binding](https://github.com/Effect-TS/effect/pull/12243) and [SQL Server deadlocks during message polling](https://github.com/Effect-TS/effect/pull/12232).
+- Database fixes address [incorrect SQLite parameter binding](https://github.com/Effect-TS/effect/pull/12243) and [SQL Server deadlocks during message polling](https://github.com/Effect-TS/effect/pull/12232). SQLite parameters are now always positional, so named parameters passed through `sql.unsafe` fail with `SqlError`.
 
 - [`Cron.next` and `Cron.prev`](https://github.com/Effect-TS/effect/pull/12421) no longer skip scheduled occurrences around the transition to daylight saving time in spring.
+
+- [`Channel.runIntoPubSubArray`](https://github.com/Effect-TS/effect/pull/12432) stops pulling once its `PubSub` is ended or shut down. It now returns `void` instead of the channel's done value.
+
+- [`MarkdownParser` and `MarkdownVite`](https://github.com/Effect-TS/effect/pull/12475) accept a `positions` option that gives each Markdown block and list item its source lines and offsets.
+
+- Fixes address [`Atom.batch` ignoring earlier updates](https://github.com/Effect-TS/effect/pull/12324) that reach an atom through another derived atom, and closing a scope from another fiber [copying every service](https://github.com/Effect-TS/effect/pull/12491) in the context.
 
 ### A follow-up to #149
 
@@ -97,7 +103,7 @@ In his Effect Days workshop, Foundations of Quality Software, John A. De Goes us
 
 <Tweet id="2135121019333746976" />
 
-- @tamashi095 is building a digital audio workstation with Effect UI. 
+- @tamashi095 is building a digital audio workstation with Effect UI.
 
 <Tweet id="2136294775930364069" />
 
@@ -139,6 +145,8 @@ In his Effect Days workshop, Foundations of Quality Software, John A. De Goes us
 />
 
 - The status page is green, but your requests are failing. [Hearsay](https://github.com/jotapemattos/hearsay) flags the mismatch in a web dashboard and a terminal app, both built with Effect and Effect UI.
+
+- Want to drive Chrome from Effect? [effect-cdp](https://github.com/yovanoc/effect-cdp) is a typed Chrome DevTools Protocol client with generated bindings for 60 domains, typed errors, and events exposed as streams.
 
 ---
 
