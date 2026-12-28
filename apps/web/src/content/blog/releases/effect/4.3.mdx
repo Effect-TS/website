@@ -1,0 +1,279 @@
+---
+pagefind: false
+title: Effect 4.3 (Release)
+excerpt: Upcoming Effect release featuring spies and assertions for tests, streaming query results in Effect UI, workflow retention, and more!
+date: 2026-12-23
+authors:
+  - tim_smart
+tags:
+  - releases
+  - effect
+---
+
+## Testing retries
+
+You want to test that your app tries to send an invoice three times before
+giving up. You set `Effect.retry({ times: 2 })`, but your spy says you only
+called `send` once.
+
+`Effect.retry` reruns the Effect that `send` returned. The new `Spy.effect`
+in `effect/testing` lets you check how many times you called the function
+and how many times you ran the Effect.
+
+```ts
+import { Effect } from "effect"
+import { Assert, Spy } from "effect/testing"
+
+const send = Spy.effect((id: string) => Effect.fail(`Offline: ${id}`))
+
+const result = await Effect.runPromise(
+  send("invoice-42").pipe(Effect.retry({ times: 2 }), Effect.result),
+)
+
+Assert.failure(result, "Offline: invoice-42")
+Assert.equals(Spy.args(send), [["invoice-42"]])
+Assert.equals(Spy.runs(send).length, 3)
+```
+
+The first attempt and both retries failed. Each entry in `Spy.runs(send)`
+has the arguments and, once the run finishes, its `Exit`. If another fiber
+is doing the work, you can wait for the third attempt to start with
+`yield* Spy.awaitRuns(send, 3)`.
+
+`Assert` also comes from `effect/testing`. You can use it with any test
+runner to check the contents of an `Option`, `Result` or `Exit`. Both
+modules are unstable.
+
+## Streaming query results in Effect UI
+
+Say the server has the invoice ready but it's still waiting for the payment
+history. With a render `budget` of `"100 millis"` and a `deadline` of
+`"2 seconds"`, the server can send the page after 100 milliseconds and
+keep the response open for the payment history.
+
+If the history arrives one second into the render, the server sends it in the
+same response. `HtmlHydrate` picks it up and updates the page without a
+second request. If the two seconds pass first, the browser fetches it.
+
+Set `deadline` on `HtmlServerHttp.layerHttp`, or use
+`HtmlServer.renderToStream` if you write your own request handler. The
+deadline counts from the start of the render. If you use a proxy, make sure
+it doesn't buffer the response.
+
+## Expected failures in traces
+
+If a customer clicks "Pay" twice, the second attempt might fail with
+`InvoiceAlreadyPaid`. You probably want to show them the receipt without
+counting that second click toward your error rate.
+
+If `InvoiceAlreadyPaid` extends `Data.TaggedError`, add
+`override readonly [Tracer.ignoreError] = true` to the class. When a span
+ends with that failure, the built-in tracers leave its status unset and
+skip the exception event. You can still catch it with `Effect.catchTag`,
+and it still appears in the span's `Exit`.
+
+The structured and JSON loggers now include the active span's `traceId` and
+`spanId`, so you can go from a log entry to the span that produced it.
+
+## Matching tags by suffix
+
+An invoice and a reminder can share the same delivery notification.
+`Match.tagEndsWith` narrows the handler's input to the events whose tags
+share a suffix.
+
+```ts
+import { Match } from "effect"
+
+type Event =
+  | { _tag: "InvoiceSent"; to: string }
+  | { _tag: "ReminderSent"; to: string }
+  | { _tag: "DeliveryFailed"; reason: string }
+
+const describe = Match.type<Event>().pipe(
+  Match.tagEndsWith("Sent", (event) => `Sent to ${event.to}`),
+  Match.tag("DeliveryFailed", (event) => event.reason),
+  Match.exhaustive,
+)
+
+describe({ _tag: "ReminderSent", to: "Ada" }) // => "Sent to Ada"
+```
+
+Both matching events have a `to` field. If you add a `ReceiptSent` event
+without one, TypeScript flags `event.to`. If you add `DeliveryDelayed`,
+`Match.exhaustive` tells you there's a case left to handle. For a field
+other than `_tag`, use `Match.discriminatorEndsWith`.
+
+## Workflow retention
+
+Each time your `SendInvoice` workflow runs, the cluster stores the result.
+Add the `ClusterWorkflowEngine.retention` layer
+with `{ workflow: SendInvoice, retention: "30 days" }` to periodically
+delete executions that finished more than 30 days ago. The cluster keeps
+suspended executions and any child whose result an unfinished parent still
+needs for replay.
+
+Choose the retention period with retries in mind. Once the cluster deletes
+an execution, using the same idempotency key starts a new one. In this
+example, that could send the invoice again.
+
+## More highlights
+
+- **Effect UI** lets you open an invoice in a drawer over a list and show
+  the invoice's own URL in the address bar. Pass a `mask` to `Router.push`,
+  `Router.replace` or `Router.patchSearch`. Anyone opening the shared link
+  gets the standalone invoice page.
+- **CLI flags**, arguments and validation can use custom services.
+  `Command.run` infers which services you need to provide, and `--help`
+  now shows static defaults for flags and arguments.
+- **HTTP clients** using Node's `node:http` or Undici can read headers sent
+  after the response body with `HttpClientResponse.trailers`. On the server,
+  the `httpApiStatus` annotation accepts names such as `"NotFound"`.
+- **RPC handlers** built with `RpcServer.layerHandlersHttp` can read the
+  incoming HTTP request, route context and parsed search parameters when
+  served with `HttpRouter.serve` or `HttpRouter.toWebHandler`.
+  Socket and WebSocket servers can set an `idleTimeout` to close connections
+  when the client stops sending frames, including pings.
+- **MCP clients** can opt into MCP Apps with `extensions: { ui: true }`.
+  `McpClient.toolkit` leaves out tools that only the app should call.
+- **XML parsing** in `effect/encoding` now lets you read a whole document
+  with `Xml.parse`. Use `Xml.child`, `Xml.children` and `Xml.text` to
+  read the resulting tree.
+
+## Upgrade notes
+
+This release includes breaking changes. Expand the notes for the APIs you use
+before upgrading.
+
+**If you use PostgreSQL advisory locks with `SqlRunnerStorage`, stop all
+runners before starting any upgraded ones.** The lock keys now include the
+shard group. During a rolling deploy, an old runner and a new one could
+both acquire the same shard.
+
+<details>
+<summary>Cluster and workflows</summary>
+
+- Upgrade every runner and let suspended parents replay before enabling
+  retention. Older runners didn't record all the parent relationships
+  needed to keep child results around.
+- Custom `MessageStorage` implementations must add `processedRequests` to
+  page through completed requests by reply ID. Honor `expectedRequestId` in
+  `clearAddress` and clear nothing if the ID has changed. Otherwise cleanup
+  can delete a newer execution that reused the same key.
+- Forward the third argument to `RunnerStorage.refresh` in custom wrappers.
+  Reply checks pass `{ heartbeat: false }` to skip writing a heartbeat.
+
+</details>
+
+<details>
+<summary>SQL and observability</summary>
+
+- `PgliteClient` now decodes PostgreSQL `int8` values as `bigint`, including
+  `count(*)` results and elements of `int8[]`. Use `Number(value)` if you
+  know the value fits in a safe integer. An existing `liveClient` keeps its
+  own parsers.
+- If you call a `Statement.SpanNameGenerator` directly, pass the second
+  argument through to `generator(spanAttributes, options)`. The generator
+  can use `options.getQueryText()` to name a span from the compiled query.
+- Change OTLP's `onDrop: (count) => ...` to `onDrop: ({ count }) => ...`.
+  To count only queue overflows, use `({ count, reason })` and check
+  `reason === "overflow"`. The other reasons are `"disabled"` and `"shutdown"`.
+
+</details>
+
+<details>
+<summary>CLI and file systems</summary>
+
+- Parsing errors and `CliError.ValidationError` now exit with code 2.
+  Update scripts and tests that expect code 1.
+- If you annotate the result of `Command.run`, include `Stdio.Stdio`.
+  You only need `ChildProcessSpawner` if your command uses it. Use
+  `satisfies Command.Command.Config` or `satisfies Command.Command.FlagConfig`
+  to check a config without widening its service requirements to `unknown`.
+- Custom `FileSystem` implementations, including those passed to
+  `FileSystem.make`, must provide `statfs`. It reports the total capacity
+  and available space of the file system containing a path.
+
+</details>
+
+<details>
+<summary>HTTP, RPC and stdio</summary>
+
+- Custom `HttpClientResponse` implementations must provide `trailers`. Use
+  `Effect.succeedNone` if the backend can't expose them. If you read
+  `httpApiStatus` directly, convert string values with `HttpStatus.fromLiteral`.
+- Three RPC server APIs are now functions. Call
+  `RpcServer.makeProtocolSocketServer()`, `RpcServer.layerProtocolSocketServer()`
+  and `RpcServer.makeProtocolWithHttpEffectWebsocket()`.
+- Generic wrappers that combine `toLayerHandler` calls should declare a
+  union of `RpcGroup.HandlerServices<R, Tag, Handler>` for each handler.
+  These types are no longer assignable to
+  `RpcGroup.HandlersServices<R, Handlers>` for a generic group.
+- `RpcSerialization.layerSchemaBinary` fails oversized requests and replies
+  with `MaxBufferSizeExceeded`. When a socket receiver rejects a frame, it
+  closes the connection and fails the pending calls.
+- The MCP and RPC stdio layers now log failed stdout writes to stderr and
+  exit with code 1. If a test replaces `process.stdout.write`, make sure
+  the replacement calls its callback.
+
+</details>
+
+<details>
+<summary>Effect UI and Markdown</summary>
+
+- `Locator.text("Save")` and string action targets now match the full
+  trimmed text. Use `Locator.text("Save", { exact: false })` to match
+  "Save draft". Check negative assertions too. A test for the absence of
+  "error" now passes when the page says "error: timeout".
+- Pass unavailable dates to `Calendar`, `RangeCalendar` and `DatePicker`
+  through `props.unavailable`. Remove `unavailable` from `month.day(...)`.
+- Keep view builders intact. `View.Content` no longer accepts copies made
+  with object spread. Use `View.toNode` to get a node.
+- `MarkdownParser.parseMarkdown` and `parseMarkdownWithFrontmatter` return
+  a `Result`. Handle the `ParseError` or use `Result.getOrThrow` to keep
+  throwing. Both `parseMarkdownWithFrontmatter` and `parseMarkdownLenient`
+  now decode frontmatter for you, so remove any second decode.
+
+</details>
+
+<details>
+<summary>Crypto and JOSE</summary>
+
+- `SecureRandom` now uses the `WebCrypto` reference by default. Remove
+  `SecureRandom.SecureRandom` from service requirements and replace the type
+  `SecureRandom.SecureRandom["Service"]` with `SecureRandom.SecureRandom`.
+  Existing crypto layers still work.
+- `Digest.Algorithm.implementation` now creates a hasher. Replace
+  `Digest.md5.implementation!(bytes)` with `Digest.digestSync(Digest.md5, bytes)`.
+- Handle `"AKP"` keys and the `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`
+  algorithms in exhaustive JWK matches. `Jwks.KeySet` rejects keys with a
+  `priv` member, `AKP` keys missing `alg` and invalid ML-DSA public keys.
+
+</details>
+
+<details>
+<summary>AI providers</summary>
+
+- Handle `RequestRejectedError` in exhaustive matches on `AiErrorReason`.
+  In `@effect/ai-openrouter`, handle `"refusal"` in `OpenRouterSchema.Answer`.
+  `decideSettled` reports a refused question as `Unanswered` with reason
+  `"Refused"`.
+- OpenAI refusals now have the finish reason `"content-filter"` in
+  `generateText` and `streamText`. Update checks that expect `"stop"`.
+
+</details>
+
+<details>
+<summary>Schema and property testing</summary>
+
+- `Schema.Record` and `Schema.StructWithRest` reject ambiguous property
+  names such as `1` and `"1"` in the same schema.
+- `Arbitrary.unfold` generates and shrinks sequences where each step depends
+  on the previous state. `Arbitrary.GenerationDiagnostic` can now be
+  `InsufficientLength`. Check `_tag === "UnsupportedPattern"` before reading
+  `source` or `flags`.
+
+</details>
+
+For all additions and fixes, see the [4.3 release PR](https://github.com/Effect-TS/effect/pull/11662).
+
+Join our [Discord Community](https://discord.gg/effect-ts) to follow the latest updates and discuss the release!
