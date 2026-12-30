@@ -731,16 +731,16 @@ To get Docker, follow these steps:
 
 ### Sentry
 
-For Sentry JavaScript SDK v11, enable Sentry's OpenTelemetry tracer provider and connect Effect to it with `OtelTracer.layerGlobal`. Sentry v11 removed `SentrySpanProcessor`, so the span processor configuration used by earlier SDK versions no longer applies.
+The [`@sentry/effect`](https://docs.sentry.io/platforms/javascript/guides/effect/) SDK records Effect spans as Sentry spans. It does not need `@effect/opentelemetry` or any of the OpenTelemetry packages above.
 
-Install `@sentry/node` alongside the tracing dependencies above:
+Install the SDK:
 
 <Tabs syncKey="package-manager">
 
 <TabItem label="npm" icon="seti:npm">
 
 ```sh showLineNumbers=false
-npm install @sentry/node@^11
+npm install @sentry/effect
 ```
 
 </TabItem>
@@ -748,7 +748,7 @@ npm install @sentry/node@^11
 <TabItem label="pnpm" icon="pnpm">
 
 ```sh showLineNumbers=false
-pnpm add @sentry/node@^11
+pnpm add @sentry/effect
 ```
 
 </TabItem>
@@ -756,7 +756,7 @@ pnpm add @sentry/node@^11
 <TabItem label="Yarn" icon="seti:yarn">
 
 ```sh showLineNumbers=false
-yarn add @sentry/node@^11
+yarn add @sentry/effect
 ```
 
 </TabItem>
@@ -764,27 +764,29 @@ yarn add @sentry/node@^11
 <TabItem label="Bun" icon="bun">
 
 ```sh showLineNumbers=false
-bun add @sentry/node@^11
+bun add @sentry/effect
 ```
 
 </TabItem>
 
 </Tabs>
 
-Replace the example DSN with your project's DSN and initialize Sentry before running the traced effect:
+`Sentry.layer` initializes the SDK, and `Sentry.layerTracer` sends your spans to Sentry. Merge both layers and provide them to your program. Replace the example DSN with your project's DSN:
 
 **Example** (Configuring Sentry for Tracing)
 
 ```ts twoslash
-import { Effect } from "effect"
-import { OtelTracer } from "@effect/opentelemetry"
-import * as Sentry from "@sentry/node"
+import { Effect, Layer } from "effect"
+import * as Sentry from "@sentry/effect"
 
-Sentry.init({
-  dsn: "https://examplePublicKey@o0.ingest.sentry.io/0",
-  enableOpenTelemetrySetup: true,
-  tracesSampleRate: 1,
-})
+const SentryLayer = Layer.mergeAll(
+  Sentry.layer({
+    dsn: "https://examplePublicKey@o0.ingest.sentry.io/0",
+    // Records every trace. Use a lower rate in production.
+    tracesSampleRate: 1,
+  }),
+  Sentry.layerTracer,
+)
 
 const program = Effect.void.pipe(
   Effect.delay("100 millis"),
@@ -792,13 +794,15 @@ const program = Effect.void.pipe(
 )
 
 try {
-  await Effect.runPromise(program.pipe(Effect.provide(OtelTracer.layerGlobal)))
+  await Effect.runPromise(program.pipe(Effect.provide(SentryLayer)))
 } finally {
   // Flush pending spans before this short-lived script exits.
   await Sentry.flush(2000)
 }
 ```
 
-Look for the span in Sentry's **Explore → Traces** view. Successful spans do not create error issues; error monitoring requires capturing an exception separately.
+Look for the span in Sentry's **Explore → Traces** view.
 
-This example uses Sentry's tracer provider. If your application already has a different OpenTelemetry provider, follow [Sentry's OpenTelemetry setup guide](https://docs.sentry.io/platforms/javascript/guides/node/opentelemetry/) to export that provider's spans over OTLP instead.
+`Sentry.layer` also registers an `ErrorReporter`, so failures that pass through `Effect.withErrorReporting` create issues in Sentry. To send Effect logs and metrics as well, add `Sentry.layerLogger` and `Sentry.layerMetrics` to `SentryLayer`.
+
+If your application already exports spans through OpenTelemetry, keep that setup and follow [Sentry's OpenTelemetry guide](https://docs.sentry.io/platforms/javascript/guides/effect/opentelemetry/custom-setup/) to send them to Sentry over OTLP instead.
