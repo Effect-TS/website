@@ -802,3 +802,37 @@ try {
 Look for the span in Sentry's **Explore → Traces** view. Successful spans do not create error issues; error monitoring requires capturing an exception separately.
 
 This example uses Sentry's tracer provider. If your application already has a different OpenTelemetry provider, follow [Sentry's OpenTelemetry setup guide](https://docs.sentry.io/platforms/javascript/guides/node/opentelemetry/) to export that provider's spans over OTLP instead.
+
+### LogBrew
+
+To export Effect traces to [LogBrew](https://logbrew.co) over OTLP/HTTP, point `OTLPTraceExporter` from `@opentelemetry/exporter-trace-otlp-http` at `https://api.logbrew.co/v1/traces` with your project ingest key in the `x-logbrew-key` header.
+
+**Example** (Exporting Traces to LogBrew)
+
+```ts
+import { Effect } from "effect"
+import { NodeSdk } from "@effect/opentelemetry"
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base"
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
+
+const NodeSdkLive = NodeSdk.layer(() => ({
+  resource: { serviceName: "my-effect-app" },
+  spanProcessor: new BatchSpanProcessor(
+    new OTLPTraceExporter({
+      url: "https://api.logbrew.co/v1/traces",
+      headers: {
+        "x-logbrew-key": process.env.LOGBREW_INGEST_KEY ?? "",
+      },
+    }),
+  ),
+}))
+
+const program = Effect.void.pipe(
+  Effect.delay("100 millis"),
+  Effect.withSpan("myspan"),
+)
+
+await Effect.runPromise(program.pipe(Effect.provide(NodeSdkLive)))
+```
+
+See the [LogBrew OpenTelemetry guide](https://docs.logbrew.co/guides/opentelemetry) for logs and metrics endpoints and environment variable setup.
